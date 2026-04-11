@@ -65,7 +65,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   },
   gamepadEnabled: false,
   gamepadDeadzone: 0.15,
-  mouseSensitivity: 3.0,
+  mouseSensitivity: 1.0,
   mouseKnobMapping: 'axis',
   mouseVerticalKnob: 1,
   mouseHorizontalKnob: 0,
