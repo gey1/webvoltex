@@ -2,6 +2,8 @@
 
 import { GameSettings, InputMode, buildKeyMap, buildKnobKeyMap } from './settings';
 
+export type MousePollMode = 'off' | 'active';
+
 export interface InputState {
   btPressed: boolean[];  // [A, B, C, D]
   fxPressed: boolean[];  // [L, R]
@@ -23,6 +25,10 @@ export class InputManager {
   // Mouse tracking
   private mouseActive = false;
   private lastMouseX: number | null = null;
+  private lastMouseY: number | null = null;
+  private lastPollX: number | null = null;
+  private lastPollY: number | null = null;
+  private mousePollRAF: number = 0;
   private canvasElement: HTMLElement | null = null;
   
   private keyDownHandler: (e: KeyboardEvent) => void;
@@ -52,7 +58,7 @@ export class InputManager {
     this.mouseMoveHandler = this.handleMouseMove.bind(this);
     this.mouseDownHandler = this.handleMouseDown.bind(this);
     this.mouseUpHandler = this.handleMouseUp.bind(this);
-    this.contextMenuHandler = (e: Event) => { if (this.settings.inputMode === 'mouse+keyboard') e.preventDefault(); };
+    this.contextMenuHandler = (e: Event) => { if (this.settings.inputMode === 'mouse+keyboard' || this.settings.inputMode === 'mouse+keyboard-poll') e.preventDefault(); };
   }
 
   attach(canvasElement?: HTMLElement) {
@@ -67,6 +73,11 @@ export class InputManager {
     window.addEventListener('mousedown', this.mouseDownHandler);
     window.addEventListener('mouseup', this.mouseUpHandler);
     window.addEventListener('contextmenu', this.contextMenuHandler);
+
+    // Start mouse polling if in poll mode
+    if (this.settings.inputMode === 'mouse+keyboard-poll') {
+      this.startMousePoll();
+    }
   }
 
   detach() {
@@ -79,6 +90,64 @@ export class InputManager {
     window.removeEventListener('mouseup', this.mouseUpHandler);
     window.removeEventListener('contextmenu', this.contextMenuHandler);
     this.lastMouseX = null;
+    this.lastMouseY = null;
+    this.lastPollX = null;
+    this.lastPollY = null;
+    this.stopMousePoll();
+  }
+
+  private startMousePoll() {
+    this.stopMousePoll();
+    // Track absolute position via mousemove
+    const trackPos = (e: MouseEvent) => {
+      this.lastPollX = e.clientX;
+      this.lastPollY = e.clientY;
+    };
+    window.addEventListener('mousemove', trackPos);
+    (this as any)._pollTracker = trackPos;
+
+    let prevX: number | null = null;
+    let prevY: number | null = null;
+    const poll = () => {
+      const x = this.lastPollX;
+      const y = this.lastPollY;
+      if (x !== null && y !== null && prevX !== null && prevY !== null) {
+        const sensitivity = (this.settings.mouseSensitivity || 1.0) * 0.003;
+        const dx = (x - prevX) * sensitivity;
+        const dy = (y - prevY) * sensitivity;
+        
+        const hKnob = this.settings.mouseHorizontalKnob;
+        const vKnob = this.settings.mouseVerticalKnob;
+        
+        if (Math.abs(dx) > 0.0001) {
+          this.knobPositions[hKnob] = Math.max(0, Math.min(1, this.knobPositions[hKnob] + dx));
+          this.knobDeltas[hKnob] += dx;
+          this.onKnobTurn?.(hKnob, dx);
+        }
+        if (Math.abs(dy) > 0.0001) {
+          // Invert Y so moving up = positive
+          const dyInv = -dy;
+          this.knobPositions[vKnob] = Math.max(0, Math.min(1, this.knobPositions[vKnob] + dyInv));
+          this.knobDeltas[vKnob] += dyInv;
+          this.onKnobTurn?.(vKnob, dyInv);
+        }
+      }
+      prevX = x;
+      prevY = y;
+      this.mousePollRAF = requestAnimationFrame(poll);
+    };
+    this.mousePollRAF = requestAnimationFrame(poll);
+  }
+
+  private stopMousePoll() {
+    if (this.mousePollRAF) {
+      cancelAnimationFrame(this.mousePollRAF);
+      this.mousePollRAF = 0;
+    }
+    if ((this as any)._pollTracker) {
+      window.removeEventListener('mousemove', (this as any)._pollTracker);
+      (this as any)._pollTracker = null;
+    }
   }
 
   private handleMouseDown(e: MouseEvent) {
@@ -113,7 +182,7 @@ export class InputManager {
     if (e.repeat) return;
     const key = e.key.toLowerCase();
 
-    // Check BT/FX (works in both keyboard and mouse+keyboard modes)
+    // Check BT/FX (works in keyboard, mouse+keyboard, and mouse+keyboard-poll modes)
     if (this.settings.inputMode !== 'gamepad') {
       const lane = this.keyMap[key];
       if (lane !== undefined) {

@@ -39,6 +39,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
   const [gpRawButtons, setGpRawButtons] = useState<{ pressed: boolean; value: number }[]>([]);
   const [gpRawAxes, setGpRawAxes] = useState<number[]>([]);
   const [showRawInput, setShowRawInput] = useState(false);
+  const [kbKeysDown, setKbKeysDown] = useState<Set<string>>(new Set());
   const gpPollRef = useRef<number>(0);
   const gpBaselineRef = useRef<{ buttons: boolean[]; axes: number[] } | null>(null);
   const rawPollRef = useRef<number>(0);
@@ -68,10 +69,12 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
 
   // Raw input polling for visualizer
   useEffect(() => {
-    if (!showRawInput || activeTab !== 'gamepad') { 
-      setGpRawButtons([]); setGpRawAxes([]); return; 
+    if (!showRawInput) { 
+      setGpRawButtons([]); setGpRawAxes([]); setKbKeysDown(new Set()); return; 
     }
     let active = true;
+
+    // Gamepad polling
     const poll = () => {
       if (!active) return;
       const gps = navigator.getGamepads();
@@ -83,8 +86,28 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
       rawPollRef.current = requestAnimationFrame(poll);
     };
     rawPollRef.current = requestAnimationFrame(poll);
-    return () => { active = false; cancelAnimationFrame(rawPollRef.current); };
-  }, [showRawInput, activeTab]);
+
+    // Keyboard tracking
+    const kbDown = (e: KeyboardEvent) => {
+      setKbKeysDown(prev => new Set(prev).add(e.key.toLowerCase()));
+    };
+    const kbUp = (e: KeyboardEvent) => {
+      setKbKeysDown(prev => {
+        const next = new Set(prev);
+        next.delete(e.key.toLowerCase());
+        return next;
+      });
+    };
+    window.addEventListener('keydown', kbDown);
+    window.addEventListener('keyup', kbUp);
+
+    return () => { 
+      active = false; 
+      cancelAnimationFrame(rawPollRef.current);
+      window.removeEventListener('keydown', kbDown);
+      window.removeEventListener('keyup', kbUp);
+    };
+  }, [showRawInput]);
 
   const updateSetting = useCallback(<K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
     setSettings(prev => {
@@ -274,12 +297,13 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>INPUT MODE</div>
                 <div className="flex gap-2">
                   {([
-                    { mode: 'keyboard' as InputMode, label: 'Keyboard', icon: <Keyboard className="w-3.5 h-3.5" />, desc: 'Keys for buttons + knobs' },
-                    { mode: 'mouse+keyboard' as InputMode, label: 'Mouse + KB', icon: <Mouse className="w-3.5 h-3.5" />, desc: 'Keys for buttons, mouse for knobs' },
-                    { mode: 'gamepad' as InputMode, label: 'Gamepad', icon: <Gamepad2 className="w-3.5 h-3.5" />, desc: 'Controller for everything' },
+                    { mode: 'keyboard' as InputMode, label: 'Keyboard', icon: <Keyboard className="w-3.5 h-3.5" /> },
+                    { mode: 'mouse+keyboard' as InputMode, label: 'Mouse+KB', icon: <Mouse className="w-3.5 h-3.5" /> },
+                    { mode: 'mouse+keyboard-poll' as InputMode, label: 'Mouse Poll', icon: <Mouse className="w-3.5 h-3.5" /> },
+                    { mode: 'gamepad' as InputMode, label: 'Gamepad', icon: <Gamepad2 className="w-3.5 h-3.5" /> },
                   ]).map(({ mode, label, icon }) => (
                     <button key={mode} onClick={() => updateSetting('inputMode', mode)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold tracking-wider flex-1 justify-center transition-all"
+                      className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs font-bold tracking-wider flex-1 justify-center transition-all"
                       style={{
                         background: settings.inputMode === mode ? '#00BBFF22' : '#0a0a15',
                         color: settings.inputMode === mode ? '#00BBFF' : '#556',
@@ -292,6 +316,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <p className="text-xs mt-2" style={{ color: '#445' }}>
                   {settings.inputMode === 'keyboard' && 'All inputs via keyboard — knobs use key pairs'}
                   {settings.inputMode === 'mouse+keyboard' && 'BT/FX via keyboard, knobs via mouse movement (left/right half of screen)'}
+                  {settings.inputMode === 'mouse+keyboard-poll' && 'BT/FX via keyboard, knobs via mouse position polling (vertical = one knob, horizontal = other)'}
                   {settings.inputMode === 'gamepad' && 'All inputs via connected gamepad controller'}
                 </p>
               </div>
@@ -317,19 +342,141 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 </>
               )}
 
-              {/* Mouse sensitivity for mouse+keyboard mode */}
-              {settings.inputMode === 'mouse+keyboard' && (
+              {/* Mouse sensitivity for mouse+keyboard modes */}
+              {(settings.inputMode === 'mouse+keyboard' || settings.inputMode === 'mouse+keyboard-poll') && (
                 <div className="mt-4">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm" style={{ color: '#AAB' }}>Mouse Sensitivity</span>
                     <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>×{settings.mouseSensitivity.toFixed(1)}</span>
                   </div>
                   <Slider value={[settings.mouseSensitivity]} min={0.1} max={5.0} step={0.1} onValueChange={([v]) => updateSetting('mouseSensitivity', v)} />
+                  {settings.inputMode === 'mouse+keyboard' && (
+                    <p className="text-xs mt-2" style={{ color: '#445' }}>
+                      Move mouse on left half of screen for left knob, right half for right knob
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Mouse Poll axis mapping */}
+              {settings.inputMode === 'mouse+keyboard-poll' && (
+                <div className="mt-4 p-3 rounded-lg" style={{ background: '#111', border: '1px solid #222' }}>
+                  <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>AXIS → KNOB MAPPING</div>
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-sm" style={{ color: '#AAB' }}>Horizontal (←→)</span>
+                    <div className="flex gap-2">
+                      {[0, 1].map(k => (
+                        <button key={k} onClick={() => updateSetting('mouseHorizontalKnob', k as 0 | 1)}
+                          className="px-3 py-1 rounded text-xs font-bold"
+                          style={{
+                            background: settings.mouseHorizontalKnob === k ? '#00BBFF22' : '#0a0a15',
+                            color: settings.mouseHorizontalKnob === k ? '#00BBFF' : '#556',
+                            border: `1px solid ${settings.mouseHorizontalKnob === k ? '#00BBFF44' : '#222'}`,
+                          }}>
+                          {k === 0 ? 'L Knob' : 'R Knob'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-sm" style={{ color: '#AAB' }}>Vertical (↑↓)</span>
+                    <div className="flex gap-2">
+                      {[0, 1].map(k => (
+                        <button key={k} onClick={() => updateSetting('mouseVerticalKnob', k as 0 | 1)}
+                          className="px-3 py-1 rounded text-xs font-bold"
+                          style={{
+                            background: settings.mouseVerticalKnob === k ? '#FF00AA22' : '#0a0a15',
+                            color: settings.mouseVerticalKnob === k ? '#FF00AA' : '#556',
+                            border: `1px solid ${settings.mouseVerticalKnob === k ? '#FF00AA44' : '#222'}`,
+                          }}>
+                          {k === 0 ? 'L Knob' : 'R Knob'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <p className="text-xs mt-2" style={{ color: '#445' }}>
-                    Move mouse on left half of screen for left knob, right half for right knob
+                    Polls mouse position each frame. Move up/down for one knob, left/right for the other.
                   </p>
                 </div>
               )}
+
+              {/* Raw Input Visualizer (keyboard section) */}
+              <div className="mt-6">
+                <button
+                  onClick={() => setShowRawInput(!showRawInput)}
+                  className="w-full text-left p-3 rounded-lg text-xs font-bold tracking-wider transition-all"
+                  style={{
+                    background: showRawInput ? '#00BBFF11' : '#0a0a15',
+                    color: showRawInput ? '#00BBFF' : '#556',
+                    border: `1px solid ${showRawInput ? '#00BBFF33' : '#222'}`,
+                  }}
+                >
+                  {showRawInput ? '▾ HIDE RAW INPUT' : '▸ SHOW RAW INPUT VISUALIZER'}
+                </button>
+
+                {showRawInput && (
+                  <div className="mt-3 p-4 rounded-lg" style={{ background: '#080810', border: '1px solid #1a1a2a' }}>
+                    <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
+                      KEYBOARD ({kbKeysDown.size} keys down)
+                    </div>
+                    <div className="min-h-[32px] flex flex-wrap gap-1 mb-3">
+                      {kbKeysDown.size === 0 ? (
+                        <span className="text-xs" style={{ color: '#445' }}>Press any key...</span>
+                      ) : (
+                        Array.from(kbKeysDown).map(key => (
+                          <span key={key} className="px-2 py-1 rounded text-xs font-mono font-bold"
+                            style={{ background: '#00FF8833', border: '1px solid #00FF88', color: '#00FF88' }}>
+                            {key === ' ' ? 'SPACE' : key.toUpperCase()}
+                          </span>
+                        ))
+                      )}
+                    </div>
+
+                    {gpDetectedName && (
+                      <>
+                        <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
+                          GAMEPAD BUTTONS ({gpRawButtons.length})
+                        </div>
+                        <div className="grid gap-1 mb-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(52px, 1fr))' }}>
+                          {gpRawButtons.map((btn, i) => (
+                            <div key={i} className="text-center py-1.5 rounded font-mono text-xs transition-all"
+                              style={{
+                                background: btn.pressed ? '#00FF8833' : '#111',
+                                border: `1px solid ${btn.pressed ? '#00FF88' : '#222'}`,
+                                color: btn.pressed ? '#00FF88' : '#445',
+                              }}>
+                              <div className="font-bold">{i}</div>
+                              <div style={{ fontSize: '9px' }}>{btn.value.toFixed(2)}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
+                          GAMEPAD AXES ({gpRawAxes.length})
+                        </div>
+                        <div className="space-y-2">
+                          {gpRawAxes.map((val, i) => (
+                            <div key={i} className="flex items-center gap-3">
+                              <span className="text-xs font-mono w-8 text-right" style={{ color: '#667' }}>{i}</span>
+                              <div className="flex-1 h-4 rounded-full overflow-hidden relative" style={{ background: '#111', border: '1px solid #222' }}>
+                                <div className="absolute top-0 bottom-0 w-px" style={{ left: '50%', background: '#334' }} />
+                                <div className="absolute top-0 bottom-0 rounded-full transition-all"
+                                  style={{
+                                    left: val >= 0 ? '50%' : `${(0.5 + val / 2) * 100}%`,
+                                    width: `${Math.abs(val) * 50}%`,
+                                    background: Math.abs(val) > settings.gamepadDeadzone ? (val > 0 ? '#00BBFF' : '#FF00AA') : '#334',
+                                  }} />
+                              </div>
+                              <span className="text-xs font-mono w-16 text-right" style={{ color: Math.abs(val) > settings.gamepadDeadzone ? '#FFF' : '#445' }}>
+                                {val >= 0 ? '+' : ''}{val.toFixed(4)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             </>
           )}
 
@@ -547,33 +694,44 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
 
                     {showRawInput && (
                       <div className="mt-3 p-4 rounded-lg" style={{ background: '#080810', border: '1px solid #1a1a2a' }}>
+                        {/* Keyboard */}
+                        <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
+                          KEYBOARD ({kbKeysDown.size} keys down)
+                        </div>
+                        <div className="min-h-[32px] flex flex-wrap gap-1 mb-4">
+                          {kbKeysDown.size === 0 ? (
+                            <span className="text-xs" style={{ color: '#445' }}>Press any key...</span>
+                          ) : (
+                            Array.from(kbKeysDown).map(key => (
+                              <span key={key} className="px-2 py-1 rounded text-xs font-mono font-bold"
+                                style={{ background: '#00FF8833', border: '1px solid #00FF88', color: '#00FF88' }}>
+                                {key === ' ' ? 'SPACE' : key.toUpperCase()}
+                              </span>
+                            ))
+                          )}
+                        </div>
+
                         {!gpDetectedName ? (
                           <p className="text-xs text-center" style={{ color: '#FF4444' }}>No gamepad detected — press a button on your controller</p>
                         ) : (
                           <>
-                            {/* Buttons grid */}
                             <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
                               BUTTONS ({gpRawButtons.length})
                             </div>
                             <div className="grid gap-1 mb-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(52px, 1fr))' }}>
                               {gpRawButtons.map((btn, i) => (
-                                <div
-                                  key={i}
-                                  className="text-center py-1.5 rounded font-mono text-xs transition-all"
+                                <div key={i} className="text-center py-1.5 rounded font-mono text-xs transition-all"
                                   style={{
                                     background: btn.pressed ? '#00FF8833' : '#111',
                                     border: `1px solid ${btn.pressed ? '#00FF88' : '#222'}`,
                                     color: btn.pressed ? '#00FF88' : '#445',
                                     boxShadow: btn.pressed ? '0 0 8px #00FF8844' : 'none',
-                                  }}
-                                >
+                                  }}>
                                   <div className="font-bold">{i}</div>
                                   <div style={{ fontSize: '9px' }}>{btn.value.toFixed(2)}</div>
                                 </div>
                               ))}
                             </div>
-
-                            {/* Axes */}
                             <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
                               AXES ({gpRawAxes.length})
                             </div>
@@ -582,26 +740,15 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                                 <div key={i} className="flex items-center gap-3">
                                   <span className="text-xs font-mono w-8 text-right" style={{ color: '#667' }}>{i}</span>
                                   <div className="flex-1 h-4 rounded-full overflow-hidden relative" style={{ background: '#111', border: '1px solid #222' }}>
-                                    {/* Center line */}
                                     <div className="absolute top-0 bottom-0 w-px" style={{ left: '50%', background: '#334' }} />
-                                    {/* Value bar */}
-                                    <div
-                                      className="absolute top-0 bottom-0 rounded-full transition-all"
+                                    <div className="absolute top-0 bottom-0 rounded-full transition-all"
                                       style={{
                                         left: val >= 0 ? '50%' : `${(0.5 + val / 2) * 100}%`,
                                         width: `${Math.abs(val) * 50}%`,
-                                        background: Math.abs(val) > settings.gamepadDeadzone
-                                          ? (val > 0 ? '#00BBFF' : '#FF00AA')
-                                          : '#334',
-                                        boxShadow: Math.abs(val) > settings.gamepadDeadzone
-                                          ? `0 0 6px ${val > 0 ? '#00BBFF44' : '#FF00AA44'}`
-                                          : 'none',
-                                      }}
-                                    />
+                                        background: Math.abs(val) > settings.gamepadDeadzone ? (val > 0 ? '#00BBFF' : '#FF00AA') : '#334',
+                                      }} />
                                   </div>
-                                  <span className="text-xs font-mono w-16 text-right" style={{ 
-                                    color: Math.abs(val) > settings.gamepadDeadzone ? '#FFF' : '#445' 
-                                  }}>
+                                  <span className="text-xs font-mono w-16 text-right" style={{ color: Math.abs(val) > settings.gamepadDeadzone ? '#FFF' : '#445' }}>
                                     {val >= 0 ? '+' : ''}{val.toFixed(4)}
                                   </span>
                                 </div>

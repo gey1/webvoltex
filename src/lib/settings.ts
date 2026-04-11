@@ -4,7 +4,7 @@ export type GaugeType = 'EFFECTIVE' | 'EXCESSIVE' | 'EXCESSIVE+ARS' | 'MAXXIVE' 
 
 export type LaneSpeedType = 'HI-SPEED' | 'CONSTANT';
 
-export type InputMode = 'keyboard' | 'mouse+keyboard' | 'gamepad';
+export type InputMode = 'keyboard' | 'mouse+keyboard' | 'mouse+keyboard-poll' | 'gamepad';
 
 export interface KeyBindings {
   bt: [string, string, string, string]; // BT A,B,C,D
@@ -32,6 +32,9 @@ export interface GameSettings {
   gamepadEnabled: boolean;
   gamepadDeadzone: number;
   mouseSensitivity: number; // mouse knob sensitivity multiplier
+  mouseKnobMapping: 'split-screen' | 'axis'; // split-screen or axis-based
+  mouseVerticalKnob: 0 | 1; // which knob vertical movement controls (axis mode)
+  mouseHorizontalKnob: 0 | 1; // which knob horizontal movement controls (axis mode)
   masterVolume: number;
   effectVolume: number;
   bgDim: number;
@@ -59,6 +62,9 @@ const DEFAULT_SETTINGS: GameSettings = {
   gamepadEnabled: false,
   gamepadDeadzone: 0.15,
   mouseSensitivity: 1.0,
+  mouseKnobMapping: 'axis',
+  mouseVerticalKnob: 0,
+  mouseHorizontalKnob: 1,
   masterVolume: 100,
   effectVolume: 80,
   bgDim: 80,
