@@ -1,12 +1,21 @@
-// USC-style position-based laser scoring
-// The knob directly controls cursor position. Scoring is based on
-// distance between cursor and chart target position.
-// laserDistanceLeniency ≈ 0.286 (1/3.5) of the full 0-1 range.
+// USC-faithful laser scoring engine
+// Ported from Drewol/unnamed-sdvx-clone Main/src/Scoring.cpp m_UpdateLasers
+//
+// Key USC behaviors:
+// 1. Direction-aware clamping: input in the correct direction is clamped
+//    so the cursor can never overshoot the target position. This makes
+//    sensitivity irrelevant for tracking — any speed works for slow sweeps,
+//    and fast sweeps only need correct direction.
+// 2. Assist timer: when > 0, cursor auto-snaps to target. Recharged when
+//    input direction matches and cursor is within leniency. Drained when
+//    turning the wrong direction.
+// 3. Straight sections auto-lock the cursor to target.
+// 4. Hit = |cursor - target| < laserDistanceLeniency (≈0.286).
 
 import { LaserSegment } from './kshParser';
 
 export interface LaserState {
-  // Player cursor positions directly driven by knob input (0-1)
+  // Player cursor positions (0-1), driven by input + assist
   cursorPositions: [number, number];
   knobDeltas: [number, number];
   // Chart target positions (null = no laser active)
@@ -15,8 +24,8 @@ export interface LaserState {
   laserActive: [boolean, boolean];
   // Whether cursor is within hit window of target
   laserHit: [boolean, boolean];
-  // On laser entry, assist snaps cursor toward target
-  laserAssistActive: [boolean, boolean];
+  // Assist timer per side (seconds) — when > 0, cursor auto-tracks
+  autoLaserTime: [number, number];
   laserScores: [number, number];
   ticksHit: number;
   ticksTotal: number;
@@ -29,7 +38,7 @@ export function createLaserState(): LaserState {
     targetPositions: [null, null],
     laserActive: [false, false],
     laserHit: [false, false],
-    laserAssistActive: [false, false],
+    autoLaserTime: [0, 0],
     laserScores: [0, 0],
     ticksHit: 0,
     ticksTotal: 0,
@@ -64,19 +73,103 @@ export function getLaserValueAtTime(
   return null;
 }
 
+// Get laser direction at a given time: -1 (moving left), 0 (straight), +1 (moving right)
+function getLaserDirectionAtTime(
+  lasers: LaserSegment[],
+  side: number,
+  time: number
+): number {
+  for (const laser of lasers) {
+    if (laser.side !== side) continue;
+    if (laser.points.length < 2) continue;
+
+    const first = laser.points[0];
+    const last = laser.points[laser.points.length - 1];
+    if (time < first.time || time > last.time) continue;
+
+    for (let i = 0; i < laser.points.length - 1; i++) {
+      const a = laser.points[i];
+      const b = laser.points[i + 1];
+      if (time >= a.time && time <= b.time) {
+        return Math.sign(b.value - a.value);
+      }
+    }
+  }
+  return 0;
+}
+
+// Check if this is the root (first segment) of a laser chain for the given side
+function isLaserRoot(
+  lasers: LaserSegment[],
+  side: number,
+  time: number
+): boolean {
+  for (const laser of lasers) {
+    if (laser.side !== side) continue;
+    if (laser.points.length < 2) continue;
+    const first = laser.points[0];
+    const last = laser.points[laser.points.length - 1];
+    if (time >= first.time && time <= last.time) {
+      // Within a threshold of the first point = root
+      return Math.abs(time - first.time) < 10; // 10ms tolerance
+    }
+  }
+  return false;
+}
+
 // ── USC-matching constants ──
-// Distance leniency: cursor within this range of target = hit (~28.6% of lane)
 const LASER_DISTANCE_LENIENCY = 1.0 / 3.5; // ≈ 0.286
-// How much the assist pulls cursor toward target on laser entry (0-1)
-const LASER_ASSIST_AMOUNT = 0.4;
-// How fast the assist interpolates cursor toward target each tick (lerp factor)
-const LASER_ASSIST_LERP = 0.12;
+// Assist constants (from USC Scoring.cpp Reset)
+const ASSIST_LEVEL = 1.05;    // assistLevel
+const ASSIST_TIME = ASSIST_LEVEL * 0.1; // ≈ 0.105 seconds
+const ASSIST_PUNISH = 1.7;
+const ASSIST_CHANGE_EXPONENT = 1.5;
+const ASSIST_CHANGE_PERIOD = 100; // ms
+
+// Get time until next direction change (for punish multiplier)
+function getTimeToDirectionChange(
+  lasers: LaserSegment[],
+  side: number,
+  time: number,
+  period: number
+): number {
+  for (const laser of lasers) {
+    if (laser.side !== side) continue;
+    if (laser.points.length < 2) continue;
+    const first = laser.points[0];
+    const last = laser.points[laser.points.length - 1];
+    if (time < first.time || time > last.time) continue;
+
+    // Find current segment
+    for (let i = 0; i < laser.points.length - 1; i++) {
+      const a = laser.points[i];
+      const b = laser.points[i + 1];
+      if (time >= a.time && time <= b.time) {
+        const currentDir = Math.sign(b.value - a.value);
+        // Look ahead for direction change within period
+        for (let j = i + 1; j < laser.points.length - 1; j++) {
+          const c = laser.points[j];
+          const d = laser.points[j + 1];
+          const nextDir = Math.sign(d.value - c.value);
+          if (nextDir !== 0 && nextDir !== currentDir) {
+            const changeTime = c.time - time;
+            if (changeTime <= period) return changeTime;
+            return -1;
+          }
+          if (c.time - time > period) return -1;
+        }
+        return -1;
+      }
+    }
+  }
+  return -1;
+}
 
 export function processLaserTick(
   state: LaserState,
   lasers: LaserSegment[],
   time: number,
-  _dt: number,
+  dt: number,
   knobDeltas: [number, number]
 ): LaserState {
   const newState: LaserState = {
@@ -85,7 +178,7 @@ export function processLaserTick(
     targetPositions: [null, null],
     laserActive: [false, false],
     laserHit: [false, false],
-    laserAssistActive: [...state.laserAssistActive] as [boolean, boolean],
+    autoLaserTime: [...state.autoLaserTime] as [number, number],
     laserScores: [...state.laserScores] as [number, number],
     ticksHit: state.ticksHit,
     ticksTotal: state.ticksTotal,
@@ -96,36 +189,108 @@ export function processLaserTick(
     newState.targetPositions[side] = target;
 
     if (target === null) {
-      // No laser — reset assist for next entry
-      newState.laserAssistActive[side] = false;
+      // No laser active — don't update cursor, keep assist timer decaying
+      newState.laserActive[side] = false;
       continue;
     }
 
     newState.laserActive[side] = true;
     newState.ticksTotal++;
 
-    // ── Laser entry assist ──
-    // On the first tick of a new laser segment, snap cursor toward the target
-    // No ongoing assist — player must actively steer the knob
+    // On first entry of a new laser segment, snap cursor to start position
     if (!state.laserActive[side]) {
-      if (!newState.laserAssistActive[side]) {
-        // First-time entry: snap cursor toward target
-        newState.laserAssistActive[side] = true;
-        const diff = target - newState.cursorPositions[side];
-        newState.cursorPositions[side] += diff * LASER_ASSIST_AMOUNT;
+      newState.cursorPositions[side] = target;
+      newState.autoLaserTime[side] = ASSIST_TIME;
+    }
+
+    const positionDelta = target - newState.cursorPositions[side];
+    const moveDir = Math.sign(positionDelta);
+    const laserDir = getLaserDirectionAtTime(lasers, side, time);
+    const input = knobDeltas[side];
+    const inputDir = Math.sign(input);
+
+    // ── USC laser movement logic (Scoring.cpp lines 1601-1662) ──
+
+    // Always snap to target on straight sections at root
+    if (laserDir === 0 && isLaserRoot(lasers, side, time)) {
+      newState.cursorPositions[side] = target;
+      newState.autoLaserTime[side] = ASSIST_TIME;
+    }
+    // Lock lasers on straight parts when close enough
+    else if (laserDir === 0 && Math.abs(positionDelta) < LASER_DISTANCE_LENIENCY) {
+      newState.cursorPositions[side] = target;
+      newState.autoLaserTime[side] = ASSIST_TIME;
+    }
+    // Direction-aware input clamping (the key USC behavior)
+    else if (inputDir !== 0) {
+      if (laserDir < 0 && positionDelta < 0) {
+        // Laser moving left, cursor behind (needs to go left)
+        // Clamp: can't go past target
+        newState.cursorPositions[side] = Math.max(
+          newState.cursorPositions[side] + input,
+          target
+        );
+      } else if (laserDir > 0 && positionDelta > 0) {
+        // Laser moving right, cursor behind (needs to go right)
+        // Clamp: can't go past target
+        newState.cursorPositions[side] = Math.min(
+          newState.cursorPositions[side] + input,
+          target
+        );
+      } else if (
+        (laserDir < 0 && positionDelta > 0) ||
+        (laserDir > 0 && positionDelta < 0)
+      ) {
+        // Cursor is ahead of target (wrong side) — free movement
+        newState.cursorPositions[side] = newState.cursorPositions[side] + input;
+      } else if (laserDir === 0) {
+        // Straight section but outside leniency
+        if (positionDelta > 0) {
+          newState.cursorPositions[side] = Math.min(
+            newState.cursorPositions[side] + input,
+            target
+          );
+        }
+        if (positionDelta < 0) {
+          newState.cursorPositions[side] = Math.max(
+            newState.cursorPositions[side] + input,
+            target
+          );
+        }
+      }
+
+      // ── Assist timer management ──
+      let punishMult = 1.0;
+      const dirChangeTime = getTimeToDirectionChange(lasers, side, time, ASSIST_CHANGE_PERIOD);
+      if (dirChangeTime > -1) {
+        punishMult = Math.min(1.0, Math.max(0.0, dirChangeTime / ASSIST_CHANGE_PERIOD));
+        punishMult = Math.pow(punishMult, ASSIST_CHANGE_EXPONENT);
+      }
+
+      // Correct direction and within leniency → recharge assist
+      if (inputDir === moveDir && Math.abs(positionDelta) < LASER_DISTANCE_LENIENCY) {
+        newState.autoLaserTime[side] = ASSIST_TIME;
+      }
+      // Wrong direction → drain assist
+      if (inputDir !== 0 && inputDir !== laserDir) {
+        newState.autoLaserTime[side] -= dt * ASSIST_PUNISH * punishMult;
       }
     }
 
-    // ── Apply knob input directly to cursor position ──
-    // The knob delta directly moves the cursor (position-based control)
-    newState.cursorPositions[side] += knobDeltas[side];
+    // ── Auto-tracking: when assist timer > 0, snap to target ──
+    if (newState.autoLaserTime[side] > 0) {
+      newState.cursorPositions[side] = target;
+    }
 
     // Clamp to 0-1
     newState.cursorPositions[side] = Math.max(0, Math.min(1, newState.cursorPositions[side]));
 
+    // Decay assist timer
+    newState.autoLaserTime[side] -= dt;
+
     // ── Score: hit if cursor is within distance leniency of target ──
     const dist = Math.abs(newState.cursorPositions[side] - target);
-    if (dist <= LASER_DISTANCE_LENIENCY) {
+    if (dist < LASER_DISTANCE_LENIENCY) {
       newState.laserHit[side] = true;
       newState.ticksHit++;
       newState.laserScores[side] += 1;
