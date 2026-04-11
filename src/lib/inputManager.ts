@@ -125,8 +125,9 @@ export class InputManager {
           this.onKnobTurn?.(hKnob, dx);
         }
         if (Math.abs(dy) > 0.0001) {
-          // Invert Y so moving up = positive
-          const dyInv = -dy;
+          // Invert Y so moving up = positive, then apply user invert setting
+          let dyInv = -dy;
+          if (this.settings.invertVerticalKnob) dyInv = -dyInv;
           this.knobPositions[vKnob] = Math.max(0, Math.min(1, this.knobPositions[vKnob] + dyInv));
           this.knobDeltas[vKnob] += dyInv;
           this.onKnobTurn?.(vKnob, dyInv);
