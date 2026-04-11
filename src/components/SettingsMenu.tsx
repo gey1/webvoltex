@@ -66,6 +66,26 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     return () => { active = false; cancelAnimationFrame(rafId); window.removeEventListener('gamepadconnected', h1); window.removeEventListener('gamepaddisconnected', h2); };
   }, [isOpen]);
 
+  // Raw input polling for visualizer
+  useEffect(() => {
+    if (!showRawInput || activeTab !== 'gamepad') { 
+      setGpRawButtons([]); setGpRawAxes([]); return; 
+    }
+    let active = true;
+    const poll = () => {
+      if (!active) return;
+      const gps = navigator.getGamepads();
+      const gp = Array.from(gps).find(g => g);
+      if (gp) {
+        setGpRawButtons(gp.buttons.map(b => ({ pressed: b.pressed, value: b.value })));
+        setGpRawAxes([...gp.axes]);
+      }
+      rawPollRef.current = requestAnimationFrame(poll);
+    };
+    rawPollRef.current = requestAnimationFrame(poll);
+    return () => { active = false; cancelAnimationFrame(rawPollRef.current); };
+  }, [showRawInput, activeTab]);
+
   const updateSetting = useCallback(<K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
     setSettings(prev => {
       const next = { ...prev, [key]: value };
