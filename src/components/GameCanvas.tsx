@@ -673,14 +673,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
     // Camera transform
     const camState = getCameraState(cameraEventsRef.current, currentTime);
-    const camTransform = cameraToTransform(camState);
+    
+    // Update laser-induced roll
+    const laserState = laserStateRef.current;
+    laserRollRef.current = updateLaserRoll(
+      laserRollRef.current,
+      laserState.laserActive,
+      [laserState.cursorPositions[0], laserState.cursorPositions[1]],
+      1 / 60
+    );
+    
+    const camTransform = cameraToTransform(camState, laserRollRef.current.currentRoll);
     if (containerRef.current) {
       containerRef.current.style.perspective = `${camTransform.perspective}px`;
       containerRef.current.style.perspectiveOrigin = '50% 85%';
     }
     if (highwayCanvasRef.current) {
       highwayCanvasRef.current.style.transform =
-        `rotateX(${camTransform.rotateX}deg) rotateZ(${camTransform.rotateZ}deg) scaleY(${camTransform.scaleY}) translateY(${camTransform.translateY}px)`;
+        `rotateX(${camTransform.rotateX}deg) rotateZ(${camTransform.rotateZ}deg)`;
       highwayCanvasRef.current.style.transformOrigin = '50% 100%';
     }
 
