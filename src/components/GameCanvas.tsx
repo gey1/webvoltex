@@ -5,7 +5,7 @@ import {
   calculateScore, calculateExScore, getGrade, TIMING_WINDOWS
 } from '@/lib/gameEngine';
 import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform } from '@/lib/cameraController';
-import { LaserState, createLaserState, processLaserInput, getLaserValueAtTime } from '@/lib/laserEngine';
+import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
 
@@ -44,6 +44,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const [countdown, setCountdown] = useState<number | null>(3);
   const judgmentTimeRef = useRef(0);
   const knobPositionsRef = useRef<[number, number]>([0.5, 0.5]);
+  const knobDeltasRef = useRef<[number, number]>([0, 0]);
+  const lastGameLoopTimeRef = useRef<number>(0);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [paused, setPaused] = useState(false);
@@ -364,7 +366,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
     // Knob cursors
     for (let side = 0; side < 2; side++) {
-      const knobX = HIGHWAY_X + knobPositionsRef.current[side] * HIGHWAY_W;
+      const knobX = HIGHWAY_X + laserState.cursorPositions[side] * HIGHWAY_W;
       const color = side === 0 ? '#00BBFF' : '#FF00AA';
       const isActive = laserState.laserActive[side];
       const isHit = laserState.laserHit[side];
@@ -635,8 +637,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       return;
     }
     const currentTime = getCurrentTime();
+    const now = performance.now();
+    const dt = lastGameLoopTimeRef.current > 0 ? Math.min((now - lastGameLoopTimeRef.current) / 1000, 0.1) : 1/60;
+    lastGameLoopTimeRef.current = now;
+    
     stateRef.current = processMisses(stateRef.current, chart, currentTime);
-    laserStateRef.current = processLaserInput(laserStateRef.current, chart.lasers, currentTime, knobPositionsRef.current);
+    // Pass accumulated knob deltas to direction-based laser engine
+    const deltas: [number, number] = [...knobDeltasRef.current];
+    knobDeltasRef.current = [0, 0];
+    laserStateRef.current = processLaserTick(laserStateRef.current, chart.lasers, currentTime, dt, deltas);
     inputManagerRef.current?.pollGamepad();
     render();
 
@@ -686,7 +695,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     stateRef.current = createInitialState(settingsRef.current.gaugeType);
     laserStateRef.current = createLaserState();
     knobPositionsRef.current = [0.5, 0.5];
-    lastMetronomeBeatRef.current = -1;
+    knobDeltasRef.current = [0, 0];
+    lastGameLoopTimeRef.current = 0;
     setCountdown(3);
   }, []);
 
@@ -717,6 +727,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     };
     inputManager.onKnobTurn = (side, delta) => {
       if (pausedRef.current) return;
+      // Accumulate deltas for direction-based laser scoring
+      knobDeltasRef.current[side] += delta;
+      // Also update raw knob position for reference
       const pos = [...knobPositionsRef.current] as [number, number];
       pos[side] = Math.max(0, Math.min(1, pos[side] + delta));
       knobPositionsRef.current = pos;
@@ -765,7 +778,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       stateRef.current = createInitialState(settings.gaugeType);
       laserStateRef.current = createLaserState();
       knobPositionsRef.current = [0.5, 0.5];
-      lastMetronomeBeatRef.current = -1;
+      knobDeltasRef.current = [0, 0];
+      lastGameLoopTimeRef.current = 0;
       animFrameRef.current = requestAnimationFrame(gameLoop);
     };
 
