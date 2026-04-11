@@ -437,9 +437,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(loadSettings());
   const [ksmSearch, setKsmSearch] = useState('');
+  const [ksmAllCharts, setKsmAllCharts] = useState<KSMChart[]>([]);
   const [ksmResults, setKsmResults] = useState<KSMChart[]>([]);
   const [ksmLoading, setKsmLoading] = useState(false);
   const [ksmDownloading, setKsmDownloading] = useState<string | null>(null);
+  const [ksmFetched, setKsmFetched] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Load cached charts on mount
@@ -541,25 +543,57 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     loadCachedCharts();
   };
 
-  // KSM.dev search
-  const searchKSM = async () => {
+  // Fetch latest charts from Nautica
+  const fetchLatestCharts = async () => {
     setKsmLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke('ksm-proxy', {
-        body: { action: 'search', query: ksmSearch },
+        body: { action: 'search', query: '' },
       });
       if (error) throw error;
       if (data?.charts) {
-        setKsmResults(data.charts);
+        setKsmAllCharts(data.charts);
+        setKsmFetched(true);
+        // Apply current filter
+        filterCharts(data.charts, ksmSearch);
       }
     } catch (err) {
-      console.error('KSM search failed:', err);
-      // Show placeholder results
+      console.error('Nautica fetch failed:', err);
+      setKsmAllCharts([]);
       setKsmResults([]);
     } finally {
       setKsmLoading(false);
     }
   };
+
+  // Client-side filtering
+  const filterCharts = (charts: KSMChart[], query: string) => {
+    if (!query.trim()) {
+      setKsmResults(charts);
+      return;
+    }
+    const q = query.toLowerCase();
+    setKsmResults(charts.filter(c =>
+      c.title.toLowerCase().includes(q) ||
+      c.artist.toLowerCase().includes(q)
+    ));
+  };
+
+  // Handle search input
+  const handleSearch = () => {
+    if (!ksmFetched) {
+      fetchLatestCharts();
+    } else {
+      filterCharts(ksmAllCharts, ksmSearch);
+    }
+  };
+
+  // Update filter as user types (only if already fetched)
+  useEffect(() => {
+    if (ksmFetched) {
+      filterCharts(ksmAllCharts, ksmSearch);
+    }
+  }, [ksmSearch]);
 
   const downloadKSMChart = async (ksmChart: KSMChart) => {
     setKsmDownloading(ksmChart.id);
@@ -688,7 +722,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       <div className="w-full max-w-2xl flex gap-1 mb-6">
         {[
           { id: 'local' as MenuTab, label: 'Local Import', icon: null },
-          { id: 'ksm' as MenuTab, label: 'KSM.dev', icon: <Download className="w-3.5 h-3.5" /> },
+          { id: 'ksm' as MenuTab, label: 'Nautica', icon: <Download className="w-3.5 h-3.5" /> },
           { id: 'cached' as MenuTab, label: `Cached (${cachedCharts.length})`, icon: <HardDrive className="w-3.5 h-3.5" /> },
         ].map(tab => (
           <button
@@ -768,18 +802,18 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
 
         {activeTab === 'ksm' && (
           <>
-            <div className="flex gap-2 mb-6">
+            <div className="flex gap-2 mb-4">
               <input
                 type="text"
                 value={ksmSearch}
                 onChange={e => setKsmSearch(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && searchKSM()}
-                placeholder="Search charts on ksm.dev..."
+                onKeyDown={e => e.key === 'Enter' && handleSearch()}
+                placeholder="Filter charts by title or artist..."
                 className="flex-1 px-4 py-2.5 rounded-lg text-sm"
                 style={{ background: '#111', border: '1px solid #222', color: '#FFF', outline: 'none' }}
               />
               <Button
-                onClick={searchKSM}
+                onClick={handleSearch}
                 disabled={ksmLoading}
                 className="px-4 py-2.5"
                 style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}
@@ -787,6 +821,36 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                 {ksmLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
               </Button>
             </div>
+
+            {!ksmFetched && (
+              <div className="flex justify-center mb-6">
+                <Button
+                  onClick={fetchLatestCharts}
+                  disabled={ksmLoading}
+                  className="px-6 py-2.5 font-bold tracking-wider text-sm"
+                  style={{ background: 'linear-gradient(135deg, #00BBFF, #0088CC)', border: 'none', color: '#FFF' }}
+                >
+                  {ksmLoading ? <RefreshCw className="w-4 h-4 animate-spin mr-2" /> : null}
+                  CHECK LATEST CHARTS
+                </Button>
+              </div>
+            )}
+
+            {ksmFetched && (
+              <div className="flex justify-between items-center mb-4">
+                <p className="text-xs" style={{ color: '#556' }}>
+                  {ksmResults.length} chart{ksmResults.length !== 1 ? 's' : ''}{ksmSearch ? ` matching "${ksmSearch}"` : ''}
+                </p>
+                <Button
+                  onClick={fetchLatestCharts}
+                  disabled={ksmLoading}
+                  className="px-3 py-1.5 text-xs"
+                  style={{ background: 'transparent', color: '#556', border: '1px solid #222' }}
+                >
+                  {ksmLoading ? <RefreshCw className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                </Button>
+              </div>
+            )}
 
             {ksmResults.length > 0 ? (
               <div className="flex flex-col gap-2">
@@ -818,10 +882,16 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                   </div>
                 ))}
               </div>
+            ) : ksmFetched ? (
+              <div className="text-center py-12">
+                <p className="text-sm" style={{ color: '#556' }}>
+                  No charts found{ksmSearch ? ` matching "${ksmSearch}"` : ''}.
+                </p>
+              </div>
             ) : (
               <div className="text-center py-12">
                 <p className="text-sm" style={{ color: '#556' }}>
-                  {ksmLoading ? 'Searching...' : 'Search for charts on ksm.dev to download and play them.'}
+                  Press "Check Latest Charts" or enter a search term to browse Nautica charts.
                 </p>
                 <p className="text-xs mt-2" style={{ color: '#334' }}>
                   Downloaded charts will be cached for offline play.
