@@ -115,20 +115,23 @@ export function parseKSH(content: string): Chart {
       for (let fx = 0; fx < 2 && fx < fxPart.length; fx++) {
         const c = fxPart[fx];
         const lane = 4 + fx;
-        if (c === '2' || c === '1') {
-          // Chip FX
+        if (c === '2') {
+          // Chip FX (only '2' is a chip in KSH)
           if (!activeHolds.has(lane)) {
             notes.push({ time: tickTime, lane, duration: 0 });
           }
-        } else if (c !== '0') {
-          // Long FX (any character other than 0 = hold)
+        } else if (c === '0') {
+          // Nothing / hold end
+          if (activeHolds.has(lane)) {
+            const start = activeHolds.get(lane)!;
+            notes.push({ time: start, lane, duration: tickTime - start });
+            activeHolds.delete(lane);
+          }
+        } else {
+          // Long FX (any character other than '0' and '2' = hold)
           if (!activeHolds.has(lane)) {
             activeHolds.set(lane, tickTime);
           }
-        } else if (c === '0' && activeHolds.has(lane)) {
-          const start = activeHolds.get(lane)!;
-          notes.push({ time: start, lane, duration: tickTime - start });
-          activeHolds.delete(lane);
         }
       }
 
