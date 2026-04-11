@@ -414,16 +414,15 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 )}
               </div>
 
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-sm" style={{ color: '#AAB' }}>Enable Gamepad</span>
-                <button onClick={() => updateSetting('gamepadEnabled', !settings.gamepadEnabled)}
-                  className="px-4 py-1.5 rounded text-sm font-bold"
-                  style={{ background: settings.gamepadEnabled ? '#00FF8822' : '#FF222222', color: settings.gamepadEnabled ? '#00FF88' : '#FF2222', border: `1px solid ${settings.gamepadEnabled ? '#00FF8844' : '#FF222244'}` }}>
-                  {settings.gamepadEnabled ? 'ON' : 'OFF'}
-                </button>
-              </div>
+              {settings.inputMode !== 'gamepad' && (
+                <div className="p-3 rounded-lg mb-4" style={{ background: '#FF880011', border: '1px solid #FF880022' }}>
+                  <p className="text-xs" style={{ color: '#FA4' }}>
+                    Switch to <strong>Gamepad</strong> input mode in the Keys tab to use controller input during gameplay.
+                  </p>
+                </div>
+              )}
 
-              {settings.gamepadEnabled && (
+              {(
                 <>
                   <p className="text-xs mb-4" style={{ color: '#556' }}>
                     Click a binding then press the corresponding button/move the axis on your controller to assign it.
