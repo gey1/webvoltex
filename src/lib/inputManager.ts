@@ -58,7 +58,7 @@ export class InputManager {
     this.mouseMoveHandler = this.handleMouseMove.bind(this);
     this.mouseDownHandler = this.handleMouseDown.bind(this);
     this.mouseUpHandler = this.handleMouseUp.bind(this);
-    this.contextMenuHandler = (e: Event) => { if (this.settings.inputMode === 'mouse+keyboard') e.preventDefault(); };
+    this.contextMenuHandler = (e: Event) => { if (this.settings.inputMode === 'mouse+keyboard' || this.settings.inputMode === 'mouse+keyboard-poll') e.preventDefault(); };
   }
 
   attach(canvasElement?: HTMLElement) {
