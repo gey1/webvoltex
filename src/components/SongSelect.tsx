@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { parseKSH, Chart } from '@/lib/kshParser';
+import JSZip from 'jszip';
 import { Button } from '@/components/ui/button';
 import { getAllCachedCharts, cacheChart, deleteCachedChart, CachedChart } from '@/lib/chartCache';
 import SettingsMenu from './SettingsMenu';
