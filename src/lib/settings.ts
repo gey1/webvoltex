@@ -41,6 +41,7 @@ export interface GameSettings {
   masterVolume: number;
   effectVolume: number;
   bgDim: number;
+  autoPlayLasers: boolean;
 }
 
 const DEFAULT_SETTINGS: GameSettings = {
