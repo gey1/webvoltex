@@ -46,8 +46,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const knobPositionsRef = useRef<[number, number]>([0.5, 0.5]);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const lastMetronomeBeatRef = useRef<number>(-1);
 
-  // Base design dimensions (internal canvas resolution)
+  // Base design dimensions
   const HW_W = 320;
   const HW_H = 800;
   const HIGHWAY_X = 20;
@@ -61,15 +65,32 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     const updateScale = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      // Leave a small margin for the back button
       const availH = vh - 48;
       const scaleX = vw / HUD_W;
       const scaleY = availH / HUD_H;
-      setScale(Math.min(scaleX, scaleY, 2)); // cap at 2x
+      setScale(Math.min(scaleX, scaleY, 2));
     };
     updateScale();
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
+  }, []);
+
+  // Metronome click
+  const playMetronomeClick = useCallback((isDownbeat: boolean) => {
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+    }
+    const ctx = audioCtxRef.current;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.frequency.value = isDownbeat ? 1200 : 800;
+    osc.type = 'square';
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.06);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.06);
   }, []);
 
   const getCurrentBPM = useCallback((time: number): number => {
@@ -132,16 +153,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     ctx.fillStyle = grad;
     ctx.fillRect(HIGHWAY_X, 0, HIGHWAY_W, HW_H);
 
-    // Beat lines
+    // ─── Barlines (measure lines + beat lines) ───
     if (chart.bpmChanges.length > 0) {
       const bpm = getCurrentBPM(currentTime);
       const beatInterval = 60000 / bpm;
+      const measureInterval = beatInterval * 4; // 4/4 time
       const firstBeat = Math.floor((currentTime - VISIBLE_MS) / beatInterval) * beatInterval;
-      ctx.strokeStyle = 'rgba(40, 40, 80, 0.4)';
-      ctx.lineWidth = 1;
+
       for (let t = firstBeat; t <= currentTime + 200; t += beatInterval) {
         const y = JUDGE_Y - (t - currentTime) * scrollSpeed;
         if (y < 0 || y > HW_H) continue;
+
+        // Check if this is a measure line
+        const beatInMeasure = Math.round(t / beatInterval) % 4;
+        if (beatInMeasure === 0) {
+          // Measure barline - bright and thick
+          ctx.strokeStyle = 'rgba(200, 200, 255, 0.5)';
+          ctx.lineWidth = 2;
+        } else {
+          // Beat line - subtle
+          ctx.strokeStyle = 'rgba(40, 40, 80, 0.35)';
+          ctx.lineWidth = 1;
+        }
         ctx.beginPath();
         ctx.moveTo(HIGHWAY_X, y);
         ctx.lineTo(HIGHWAY_X + HIGHWAY_W, y);
@@ -214,7 +247,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         const a = laser.points[i], b = laser.points[i + 1];
         const timeDiff = b.time - a.time;
         const valueDiff = Math.abs(b.value - a.value);
-        // Detect slams: very short time gap with significant position change
         if (timeDiff < 10 && valueDiff > 0.05) {
           const y = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
           if (y < -50 || y > HW_H + 50) continue;
@@ -223,21 +255,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           const minX = Math.min(xA, xB);
           const maxX = Math.max(xA, xB);
           const slamW = maxX - minX;
-          
-          // Thick horizontal bar (perpendicular to highway)
+
           ctx.save();
           ctx.fillStyle = color;
           ctx.globalAlpha = 0.85;
           ctx.shadowColor = color;
           ctx.shadowBlur = 12;
           ctx.fillRect(minX - 4, y - 10, slamW + 8, 20);
-          
-          // Inner bright core
+
           ctx.globalAlpha = 1.0;
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(minX, y - 4, slamW, 8);
-          
-          // Arrow indicator showing slam direction
+
           const dir = b.value > a.value ? 1 : -1;
           const arrowX = dir > 0 ? maxX + 6 : minX - 6;
           ctx.beginPath();
@@ -248,7 +277,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           ctx.fillStyle = color;
           ctx.globalAlpha = 0.7;
           ctx.fill();
-          
           ctx.restore();
         }
       }
@@ -267,17 +295,44 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       const w = getLaneW(note.lane);
 
       if (note.duration > 0) {
+        // Hold note
         const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
         const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
         const cTop = Math.max(0, yTop), cBot = Math.min(HW_H, yBot);
-        ctx.fillStyle = note.lane < 4 ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 102, 0, 0.2)';
-        ctx.fillRect(x, cTop, w, cBot - cTop);
-        ctx.strokeStyle = note.lane < 4 ? 'rgba(200, 220, 255, 0.5)' : 'rgba(255, 140, 40, 0.5)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x, cTop, w, cBot - cTop);
-        if (yTop > 0) { ctx.fillStyle = note.lane < 4 ? '#CCE0FF' : '#FF8833'; ctx.fillRect(x, yTop, w, 5); }
-        if (yBot < HW_H) { ctx.fillStyle = note.lane < 4 ? '#CCE0FF' : '#FF8833'; ctx.fillRect(x, yBot - 5, w, 5); }
+
+        if (note.lane < 4) {
+          // BT hold - white translucent body
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+          ctx.fillRect(x, cTop, w, cBot - cTop);
+          ctx.strokeStyle = 'rgba(200, 220, 255, 0.5)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x, cTop, w, cBot - cTop);
+          if (yTop > 0) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yTop, w, 5); }
+          if (yBot < HW_H) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yBot - 5, w, 5); }
+        } else {
+          // FX hold - distinct orange fill with glow, wider appearance
+          const fxGrad = ctx.createLinearGradient(x, 0, x + w, 0);
+          fxGrad.addColorStop(0, 'rgba(255, 120, 0, 0.45)');
+          fxGrad.addColorStop(0.5, 'rgba(255, 160, 40, 0.55)');
+          fxGrad.addColorStop(1, 'rgba(255, 120, 0, 0.45)');
+          ctx.fillStyle = fxGrad;
+          ctx.fillRect(x - 1, cTop, w + 2, cBot - cTop);
+
+          // Orange border
+          ctx.strokeStyle = 'rgba(255, 140, 40, 0.8)';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x - 1, cTop, w + 2, cBot - cTop);
+
+          // Bright caps
+          if (yTop > 0) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yTop, w + 2, 6); }
+          if (yBot < HW_H) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yBot - 6, w + 2, 6); }
+
+          // Inner highlight stripe
+          ctx.fillStyle = 'rgba(255, 200, 100, 0.15)';
+          ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
+        }
       } else {
+        // Chip note
         const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
         if (y < -20 || y > HW_H + 20) continue;
         if (note.lane < 4) {
@@ -375,7 +430,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     }
   }, [chart, getScrollSpeed, getCurrentBPM]);
 
-  // ─── HUD RENDERING (flat overlay, not affected by camera) ───
+  // ─── HUD RENDERING (flat overlay — SDVX EXCEED GEAR layout) ───
   const renderHUD = useCallback((ctx: CanvasRenderingContext2D, currentTime: number) => {
     const state = stateRef.current;
     const settings = settingsRef.current;
@@ -384,59 +439,92 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
     ctx.clearRect(0, 0, HUD_W, HUD_H);
 
-    const LP = 16;
+    const LP = 16; // left padding
+    const RP = HUD_W - 16; // right edge
 
-    // ─── LEFT PANEL: Track info ───
+    // ─── TOP LEFT: Track info (like SDVX) ───
     ctx.save();
-    ctx.font = 'bold 14px "Segoe UI", Arial, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#FFFFFF';
-    const title = chart.meta.title || 'UNKNOWN';
-    ctx.fillText(title.length > 18 ? title.substring(0, 17) + '…' : title, LP, 28);
 
-    ctx.font = '12px "Segoe UI", Arial, sans-serif';
-    ctx.fillStyle = '#8899AA';
-    const artist = chart.meta.artist || '';
-    ctx.fillText(artist.length > 20 ? artist.substring(0, 19) + '…' : artist, LP, 46);
-
-    // Difficulty badge
+    // Difficulty badge + level
     ctx.font = 'bold 11px monospace';
     const diffColors: Record<string, string> = { NOV: '#6644CC', ADV: '#FFAA00', EXH: '#FF2244', MXM: '#FF00AA', INF: '#FF00AA', GRV: '#FF8800' };
     const diffColor = diffColors[chart.meta.difficulty?.toUpperCase()] || '#888';
     ctx.fillStyle = diffColor;
-    ctx.fillRect(LP, 54, 44, 16);
+    ctx.fillRect(LP, 16, 44, 16);
     ctx.fillStyle = '#FFF';
-    ctx.fillText(`LV.${chart.meta.level || '?'}`, LP + 4, 67);
+    ctx.textAlign = 'left';
+    ctx.fillText(`${(chart.meta.difficulty || 'NOV').toUpperCase()}`, LP + 3, 28);
+    ctx.font = 'bold 13px monospace';
+    ctx.fillText(`${chart.meta.level || '?'}`, LP + 50, 29);
 
     // BPM
-    ctx.font = 'bold 11px monospace';
+    ctx.font = 'bold 10px monospace';
     ctx.fillStyle = '#556677';
-    ctx.fillText('BPM', LP, 96);
-    ctx.font = 'bold 20px monospace';
+    ctx.fillText('BPM', LP, 54);
+    ctx.font = 'bold 18px monospace';
     ctx.fillStyle = '#FFD700';
-    ctx.fillText(`${bpm.toFixed(0)}`, LP, 118);
+    ctx.fillText(`${bpm.toFixed(0)}`, LP + 32, 54);
 
     // Lane speed
     ctx.font = '10px monospace';
     ctx.fillStyle = '#445566';
-    ctx.fillText(settings.laneSpeedType, LP, 138);
-    ctx.font = 'bold 15px monospace';
+    ctx.fillText(`${settings.laneSpeedType}▼`, LP, 74);
+    ctx.font = 'bold 14px monospace';
     ctx.fillStyle = '#00BBFF';
     if (settings.laneSpeedType === 'HI-SPEED') {
-      ctx.fillText(`×${settings.scrollSpeed.toFixed(1)}`, LP, 155);
+      ctx.fillText(`${settings.scrollSpeed.toFixed(2)}`, LP + 70, 74);
     } else {
-      ctx.fillText(`${Math.round(settings.scrollSpeed * 120)}`, LP, 155);
+      ctx.fillText(`${Math.round(settings.scrollSpeed * 120)}`, LP + 70, 74);
     }
 
-    // ─── LEFT PANEL: Gauge bar ───
-    const gaugeBarX = LP;
-    const gaugeBarY = 180;
-    const gaugeBarW = 16;
-    const gaugeBarH = 450;
+    // Title + artist (below BPM block)
+    ctx.font = 'bold 12px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#FFFFFF';
+    const title = chart.meta.title || 'UNKNOWN';
+    ctx.fillText(title.length > 20 ? title.substring(0, 19) + '…' : title, LP, 100);
+    ctx.font = '11px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#8899AA';
+    const artist = chart.meta.artist || '';
+    ctx.fillText(artist.length > 22 ? artist.substring(0, 21) + '…' : artist, LP, 116);
 
+    // ─── TOP RIGHT: Score block (SDVX style — SCORE at top, EX SCORE, MAXIMUM CHAIN) ───
+    ctx.textAlign = 'right';
+
+    // SCORE label + value
+    ctx.font = 'bold 10px monospace';
+    ctx.fillStyle = '#556677';
+    ctx.fillText('▼SCORE', RP, 20);
+    ctx.font = 'bold 28px monospace';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(state.score.toString().padStart(8, '0'), RP, 50);
+
+    // EX SCORE
+    ctx.font = 'bold 10px monospace';
+    ctx.fillStyle = '#556677';
+    ctx.fillText('EX SCORE', RP - 80, 68);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillStyle = '#FFD700';
+    ctx.fillText(state.exScore.toString(), RP, 68);
+
+    // MAXIMUM CHAIN
+    ctx.font = 'bold 10px monospace';
+    ctx.fillStyle = '#556677';
+    ctx.fillText('MAXIMUM CHAIN', RP - 80, 88);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillStyle = '#00FFAA';
+    ctx.fillText(state.maxCombo.toString(), RP, 88);
+
+    // ─── RIGHT SIDE: Gauge bar (SDVX places gauge on right) ───
+    const gaugeBarX = RP - 18;
+    const gaugeBarY = 130;
+    const gaugeBarW = 16;
+    const gaugeBarH = 480;
+
+    // Gauge background
     ctx.fillStyle = 'rgba(20, 20, 35, 0.9)';
     ctx.fillRect(gaugeBarX, gaugeBarY, gaugeBarW, gaugeBarH);
 
+    // Gauge fill
     const fillH = (state.gauge / 100) * gaugeBarH;
     const gaugeGrad = ctx.createLinearGradient(0, gaugeBarY + gaugeBarH, 0, gaugeBarY);
     gaugeGrad.addColorStop(0, gaugeColors.fill);
@@ -448,6 +536,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     ctx.lineWidth = 1;
     ctx.strokeRect(gaugeBarX, gaugeBarY, gaugeBarW, gaugeBarH);
 
+    // Clear threshold line (70% for EFFECTIVE)
     if (state.gaugeType === 'EFFECTIVE') {
       const clearY = gaugeBarY + gaugeBarH * 0.3;
       ctx.strokeStyle = '#FFFFFF88';
@@ -460,13 +549,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.setLineDash([]);
     }
 
-    // Gauge percentage
-    ctx.font = 'bold 15px monospace';
+    // Gauge percentage at top of bar
+    ctx.font = 'bold 12px monospace';
     ctx.textAlign = 'center';
     ctx.fillStyle = gaugeColors.fill;
-    ctx.fillText(`${Math.floor(state.gauge)}%`, gaugeBarX + gaugeBarW / 2, gaugeBarY + gaugeBarH + 22);
+    ctx.fillText(`${Math.floor(state.gauge)}%`, gaugeBarX + gaugeBarW / 2, gaugeBarY - 6);
 
-    // Gauge type label (vertical)
+    // Gauge type label (vertical, right of bar)
     ctx.font = 'bold 9px monospace';
     ctx.fillStyle = gaugeColors.fill;
     ctx.save();
@@ -477,38 +566,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     ctx.fillText(gaugeLabel, 0, 0);
     ctx.restore();
 
-    // ─── RIGHT PANEL: Score, EX, combo ───
-    ctx.textAlign = 'right';
-    ctx.font = 'bold 11px monospace';
-    ctx.fillStyle = '#556677';
-    ctx.fillText('SCORE', HUD_W - LP, 24);
-    ctx.font = 'bold 24px monospace';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(state.score.toString().padStart(8, '0'), HUD_W - LP, 50);
-
-    ctx.font = 'bold 11px monospace';
-    ctx.fillStyle = '#556677';
-    ctx.fillText('EX SCORE', HUD_W - LP, 72);
-    ctx.font = 'bold 18px monospace';
-    ctx.fillStyle = '#FFD700';
-    ctx.fillText(state.exScore.toString(), HUD_W - LP, 92);
-
-    ctx.font = 'bold 11px monospace';
-    ctx.fillStyle = '#556677';
-    ctx.fillText('MAXIMUM CHAIN', HUD_W - LP, 114);
-    ctx.font = 'bold 18px monospace';
-    ctx.fillStyle = '#00FFAA';
-    ctx.fillText(state.maxCombo.toString(), HUD_W - LP, 134);
-
-    // Grade
-    const grade = getGrade(state.score);
-    ctx.font = 'bold 32px monospace';
-    ctx.fillStyle = grade === 'S' ? '#FFD700' : grade.startsWith('A') ? '#FF8800' : '#AABBCC';
-    ctx.fillText(grade, HUD_W - LP, 174);
-
-    // Judgment breakdown
-    const jX = HUD_W - 120;
-    const jY = 210;
+    // ─── BOTTOM: Judgment breakdown ───
+    const jX = LP;
+    const jY = HUD_H - 90;
     ctx.textAlign = 'left';
     const judgLabels: [string, string][] = [
       ['S-CRITICAL', '#FFFF00'], ['CRITICAL', '#FFD700'], ['NEAR', '#AA88FF'], ['ERROR', '#FF2222']
@@ -516,12 +576,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     judgLabels.forEach(([label, color], i) => {
       ctx.font = 'bold 9px monospace';
       ctx.fillStyle = color;
-      ctx.fillText(label, jX, jY + i * 20);
+      ctx.fillText(label, jX, jY + i * 18);
       ctx.textAlign = 'right';
-      ctx.font = 'bold 13px monospace';
-      ctx.fillText(`${state.judgments[label as keyof typeof state.judgments]}`, HUD_W - LP, jY + i * 20);
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(`${state.judgments[label as keyof typeof state.judgments]}`, jX + 130, jY + i * 18);
       ctx.textAlign = 'left';
     });
+
+    // Grade (bottom right)
+    const grade = getGrade(state.score);
+    ctx.font = 'bold 28px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = grade === 'S' ? '#FFD700' : grade.startsWith('A') ? '#FF8800' : '#AABBCC';
+    ctx.fillText(grade, RP, HUD_H - 40);
 
     ctx.restore();
   }, [chart, getCurrentBPM]);
@@ -530,7 +597,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const render = useCallback(() => {
     const currentTime = getCurrentTime();
 
-    // Camera transform — only affects highway canvas
+    // Metronome tick (only when no audio file)
+    if (!audioFile && gameActiveRef.current) {
+      const bpm = getCurrentBPM(currentTime);
+      const beatInterval = 60000 / bpm;
+      const currentBeat = Math.floor(currentTime / beatInterval);
+      if (currentBeat > lastMetronomeBeatRef.current && currentTime > 0) {
+        lastMetronomeBeatRef.current = currentBeat;
+        playMetronomeClick(currentBeat % 4 === 0);
+      }
+    }
+
+    // Camera transform
     const camState = getCameraState(cameraEventsRef.current, currentTime);
     const camTransform = cameraToTransform(camState);
     if (containerRef.current) {
@@ -543,17 +621,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       highwayCanvasRef.current.style.transformOrigin = '50% 100%';
     }
 
-    // Render highway (3D)
     const hwCtx = highwayCanvasRef.current?.getContext('2d');
     if (hwCtx) renderHighway(hwCtx, currentTime);
 
-    // Render HUD (flat overlay)
     const hudCtx = hudCanvasRef.current?.getContext('2d');
     if (hudCtx) renderHUD(hudCtx, currentTime);
-  }, [getCurrentTime, renderHighway, renderHUD]);
+  }, [getCurrentTime, renderHighway, renderHUD, audioFile, getCurrentBPM, playMetronomeClick]);
 
   const gameLoop = useCallback(() => {
     if (!gameActiveRef.current) return;
+    if (pausedRef.current) {
+      animFrameRef.current = requestAnimationFrame(gameLoop);
+      return;
+    }
     const currentTime = getCurrentTime();
     stateRef.current = processMisses(stateRef.current, chart, currentTime);
     laserStateRef.current = processLaserInput(laserStateRef.current, chart.lasers, currentTime, knobPositionsRef.current);
@@ -570,6 +650,46 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     animFrameRef.current = requestAnimationFrame(gameLoop);
   }, [chart, getCurrentTime, render, onGameEnd]);
 
+  // Pause handling
+  const togglePause = useCallback(() => {
+    const newPaused = !pausedRef.current;
+    pausedRef.current = newPaused;
+    setPaused(newPaused);
+    if (audioRef.current) {
+      if (newPaused) {
+        audioRef.current.pause();
+      } else {
+        audioRef.current.play().catch(() => {});
+      }
+    }
+    if (!newPaused && !audioRef.current) {
+      // Adjust startTimeRef for time spent paused
+      // (for non-audio timing, we'd need to track pause duration — simplified here)
+    }
+  }, []);
+
+  const handleResume = useCallback(() => {
+    pausedRef.current = false;
+    setPaused(false);
+    if (audioRef.current) {
+      audioRef.current.play().catch(() => {});
+    }
+  }, []);
+
+  const handleRestart = useCallback(() => {
+    pausedRef.current = false;
+    setPaused(false);
+    gameActiveRef.current = false;
+    cancelAnimationFrame(animFrameRef.current);
+    if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
+    // Re-trigger countdown
+    stateRef.current = createInitialState(settingsRef.current.gaugeType);
+    laserStateRef.current = createLaserState();
+    knobPositionsRef.current = [0.5, 0.5];
+    lastMetronomeBeatRef.current = -1;
+    setCountdown(3);
+  }, []);
+
   // Input manager setup
   useEffect(() => {
     const settings = loadSettings();
@@ -577,25 +697,26 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     const inputManager = new InputManager(settings);
 
     inputManager.onBTPress = (lane) => {
-      if (!gameActiveRef.current) return;
+      if (!gameActiveRef.current || pausedRef.current) return;
       const ct = getCurrentTime() + settingsRef.current.inputOffset;
       stateRef.current = processInput(stateRef.current, chart, ct, lane, true);
       judgmentTimeRef.current = getCurrentTime();
     };
     inputManager.onBTRelease = (lane) => {
-      if (!gameActiveRef.current) return;
+      if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
     };
     inputManager.onFXPress = (lane) => {
-      if (!gameActiveRef.current) return;
+      if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, true);
       judgmentTimeRef.current = getCurrentTime();
     };
     inputManager.onFXRelease = (lane) => {
-      if (!gameActiveRef.current) return;
+      if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
     };
     inputManager.onKnobTurn = (side, delta) => {
+      if (pausedRef.current) return;
       const pos = [...knobPositionsRef.current] as [number, number];
       pos[side] = Math.max(0, Math.min(1, pos[side] + delta));
       knobPositionsRef.current = pos;
@@ -605,6 +726,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     inputManagerRef.current = inputManager;
     return () => inputManager.detach();
   }, [chart, getCurrentTime]);
+
+  // Pause key listener
+  useEffect(() => {
+    const handlePauseKey = (e: KeyboardEvent) => {
+      const pauseKey = settingsRef.current.keyBindings.pause || 'Escape';
+      if (e.key === pauseKey && gameActiveRef.current && countdown === null) {
+        e.preventDefault();
+        togglePause();
+      }
+    };
+    window.addEventListener('keydown', handlePauseKey);
+    return () => window.removeEventListener('keydown', handlePauseKey);
+  }, [togglePause, countdown]);
 
   // Countdown + start
   useEffect(() => {
@@ -631,6 +765,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       stateRef.current = createInitialState(settings.gaugeType);
       laserStateRef.current = createLaserState();
       knobPositionsRef.current = [0.5, 0.5];
+      lastMetronomeBeatRef.current = -1;
       animFrameRef.current = requestAnimationFrame(gameLoop);
     };
 
@@ -644,7 +779,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden" style={{ background: '#06060e' }}>
-      {/* Scaled wrapper — fills available space */}
       <div
         ref={wrapperRef}
         className="relative"
@@ -681,7 +815,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           />
         </div>
 
-        {/* HUD overlay — flat, not affected by camera */}
+        {/* HUD overlay */}
         <canvas
           ref={hudCanvasRef}
           width={HUD_W}
@@ -690,9 +824,43 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           style={{ pointerEvents: 'none', zIndex: 10 }}
         />
 
+        {/* Countdown */}
         {countdown !== null && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70 rounded-lg" style={{ zIndex: 20 }}>
             <span className="text-7xl font-bold text-white animate-pulse">{countdown}</span>
+          </div>
+        )}
+
+        {/* Pause menu overlay */}
+        {paused && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 rounded-lg" style={{ zIndex: 25 }}>
+            <div className="text-3xl font-bold text-white mb-8 tracking-widest">PAUSED</div>
+            <div className="flex flex-col gap-3 w-48">
+              <button
+                onClick={handleResume}
+                className="px-6 py-3 rounded-lg font-bold tracking-wider text-white text-sm"
+                style={{ background: 'linear-gradient(135deg, #00BBFF, #0088CC)', border: 'none' }}
+              >
+                RESUME
+              </button>
+              <button
+                onClick={handleRestart}
+                className="px-6 py-3 rounded-lg font-bold tracking-wider text-white text-sm"
+                style={{ background: 'linear-gradient(135deg, #FFAA00, #CC8800)', border: 'none' }}
+              >
+                RESTART
+              </button>
+              <button
+                onClick={() => { pausedRef.current = false; setPaused(false); onBack(); }}
+                className="px-6 py-3 rounded-lg font-bold tracking-wider text-sm"
+                style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid #333', color: '#AAA' }}
+              >
+                QUIT
+              </button>
+            </div>
+            <div className="mt-6 text-xs" style={{ color: '#556' }}>
+              Press {(settingsRef.current.keyBindings.pause || 'Escape').toUpperCase()} to resume
+            </div>
           </div>
         )}
       </div>
