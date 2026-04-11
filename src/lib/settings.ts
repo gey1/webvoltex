@@ -36,6 +36,7 @@ export interface GameSettings {
   mouseKnobMapping: 'split-screen' | 'axis'; // split-screen or axis-based
   mouseVerticalKnob: 0 | 1; // which knob vertical movement controls (axis mode)
   mouseHorizontalKnob: 0 | 1; // which knob horizontal movement controls (axis mode)
+  invertVerticalKnob: boolean; // invert vertical mouse axis for knob
   masterVolume: number;
   effectVolume: number;
   bgDim: number;
@@ -63,10 +64,11 @@ const DEFAULT_SETTINGS: GameSettings = {
   },
   gamepadEnabled: false,
   gamepadDeadzone: 0.15,
-  mouseSensitivity: 1.0,
+  mouseSensitivity: 3.0,
   mouseKnobMapping: 'axis',
-  mouseVerticalKnob: 0,
-  mouseHorizontalKnob: 1,
+  mouseVerticalKnob: 1,
+  mouseHorizontalKnob: 0,
+  invertVerticalKnob: true,
   masterVolume: 100,
   effectVolume: 80,
   bgDim: 80,

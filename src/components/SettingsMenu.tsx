@@ -357,7 +357,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                     <span className="text-sm" style={{ color: '#AAB' }}>Mouse Sensitivity</span>
                     <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>×{settings.mouseSensitivity.toFixed(1)}</span>
                   </div>
-                  <Slider value={[settings.mouseSensitivity]} min={0.1} max={5.0} step={0.1} onValueChange={([v]) => updateSetting('mouseSensitivity', v)} />
+                  <Slider value={[settings.mouseSensitivity]} min={0.1} max={10.0} step={0.1} onValueChange={([v]) => updateSetting('mouseSensitivity', v)} />
                   {settings.inputMode === 'mouse+keyboard' && (
                     <p className="text-xs mt-2" style={{ color: '#445' }}>
                       Move mouse on left half of screen for left knob, right half for right knob
@@ -401,6 +401,19 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                         </button>
                       ))}
                     </div>
+                  </div>
+                  <div className="flex items-center justify-between py-1.5 mt-2">
+                    <span className="text-sm" style={{ color: '#AAB' }}>Invert Vertical Axis</span>
+                    <button
+                      onClick={() => updateSetting('invertVerticalKnob', !settings.invertVerticalKnob)}
+                      className="px-3 py-1 rounded text-xs font-bold"
+                      style={{
+                        background: settings.invertVerticalKnob ? '#FF00AA22' : '#0a0a15',
+                        color: settings.invertVerticalKnob ? '#FF00AA' : '#556',
+                        border: `1px solid ${settings.invertVerticalKnob ? '#FF00AA44' : '#222'}`,
+                      }}>
+                      {settings.invertVerticalKnob ? 'ON' : 'OFF'}
+                    </button>
                   </div>
                   <p className="text-xs mt-2" style={{ color: '#445' }}>
                     Polls mouse position each frame. Move up/down for one knob, left/right for the other.
