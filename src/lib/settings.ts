@@ -44,7 +44,7 @@ export interface GameSettings {
 const DEFAULT_SETTINGS: GameSettings = {
   audioOffset: 0,
   inputOffset: 0,
-  scrollSpeed: 4.0, // HI-SPEED default
+  scrollSpeed: 1.0, // HI-SPEED default
   laneSpeedType: 'HI-SPEED',
   gaugeType: 'EFFECTIVE',
   inputMode: 'keyboard',
