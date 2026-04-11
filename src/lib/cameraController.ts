@@ -111,7 +111,7 @@ export function parseCameraEvents(lines: string[]): CameraEvent[] {
 }
 
 // Group events by type for interpolation between consecutive events
-interface EventsByType {
+export interface EventsByType {
   zoom_top: CameraEvent[];
   zoom_bottom: CameraEvent[];
   tilt: CameraEvent[];
