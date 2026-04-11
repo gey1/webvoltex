@@ -6,23 +6,17 @@
 import { LaserSegment } from './kshParser';
 
 export interface LaserState {
-  // Player cursor positions (what gets scored against the chart)
-  cursorPositions: [number, number]; // 0-1
-  // Raw knob input deltas accumulated since last process
+  cursorPositions: [number, number];
   knobDeltas: [number, number];
-  // Chart target positions (null = no laser active)
   targetPositions: [number | null, number | null];
-  // Whether player is currently "on" the laser
   laserActive: [boolean, boolean];
   laserHit: [boolean, boolean];
-  // Assistance: when the player first enters a laser, snap cursor toward target
   laserAssistActive: [boolean, boolean];
-  // Scoring
   laserScores: [number, number];
   ticksHit: number;
   ticksTotal: number;
-  // Track last known direction of chart laser for slam detection
-  lastChartDirection: [number, number]; // -1, 0, or 1
+  lastChartDirection: [number, number];
+  idleTime: [number, number];
 }
 
 export function createLaserState(): LaserState {
@@ -37,6 +31,7 @@ export function createLaserState(): LaserState {
     ticksHit: 0,
     ticksTotal: 0,
     lastChartDirection: [0, 0],
+    idleTime: [0, 0],
   };
 }
 
