@@ -337,7 +337,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         const minX = Math.min(xA, xB);
         const maxX = Math.max(xA, xB);
         const slamW = maxX - minX;
-        const slamH = 10; // Thin slam bar
+        const slamH = 12; // Match body fill thickness
 
         ctx.save();
         ctx.fillStyle = color;
