@@ -6,23 +6,17 @@
 import { LaserSegment } from './kshParser';
 
 export interface LaserState {
-  // Player cursor positions (what gets scored against the chart)
-  cursorPositions: [number, number]; // 0-1
-  // Raw knob input deltas accumulated since last process
+  cursorPositions: [number, number];
   knobDeltas: [number, number];
-  // Chart target positions (null = no laser active)
   targetPositions: [number | null, number | null];
-  // Whether player is currently "on" the laser
   laserActive: [boolean, boolean];
   laserHit: [boolean, boolean];
-  // Assistance: when the player first enters a laser, snap cursor toward target
   laserAssistActive: [boolean, boolean];
-  // Scoring
   laserScores: [number, number];
   ticksHit: number;
   ticksTotal: number;
-  // Track last known direction of chart laser for slam detection
-  lastChartDirection: [number, number]; // -1, 0, or 1
+  lastChartDirection: [number, number];
+  idleTime: [number, number];
 }
 
 export function createLaserState(): LaserState {
@@ -37,6 +31,7 @@ export function createLaserState(): LaserState {
     ticksHit: 0,
     ticksTotal: 0,
     lastChartDirection: [0, 0],
+    idleTime: [0, 0],
   };
 }
 
@@ -98,16 +93,14 @@ function getChartLaserDirection(
 
 // How close cursor must be to target to count as "hit"
 const LASER_HIT_WINDOW = 0.10;
-// How fast cursor moves toward target when input is correct (units/sec)
 const CURSOR_TRACK_SPEED = 8.0;
-// How fast cursor drifts away when no/wrong input (units/sec)  
-const CURSOR_DRIFT_SPEED = 2.0;
-// Assist tick: snap cursor partially toward target on laser entry
-const ASSIST_SNAP_FACTOR = 0.5;
-// Minimum knob delta to register as "turning" 
-const MIN_KNOB_DELTA = 0.001;
-// For straight lasers (no movement), just need to be close
-const STRAIGHT_LASER_THRESHOLD = 0.01; // direction/sec
+const CURSOR_DRIFT_SPEED = 3.0;
+// Assist: only a small nudge on laser entry, not a free pass
+const ASSIST_SNAP_FACTOR = 0.15;
+const MIN_KNOB_DELTA = 0.002;
+const STRAIGHT_LASER_THRESHOLD = 0.005; // direction/sec
+// Grace period: how long (seconds) after correct input before cursor starts drifting
+const IDLE_GRACE_PERIOD = 0.08;
 
 export function processLaserTick(
   state: LaserState,
@@ -127,6 +120,7 @@ export function processLaserTick(
     ticksHit: state.ticksHit,
     ticksTotal: state.ticksTotal,
     lastChartDirection: [...state.lastChartDirection] as [number, number],
+    idleTime: [...state.idleTime] as [number, number],
   };
 
   for (let side = 0; side < 2; side++) {
@@ -134,9 +128,9 @@ export function processLaserTick(
     newState.targetPositions[side] = target;
 
     if (target === null) {
-      // No laser active - reset assist for next entry
       newState.laserAssistActive[side] = false;
       newState.lastChartDirection[side] = 0;
+      newState.idleTime[side] = 0;
       continue;
     }
 
@@ -146,7 +140,7 @@ export function processLaserTick(
     const chartDir = getChartLaserDirection(lasers, side, time);
     newState.lastChartDirection[side] = Math.sign(chartDir);
 
-    // Assist snap: on first tick of a new laser, snap cursor toward target
+    // Assist snap: small nudge on first tick of new laser only
     if (!state.laserActive[side] && !newState.laserAssistActive[side]) {
       newState.laserAssistActive[side] = true;
       const diff = target - newState.cursorPositions[side];
@@ -154,6 +148,7 @@ export function processLaserTick(
     }
 
     const knobDelta = knobDeltas[side];
+    const hasInput = Math.abs(knobDelta) > MIN_KNOB_DELTA;
     const isStraight = Math.abs(chartDir) < STRAIGHT_LASER_THRESHOLD;
     const cursorPos = newState.cursorPositions[side];
     const distToTarget = Math.abs(cursorPos - target);
@@ -161,16 +156,25 @@ export function processLaserTick(
     let inputCorrect = false;
 
     if (isStraight) {
-      // Straight laser: just need cursor to be close to target
-      // Any small input or being close counts
-      inputCorrect = distToTarget <= LASER_HIT_WINDOW * 2;
+      // Straight laser: any knob input in any direction counts as "active"
+      // But if idle, cursor drifts. Player must actively hold/nudge.
+      if (hasInput) {
+        inputCorrect = true;
+        newState.idleTime[side] = 0;
+      } else {
+        // No input — accumulate idle time
+        newState.idleTime[side] = (state.idleTime[side] || 0) + dt;
+      }
     } else {
-      // Moving laser: knob must be turning in same direction as chart
+      // Moving laser: knob must turn in same direction as chart
       const chartSign = Math.sign(chartDir);
       const knobSign = Math.sign(knobDelta);
       
-      if (Math.abs(knobDelta) > MIN_KNOB_DELTA) {
-        inputCorrect = knobSign === chartSign;
+      if (hasInput && knobSign === chartSign) {
+        inputCorrect = true;
+        newState.idleTime[side] = 0;
+      } else {
+        newState.idleTime[side] = (state.idleTime[side] || 0) + dt;
       }
     }
 
@@ -183,12 +187,14 @@ export function processLaserTick(
       } else {
         newState.cursorPositions[side] = cursorPos + moveDir * moveAmount;
       }
-    } else if (!isStraight) {
-      // Drift cursor away from target when not inputting correctly
+    } else if (newState.idleTime[side] > IDLE_GRACE_PERIOD) {
+      // Drift cursor away from target when idle past grace period
       const driftDir = Math.sign(cursorPos - target);
       const driftAmount = CURSOR_DRIFT_SPEED * dt;
+      // If cursor is exactly on target, drift in a default direction (down)
+      const actualDriftDir = driftDir === 0 ? -1 : driftDir;
       newState.cursorPositions[side] = Math.max(0, Math.min(1,
-        cursorPos + (driftDir === 0 ? driftAmount : driftDir * driftAmount)
+        cursorPos + actualDriftDir * driftAmount
       ));
     }
 
