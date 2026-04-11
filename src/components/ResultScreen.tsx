@@ -1,5 +1,5 @@
 import React from 'react';
-import { GameState, calculateScore, getGrade } from '@/lib/gameEngine';
+import { GameState, calculateScore, calculateExScore, getGrade } from '@/lib/gameEngine';
 import { Chart } from '@/lib/kshParser';
 import { Button } from '@/components/ui/button';
 
