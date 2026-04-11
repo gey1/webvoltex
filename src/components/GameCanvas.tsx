@@ -243,6 +243,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         return points;
       };
 
+      const SLAM_HALF_W = LASER_HALF_W * 0.5; // Slams are half as wide as normal lasers
+
       // --- Body fill (including slam connections) ---
       ctx.globalAlpha = isHit ? 0.45 : 0.25;
       ctx.fillStyle = color;
@@ -254,20 +256,43 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         if (yA > HW_H + 100 && yB > HW_H + 100) continue;
 
         if (isSlam(a, b)) {
-          // Slam body: match slam overlay height and position
+          // Slam body: horizontal bar matching slam overlay
           const xA = HIGHWAY_X + a.value * HIGHWAY_W;
           const xB = HIGHWAY_X + b.value * HIGHWAY_W;
-          const minX = Math.min(xA, xB) - LASER_HALF_W;
-          const maxX = Math.max(xA, xB) + LASER_HALF_W;
-          const slamBodyH = 12; // Match slam overlay thickness
+          const minX = Math.min(xA, xB) - SLAM_HALF_W;
+          const maxX = Math.max(xA, xB) + SLAM_HALF_W;
+          const slamBodyH = SLAM_HALF_W * 2; // Match width for consistent feel
           ctx.fillRect(minX, yA - slamBodyH / 2, maxX - minX, slamBodyH);
         } else {
+          // Use perpendicular offsets so steep angles don't appear thinner
           const pts = getInterpolatedPoints(a, b);
           if (pts.length < 2) continue;
           ctx.beginPath();
-          ctx.moveTo(pts[0].x - LASER_HALF_W, pts[0].y);
-          for (let p = 1; p < pts.length; p++) ctx.lineTo(pts[p].x - LASER_HALF_W, pts[p].y);
-          for (let p = pts.length - 1; p >= 0; p--) ctx.lineTo(pts[p].x + LASER_HALF_W, pts[p].y);
+          // Build left and right edges with perpendicular normals
+          const leftEdge: { x: number; y: number }[] = [];
+          const rightEdge: { x: number; y: number }[] = [];
+          for (let p = 0; p < pts.length; p++) {
+            let dx: number, dy: number;
+            if (p === 0) {
+              dx = pts[1].x - pts[0].x;
+              dy = pts[1].y - pts[0].y;
+            } else if (p === pts.length - 1) {
+              dx = pts[p].x - pts[p - 1].x;
+              dy = pts[p].y - pts[p - 1].y;
+            } else {
+              dx = pts[p + 1].x - pts[p - 1].x;
+              dy = pts[p + 1].y - pts[p - 1].y;
+            }
+            const len = Math.sqrt(dx * dx + dy * dy) || 1;
+            // Normal perpendicular to segment direction
+            const nx = -dy / len * LASER_HALF_W;
+            const ny = dx / len * LASER_HALF_W;
+            leftEdge.push({ x: pts[p].x + nx, y: pts[p].y + ny });
+            rightEdge.push({ x: pts[p].x - nx, y: pts[p].y - ny });
+          }
+          ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
+          for (let p = 1; p < leftEdge.length; p++) ctx.lineTo(leftEdge[p].x, leftEdge[p].y);
+          for (let p = rightEdge.length - 1; p >= 0; p--) ctx.lineTo(rightEdge[p].x, rightEdge[p].y);
           ctx.closePath();
           ctx.fill();
         }
