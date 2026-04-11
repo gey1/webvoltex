@@ -877,16 +877,27 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
         )}
       </div>
 
-      {/* Demo */}
-      <button
-        onClick={handlePlayDemo}
-        className="mt-8 text-xs underline transition-colors"
-        style={{ color: '#556' }}
-        onMouseOver={(e) => (e.currentTarget.style.color = '#AAB')}
-        onMouseOut={(e) => (e.currentTarget.style.color = '#556')}
-      >
-        Play Demo Chart (with lasers, no audio)
-      </button>
+      {/* Demo buttons */}
+      <div className="mt-8 flex flex-col items-center gap-2">
+        <button
+          onClick={handlePlayDemo}
+          className="text-xs underline transition-colors"
+          style={{ color: '#556' }}
+          onMouseOver={(e) => (e.currentTarget.style.color = '#AAB')}
+          onMouseOut={(e) => (e.currentTarget.style.color = '#556')}
+        >
+          Play Demo Chart (no audio)
+        </button>
+        <button
+          onClick={handlePlayLaserDebug}
+          className="text-xs underline transition-colors"
+          style={{ color: '#00BBFF55' }}
+          onMouseOver={(e) => (e.currentTarget.style.color = '#00BBFF')}
+          onMouseOut={(e) => (e.currentTarget.style.color = '#00BBFF55')}
+        >
+          Play Laser Debug Chart (no audio)
+        </button>
+      </div>
 
       <SettingsMenu
         isOpen={settingsOpen}

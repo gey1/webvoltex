@@ -700,14 +700,23 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     gameActiveRef.current = false;
     cancelAnimationFrame(animFrameRef.current);
     if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
-    // Re-trigger countdown
+    // Instant restart — skip countdown
     stateRef.current = createInitialState(settingsRef.current.gaugeType);
     laserStateRef.current = createLaserState();
     knobPositionsRef.current = [0.5, 0.5];
     knobDeltasRef.current = [0, 0];
     lastGameLoopTimeRef.current = 0;
-    setCountdown(3);
-  }, []);
+    lastMetronomeBeatRef.current = -1;
+    
+    // Start immediately
+    gameActiveRef.current = true;
+    startTimeRef.current = performance.now();
+    setCountdown(null);
+    if (audioRef.current) {
+      audioRef.current.play().catch(() => {});
+    }
+    animFrameRef.current = requestAnimationFrame(gameLoop);
+  }, [gameLoop]);
 
   // Input manager setup
   useEffect(() => {
