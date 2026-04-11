@@ -4,6 +4,8 @@ export type GaugeType = 'EFFECTIVE' | 'EXCESSIVE' | 'EXCESSIVE+ARS' | 'MAXXIVE' 
 
 export type LaneSpeedType = 'HI-SPEED' | 'CONSTANT';
 
+export type InputMode = 'keyboard' | 'mouse+keyboard' | 'gamepad';
+
 export interface KeyBindings {
   bt: [string, string, string, string]; // BT A,B,C,D
   fx: [string, string]; // FX L,R
@@ -24,10 +26,12 @@ export interface GameSettings {
   scrollSpeed: number; // HI-SPEED multiplier (1.0 - 10.0)
   laneSpeedType: LaneSpeedType;
   gaugeType: GaugeType;
+  inputMode: InputMode;
   keyBindings: KeyBindings;
   gamepadBindings: GamepadBindings;
   gamepadEnabled: boolean;
   gamepadDeadzone: number;
+  mouseSensitivity: number; // mouse knob sensitivity multiplier
   masterVolume: number;
   effectVolume: number;
   bgDim: number;
@@ -39,6 +43,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   scrollSpeed: 4.0, // HI-SPEED default
   laneSpeedType: 'HI-SPEED',
   gaugeType: 'EFFECTIVE',
+  inputMode: 'keyboard',
   keyBindings: {
     bt: ['d', 'f', 'j', 'k'],
     fx: ['c', 'm'],
@@ -53,6 +58,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   },
   gamepadEnabled: false,
   gamepadDeadzone: 0.15,
+  mouseSensitivity: 1.0,
   masterVolume: 100,
   effectVolume: 80,
   bgDim: 80,

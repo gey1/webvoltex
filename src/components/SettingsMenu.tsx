@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { GameSettings, GaugeType, LaneSpeedType, GamepadBindings, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
-import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge } from 'lucide-react';
+import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
+import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse } from 'lucide-react';
 
 interface SettingsMenuProps {
   isOpen: boolean;
@@ -245,15 +245,67 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
         <div className="space-y-4">
           {activeTab === 'input' && (
             <>
-              <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>BT KEYS</div>
-              {['A', 'B', 'C', 'D'].map((l, i) => <KeyButton key={`bt-${i}`} bindId={`bt-${i}`} currentKey={settings.keyBindings.bt[i]} label={`BT-${l}`} />)}
-              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>FX KEYS</div>
-              {['L', 'R'].map((l, i) => <KeyButton key={`fx-${i}`} bindId={`fx-${i}`} currentKey={settings.keyBindings.fx[i]} label={`FX-${l}`} />)}
-              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>KNOB KEYS</div>
-              <KeyButton bindId="knobLeft-0" currentKey={settings.keyBindings.knobLeft[0]} label="Left Knob ←" />
-              <KeyButton bindId="knobLeft-1" currentKey={settings.keyBindings.knobLeft[1]} label="Left Knob →" />
-              <KeyButton bindId="knobRight-0" currentKey={settings.keyBindings.knobRight[0]} label="Right Knob ←" />
-              <KeyButton bindId="knobRight-1" currentKey={settings.keyBindings.knobRight[1]} label="Right Knob →" />
+              {/* Input Mode Selector */}
+              <div className="p-4 rounded-lg mb-4" style={{ background: '#111', border: '1px solid #222' }}>
+                <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>INPUT MODE</div>
+                <div className="flex gap-2">
+                  {([
+                    { mode: 'keyboard' as InputMode, label: 'Keyboard', icon: <Keyboard className="w-3.5 h-3.5" />, desc: 'Keys for buttons + knobs' },
+                    { mode: 'mouse+keyboard' as InputMode, label: 'Mouse + KB', icon: <Mouse className="w-3.5 h-3.5" />, desc: 'Keys for buttons, mouse for knobs' },
+                    { mode: 'gamepad' as InputMode, label: 'Gamepad', icon: <Gamepad2 className="w-3.5 h-3.5" />, desc: 'Controller for everything' },
+                  ]).map(({ mode, label, icon }) => (
+                    <button key={mode} onClick={() => updateSetting('inputMode', mode)}
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold tracking-wider flex-1 justify-center transition-all"
+                      style={{
+                        background: settings.inputMode === mode ? '#00BBFF22' : '#0a0a15',
+                        color: settings.inputMode === mode ? '#00BBFF' : '#556',
+                        border: `1px solid ${settings.inputMode === mode ? '#00BBFF44' : '#222'}`,
+                      }}>
+                      {icon}{label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs mt-2" style={{ color: '#445' }}>
+                  {settings.inputMode === 'keyboard' && 'All inputs via keyboard — knobs use key pairs'}
+                  {settings.inputMode === 'mouse+keyboard' && 'BT/FX via keyboard, knobs via mouse movement (left/right half of screen)'}
+                  {settings.inputMode === 'gamepad' && 'All inputs via connected gamepad controller'}
+                </p>
+              </div>
+
+              {/* Keyboard bindings (shown for keyboard and mouse+keyboard modes) */}
+              {settings.inputMode !== 'gamepad' && (
+                <>
+                  <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>BT KEYS</div>
+                  {['A', 'B', 'C', 'D'].map((l, i) => <KeyButton key={`bt-${i}`} bindId={`bt-${i}`} currentKey={settings.keyBindings.bt[i]} label={`BT-${l}`} />)}
+                  <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>FX KEYS</div>
+                  {['L', 'R'].map((l, i) => <KeyButton key={`fx-${i}`} bindId={`fx-${i}`} currentKey={settings.keyBindings.fx[i]} label={`FX-${l}`} />)}
+                </>
+              )}
+
+              {/* Knob keys only for pure keyboard mode */}
+              {settings.inputMode === 'keyboard' && (
+                <>
+                  <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>KNOB KEYS</div>
+                  <KeyButton bindId="knobLeft-0" currentKey={settings.keyBindings.knobLeft[0]} label="Left Knob ←" />
+                  <KeyButton bindId="knobLeft-1" currentKey={settings.keyBindings.knobLeft[1]} label="Left Knob →" />
+                  <KeyButton bindId="knobRight-0" currentKey={settings.keyBindings.knobRight[0]} label="Right Knob ←" />
+                  <KeyButton bindId="knobRight-1" currentKey={settings.keyBindings.knobRight[1]} label="Right Knob →" />
+                </>
+              )}
+
+              {/* Mouse sensitivity for mouse+keyboard mode */}
+              {settings.inputMode === 'mouse+keyboard' && (
+                <div className="mt-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-sm" style={{ color: '#AAB' }}>Mouse Sensitivity</span>
+                    <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>×{settings.mouseSensitivity.toFixed(1)}</span>
+                  </div>
+                  <Slider value={[settings.mouseSensitivity]} min={0.1} max={5.0} step={0.1} onValueChange={([v]) => updateSetting('mouseSensitivity', v)} />
+                  <p className="text-xs mt-2" style={{ color: '#445' }}>
+                    Move mouse on left half of screen for left knob, right half for right knob
+                  </p>
+                </div>
+              )}
             </>
           )}
 
@@ -362,16 +414,15 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 )}
               </div>
 
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-sm" style={{ color: '#AAB' }}>Enable Gamepad</span>
-                <button onClick={() => updateSetting('gamepadEnabled', !settings.gamepadEnabled)}
-                  className="px-4 py-1.5 rounded text-sm font-bold"
-                  style={{ background: settings.gamepadEnabled ? '#00FF8822' : '#FF222222', color: settings.gamepadEnabled ? '#00FF88' : '#FF2222', border: `1px solid ${settings.gamepadEnabled ? '#00FF8844' : '#FF222244'}` }}>
-                  {settings.gamepadEnabled ? 'ON' : 'OFF'}
-                </button>
-              </div>
+              {settings.inputMode !== 'gamepad' && (
+                <div className="p-3 rounded-lg mb-4" style={{ background: '#FF880011', border: '1px solid #FF880022' }}>
+                  <p className="text-xs" style={{ color: '#FA4' }}>
+                    Switch to <strong>Gamepad</strong> input mode in the Keys tab to use controller input during gameplay.
+                  </p>
+                </div>
+              )}
 
-              {settings.gamepadEnabled && (
+              {(
                 <>
                   <p className="text-xs mb-4" style={{ color: '#556' }}>
                     Click a binding then press the corresponding button/move the axis on your controller to assign it.
