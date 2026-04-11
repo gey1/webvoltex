@@ -1,6 +1,6 @@
-// Input manager for keyboard and gamepad support
+// Input manager for keyboard, mouse+keyboard, and gamepad support
 
-import { GameSettings, buildKeyMap, buildKnobKeyMap } from './settings';
+import { GameSettings, InputMode, buildKeyMap, buildKnobKeyMap } from './settings';
 
 export interface InputState {
   btPressed: boolean[];  // [A, B, C, D]
@@ -20,10 +20,19 @@ export class InputManager {
   private prevGamepadButtons: boolean[] = [];
   private prevGamepadAxes: number[] = [];
   
+  // Mouse tracking
+  private mouseActive = false;
+  private lastMouseX: number | null = null;
+  private canvasElement: HTMLElement | null = null;
+  
   private keyDownHandler: (e: KeyboardEvent) => void;
   private keyUpHandler: (e: KeyboardEvent) => void;
   private gamepadConnectHandler: (e: GamepadEvent) => void;
   private gamepadDisconnectHandler: (e: GamepadEvent) => void;
+  private mouseMoveHandler: (e: MouseEvent) => void;
+  private mouseDownHandler: (e: MouseEvent) => void;
+  private mouseUpHandler: (e: MouseEvent) => void;
+  private contextMenuHandler: (e: Event) => void;
 
   onBTPress?: (lane: number) => void;
   onBTRelease?: (lane: number) => void;
@@ -40,13 +49,24 @@ export class InputManager {
     this.keyUpHandler = this.handleKeyUp.bind(this);
     this.gamepadConnectHandler = this.handleGamepadConnect.bind(this);
     this.gamepadDisconnectHandler = this.handleGamepadDisconnect.bind(this);
+    this.mouseMoveHandler = this.handleMouseMove.bind(this);
+    this.mouseDownHandler = this.handleMouseDown.bind(this);
+    this.mouseUpHandler = this.handleMouseUp.bind(this);
+    this.contextMenuHandler = (e: Event) => { if (this.settings.inputMode === 'mouse+keyboard') e.preventDefault(); };
   }
 
-  attach() {
+  attach(canvasElement?: HTMLElement) {
+    this.canvasElement = canvasElement || null;
     window.addEventListener('keydown', this.keyDownHandler);
     window.addEventListener('keyup', this.keyUpHandler);
     window.addEventListener('gamepadconnected', this.gamepadConnectHandler);
     window.addEventListener('gamepaddisconnected', this.gamepadDisconnectHandler);
+    
+    // Mouse events for mouse+keyboard mode
+    window.addEventListener('mousemove', this.mouseMoveHandler);
+    window.addEventListener('mousedown', this.mouseDownHandler);
+    window.addEventListener('mouseup', this.mouseUpHandler);
+    window.addEventListener('contextmenu', this.contextMenuHandler);
   }
 
   detach() {
@@ -54,33 +74,70 @@ export class InputManager {
     window.removeEventListener('keyup', this.keyUpHandler);
     window.removeEventListener('gamepadconnected', this.gamepadConnectHandler);
     window.removeEventListener('gamepaddisconnected', this.gamepadDisconnectHandler);
+    window.removeEventListener('mousemove', this.mouseMoveHandler);
+    window.removeEventListener('mousedown', this.mouseDownHandler);
+    window.removeEventListener('mouseup', this.mouseUpHandler);
+    window.removeEventListener('contextmenu', this.contextMenuHandler);
+    this.lastMouseX = null;
+  }
+
+  private handleMouseDown(e: MouseEvent) {
+    if (this.settings.inputMode !== 'mouse+keyboard') return;
+    // Left click = left knob snap, Right click = right knob snap
+    // We don't use clicks for knobs, mouse movement handles it
+  }
+
+  private handleMouseUp(_e: MouseEvent) {
+    if (this.settings.inputMode !== 'mouse+keyboard') return;
+  }
+
+  private handleMouseMove(e: MouseEvent) {
+    if (this.settings.inputMode !== 'mouse+keyboard') return;
+    
+    const sensitivity = (this.settings.mouseSensitivity || 1.0) * 0.003;
+    const dx = e.movementX * sensitivity;
+    
+    if (Math.abs(dx) < 0.0001) return;
+    
+    // Determine which knob to control:
+    // Left half of screen = left knob, right half = right knob
+    const screenMid = window.innerWidth / 2;
+    const side = e.clientX < screenMid ? 0 : 1;
+    
+    this.knobPositions[side] = Math.max(0, Math.min(1, this.knobPositions[side] + dx));
+    this.knobDeltas[side] += dx;
+    this.onKnobTurn?.(side, dx);
   }
 
   private handleKeyDown(e: KeyboardEvent) {
     if (e.repeat) return;
     const key = e.key.toLowerCase();
 
-    // Check BT/FX
-    const lane = this.keyMap[key];
-    if (lane !== undefined) {
-      e.preventDefault();
-      this.keysDown.add(key);
-      if (lane < 4) {
-        this.onBTPress?.(lane);
-      } else {
-        this.onFXPress?.(lane);
+    // Check BT/FX (works in both keyboard and mouse+keyboard modes)
+    if (this.settings.inputMode !== 'gamepad') {
+      const lane = this.keyMap[key];
+      if (lane !== undefined) {
+        e.preventDefault();
+        this.keysDown.add(key);
+        if (lane < 4) {
+          this.onBTPress?.(lane);
+        } else {
+          this.onFXPress?.(lane);
+        }
       }
     }
 
-    // Check knobs
-    const knob = this.knobKeyMap[key];
-    if (knob) {
-      e.preventDefault();
-      this.keysDown.add(key);
-      const delta = knob.direction * 0.05; // Each key press = 5% movement
-      this.knobPositions[knob.side] = Math.max(0, Math.min(1, this.knobPositions[knob.side] + delta));
-      this.knobDeltas[knob.side] += delta;
-      this.onKnobTurn?.(knob.side, delta);
+    // Check knobs (only in pure keyboard mode)
+    if (this.settings.inputMode === 'keyboard') {
+      const knob = this.knobKeyMap[key];
+      if (knob) {
+        e.preventDefault();
+        this.keysDown.add(key);
+        const delta = knob.direction * 0.05;
+        this.knobPositions[knob.side] = Math.max(0, Math.min(1, this.knobPositions[knob.side] + delta));
+        this.knobDeltas[knob.side] += delta;
+        this.onKnobTurn?.(knob.side, delta);
+      }
     }
   }
 
@@ -88,12 +145,14 @@ export class InputManager {
     const key = e.key.toLowerCase();
     this.keysDown.delete(key);
 
-    const lane = this.keyMap[key];
-    if (lane !== undefined) {
-      if (lane < 4) {
-        this.onBTRelease?.(lane);
-      } else {
-        this.onFXRelease?.(lane);
+    if (this.settings.inputMode !== 'gamepad') {
+      const lane = this.keyMap[key];
+      if (lane !== undefined) {
+        if (lane < 4) {
+          this.onBTRelease?.(lane);
+        } else {
+          this.onFXRelease?.(lane);
+        }
       }
     }
   }
@@ -111,7 +170,7 @@ export class InputManager {
 
   // Call this every frame to poll gamepad state
   pollGamepad() {
-    if (!this.settings.gamepadEnabled || this.gamepadIndex === null) return;
+    if (this.settings.inputMode !== 'gamepad' || this.gamepadIndex === null) return;
     
     const gamepads = navigator.getGamepads();
     const gp = gamepads[this.gamepadIndex];
