@@ -2,16 +2,23 @@ import React, { useRef, useEffect, useCallback, useState } from 'react';
 import { Chart, Note, LaserSegment } from '@/lib/kshParser';
 import {
   GameState, createInitialState, processInput, processMisses,
-  calculateScore, getGrade, TIMING_WINDOWS
+  calculateScore, calculateExScore, getGrade, TIMING_WINDOWS
 } from '@/lib/gameEngine';
 import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform } from '@/lib/cameraController';
 import { LaserState, createLaserState, processLaserInput, getLaserValueAtTime } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
 
-const LANE_COLORS = ['#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FF6600', '#FF6600'];
 const JUDGMENT_COLORS: Record<string, string> = {
   'S-CRITICAL': '#FFFF00', 'CRITICAL': '#FFD700', 'NEAR': '#AA88FF', 'ERROR': '#FF2222',
+};
+
+const GAUGE_COLORS: Record<string, { fill: string; glow: string }> = {
+  'EFFECTIVE': { fill: '#00FF88', glow: '#00FF8855' },
+  'EXCESSIVE': { fill: '#FF4444', glow: '#FF444455' },
+  'EXCESSIVE+ARS': { fill: '#FF8800', glow: '#FF880055' },
+  'MAXXIVE': { fill: '#FF00AA', glow: '#FF00AA55' },
+  'MAXXIVE+ARS': { fill: '#AA00FF', glow: '#AA00FF55' },
 };
 
 interface GameCanvasProps {
@@ -37,15 +44,32 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const judgmentTimeRef = useRef(0);
   const knobPositionsRef = useRef<[number, number]>([0.5, 0.5]);
 
-  const CANVAS_W = 400;
+  // Wider canvas for HUD panels
+  const CANVAS_W = 560;
   const CANVAS_H = 700;
-  const HIGHWAY_X = 60;
+  const HIGHWAY_X = 140;
   const HIGHWAY_W = 280;
   const JUDGE_Y = CANVAS_H - 80;
 
-  const getScrollSpeed = useCallback(() => {
-    return 0.6 * settingsRef.current.scrollSpeed;
-  }, []);
+  const getCurrentBPM = useCallback((time: number): number => {
+    let bpm = 120;
+    for (const change of chart.bpmChanges) {
+      if (change.time <= time) bpm = change.bpm;
+      else break;
+    }
+    return bpm;
+  }, [chart.bpmChanges]);
+
+  const getScrollSpeed = useCallback((currentTime: number) => {
+    const settings = settingsRef.current;
+    if (settings.laneSpeedType === 'CONSTANT') {
+      // Constant: scroll speed doesn't change with BPM
+      return 0.6 * settings.scrollSpeed;
+    }
+    // HI-SPEED: multiplied by BPM ratio
+    const bpm = getCurrentBPM(currentTime);
+    return 0.6 * settings.scrollSpeed * (bpm / 120);
+  }, [getCurrentBPM]);
 
   const getLaneX = (lane: number): number => {
     if (lane < 4) return HIGHWAY_X + lane * (HIGHWAY_W / 4) + 2;
@@ -65,12 +89,165 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     return performance.now() - startTimeRef.current + (chart.meta.offset || 0) + settings.audioOffset;
   }, [chart.meta.offset]);
 
-  // Parse camera events from chart source
   useEffect(() => {
-    // Camera events are parsed from the raw chart data
-    // For now we'll use the chart's laser data to create dynamic camera movement
     cameraEventsRef.current = [];
   }, [chart]);
+
+  // ─── HUD DRAWING HELPERS ───
+
+  const drawExceedGearHUD = (ctx: CanvasRenderingContext2D, state: GameState, currentTime: number) => {
+    const settings = settingsRef.current;
+    const bpm = getCurrentBPM(currentTime);
+    const gaugeColors = GAUGE_COLORS[state.gaugeType] || GAUGE_COLORS['EFFECTIVE'];
+
+    // ─── LEFT PANEL: Track info + gauge ───
+    const LP = 8; // left panel X
+
+    // Track title
+    ctx.save();
+    ctx.font = 'bold 13px "Segoe UI", Arial, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#FFFFFF';
+    const title = chart.meta.title || 'UNKNOWN';
+    ctx.fillText(title.length > 16 ? title.substring(0, 15) + '…' : title, LP, 22);
+
+    // Artist
+    ctx.font = '11px "Segoe UI", Arial, sans-serif';
+    ctx.fillStyle = '#8899AA';
+    const artist = chart.meta.artist || '';
+    ctx.fillText(artist.length > 18 ? artist.substring(0, 17) + '…' : artist, LP, 38);
+
+    // Difficulty badge
+    ctx.font = 'bold 10px monospace';
+    const diffColors: Record<string, string> = { NOV: '#6644CC', ADV: '#FFAA00', EXH: '#FF2244', MXM: '#FF00AA', INF: '#FF00AA', GRV: '#FF8800' };
+    const diffColor = diffColors[chart.meta.difficulty?.toUpperCase()] || '#888';
+    ctx.fillStyle = diffColor;
+    ctx.fillRect(LP, 44, 40, 14);
+    ctx.fillStyle = '#FFF';
+    ctx.fillText(`LV.${chart.meta.level || '?'}`, LP + 3, 55);
+
+    // BPM display
+    ctx.font = 'bold 11px monospace';
+    ctx.fillStyle = '#556677';
+    ctx.fillText('BPM', LP, 80);
+    ctx.font = 'bold 18px monospace';
+    ctx.fillStyle = '#FFD700';
+    ctx.fillText(`${bpm.toFixed(0)}`, LP, 98);
+
+    // Lane speed indicator
+    ctx.font = '10px monospace';
+    ctx.fillStyle = '#445566';
+    ctx.fillText(settings.laneSpeedType, LP, 115);
+    ctx.font = 'bold 14px monospace';
+    ctx.fillStyle = '#00BBFF';
+    if (settings.laneSpeedType === 'HI-SPEED') {
+      ctx.fillText(`×${settings.scrollSpeed.toFixed(1)}`, LP, 130);
+    } else {
+      ctx.fillText(`${Math.round(settings.scrollSpeed * 120)}`, LP, 130);
+    }
+
+    // Gauge bar (vertical, left side)
+    const gaugeBarX = LP;
+    const gaugeBarY = 150;
+    const gaugeBarW = 14;
+    const gaugeBarH = 380;
+    // Background
+    ctx.fillStyle = 'rgba(20, 20, 35, 0.9)';
+    ctx.fillRect(gaugeBarX, gaugeBarY, gaugeBarW, gaugeBarH);
+    // Fill
+    const fillH = (state.gauge / 100) * gaugeBarH;
+    const gaugeGrad = ctx.createLinearGradient(0, gaugeBarY + gaugeBarH, 0, gaugeBarY);
+    gaugeGrad.addColorStop(0, gaugeColors.fill);
+    gaugeGrad.addColorStop(1, gaugeColors.glow);
+    ctx.fillStyle = gaugeGrad;
+    ctx.fillRect(gaugeBarX, gaugeBarY + gaugeBarH - fillH, gaugeBarW, fillH);
+    // Border
+    ctx.strokeStyle = gaugeColors.fill + '66';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(gaugeBarX, gaugeBarY, gaugeBarW, gaugeBarH);
+    // Clear line for effective rate
+    if (state.gaugeType === 'EFFECTIVE') {
+      const clearY = gaugeBarY + gaugeBarH * 0.3; // 70% mark
+      ctx.strokeStyle = '#FFFFFF88';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.moveTo(gaugeBarX - 2, clearY);
+      ctx.lineTo(gaugeBarX + gaugeBarW + 2, clearY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Gauge percentage
+    ctx.font = 'bold 14px monospace';
+    ctx.textAlign = 'center';
+    ctx.fillStyle = gaugeColors.fill;
+    ctx.fillText(`${Math.floor(state.gauge)}%`, gaugeBarX + gaugeBarW / 2, gaugeBarY + gaugeBarH + 18);
+
+    // Gauge type label
+    ctx.font = 'bold 8px monospace';
+    ctx.fillStyle = gaugeColors.fill;
+    ctx.save();
+    ctx.translate(gaugeBarX + gaugeBarW + 2, gaugeBarY + gaugeBarH);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'left';
+    const gaugeLabel = state.arsFallback ? `ARS → ${state.gaugeType}` : state.gaugeType;
+    ctx.fillText(gaugeLabel, 0, 0);
+    ctx.restore();
+
+    // ─── RIGHT PANEL: Score, EX, combo ───
+    const RP = HIGHWAY_X + HIGHWAY_W + 16;
+
+    // Score
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 10px monospace';
+    ctx.fillStyle = '#556677';
+    ctx.fillText('SCORE', CANVAS_W - LP, 18);
+    ctx.font = 'bold 22px monospace';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(state.score.toString().padStart(8, '0'), CANVAS_W - LP, 40);
+
+    // EX Score
+    ctx.font = 'bold 10px monospace';
+    ctx.fillStyle = '#556677';
+    ctx.fillText('EX SCORE', CANVAS_W - LP, 58);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillStyle = '#FFD700';
+    ctx.fillText(state.exScore.toString(), CANVAS_W - LP, 76);
+
+    // Max Chain (combo)
+    ctx.font = 'bold 10px monospace';
+    ctx.fillStyle = '#556677';
+    ctx.fillText('MAXIMUM CHAIN', CANVAS_W - LP, 96);
+    ctx.font = 'bold 16px monospace';
+    ctx.fillStyle = '#00FFAA';
+    ctx.fillText(state.maxCombo.toString(), CANVAS_W - LP, 114);
+
+    // Grade
+    const grade = getGrade(state.score);
+    ctx.font = 'bold 28px monospace';
+    ctx.fillStyle = grade === 'S' ? '#FFD700' : grade.startsWith('A') ? '#FF8800' : '#AABBCC';
+    ctx.fillText(grade, CANVAS_W - LP, 150);
+
+    // Judgment breakdown (right side, lower)
+    const jX = RP;
+    const jY = 180;
+    ctx.textAlign = 'left';
+    const judgLabels: [string, string][] = [
+      ['S-CRITICAL', '#FFFF00'], ['CRITICAL', '#FFD700'], ['NEAR', '#AA88FF'], ['ERROR', '#FF2222']
+    ];
+    judgLabels.forEach(([label, color], i) => {
+      ctx.font = 'bold 9px monospace';
+      ctx.fillStyle = color;
+      ctx.fillText(label, jX, jY + i * 18);
+      ctx.textAlign = 'right';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillText(`${state.judgments[label as keyof typeof state.judgments]}`, CANVAS_W - LP, jY + i * 18);
+      ctx.textAlign = 'left';
+    });
+
+    ctx.restore();
+  };
 
   const render = useCallback(() => {
     const canvas = canvasRef.current;
@@ -81,14 +258,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     const currentTime = getCurrentTime();
     const state = stateRef.current;
     const laserState = laserStateRef.current;
-    const scrollSpeed = getScrollSpeed();
+    const scrollSpeed = getScrollSpeed(currentTime);
     const VISIBLE_MS = JUDGE_Y / scrollSpeed;
 
-    // Get camera state
+    // Camera
     const camState = getCameraState(cameraEventsRef.current, currentTime);
     const camTransform = cameraToTransform(camState);
-
-    // Apply CSS transform to container for 3D perspective
     if (containerRef.current) {
       containerRef.current.style.perspective = `${camTransform.perspective}px`;
       containerRef.current.style.perspectiveOrigin = '50% 80%';
@@ -100,23 +275,23 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     }
 
     // Background
-    ctx.fillStyle = '#0a0a12';
+    ctx.fillStyle = '#06060e';
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-    // Highway background
+    // Highway background with EXCEED GEAR style gradient
     const grad = ctx.createLinearGradient(HIGHWAY_X, 0, HIGHWAY_X, CANVAS_H);
-    grad.addColorStop(0, 'rgba(15, 15, 30, 0.6)');
-    grad.addColorStop(0.7, 'rgba(20, 20, 40, 0.9)');
-    grad.addColorStop(1, 'rgba(10, 10, 25, 0.95)');
+    grad.addColorStop(0, 'rgba(8, 8, 20, 0.7)');
+    grad.addColorStop(0.5, 'rgba(12, 12, 28, 0.9)');
+    grad.addColorStop(1, 'rgba(6, 6, 18, 0.95)');
     ctx.fillStyle = grad;
     ctx.fillRect(HIGHWAY_X, 0, HIGHWAY_W, CANVAS_H);
 
     // Beat lines
     if (chart.bpmChanges.length > 0) {
-      const bpm = chart.bpmChanges[chart.bpmChanges.length - 1].bpm;
+      const bpm = getCurrentBPM(currentTime);
       const beatInterval = 60000 / bpm;
       const firstBeat = Math.floor((currentTime - VISIBLE_MS) / beatInterval) * beatInterval;
-      ctx.strokeStyle = 'rgba(60, 60, 100, 0.3)';
+      ctx.strokeStyle = 'rgba(40, 40, 80, 0.4)';
       ctx.lineWidth = 1;
       for (let t = firstBeat; t <= currentTime + 200; t += beatInterval) {
         const y = JUDGE_Y - (t - currentTime) * scrollSpeed;
@@ -128,98 +303,85 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       }
     }
 
-    // Lane dividers
-    ctx.strokeStyle = 'rgba(60, 60, 100, 0.4)';
+    // Lane dividers – EXCEED GEAR style thin lines
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
       const x = HIGHWAY_X + i * (HIGHWAY_W / 4);
+      ctx.strokeStyle = i === 0 || i === 4 ? 'rgba(0, 187, 255, 0.35)' : 'rgba(40, 40, 70, 0.5)';
       ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, CANVAS_H);
-      ctx.stroke();
+      ctx.moveTo(x, 0); ctx.lineTo(x, CANVAS_H); ctx.stroke();
     }
+    // FX lane separator (center)
+    ctx.strokeStyle = 'rgba(255, 102, 0, 0.15)';
+    ctx.beginPath();
+    ctx.moveTo(HIGHWAY_X + HIGHWAY_W / 2, 0);
+    ctx.lineTo(HIGHWAY_X + HIGHWAY_W / 2, CANVAS_H);
+    ctx.stroke();
 
     // Highway border glow
-    ctx.strokeStyle = 'rgba(0, 187, 255, 0.3)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(HIGHWAY_X, 0);
-    ctx.lineTo(HIGHWAY_X, CANVAS_H);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(HIGHWAY_X + HIGHWAY_W, 0);
-    ctx.lineTo(HIGHWAY_X + HIGHWAY_W, CANVAS_H);
-    ctx.stroke();
+    for (const side of [HIGHWAY_X, HIGHWAY_X + HIGHWAY_W]) {
+      const borderGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+      borderGrad.addColorStop(0, 'rgba(0, 187, 255, 0.05)');
+      borderGrad.addColorStop(0.8, 'rgba(0, 187, 255, 0.3)');
+      borderGrad.addColorStop(1, 'rgba(0, 187, 255, 0.5)');
+      ctx.strokeStyle = borderGrad;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(side, 0); ctx.lineTo(side, CANVAS_H); ctx.stroke();
+    }
 
-    // Draw laser tracks
+    // Laser tracks
     for (const laser of chart.lasers) {
       if (laser.points.length < 2) continue;
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
       const isHit = laserState.laserHit[laser.side];
 
-      // Draw laser body (filled area)
       ctx.globalAlpha = isHit ? 0.4 : 0.2;
       ctx.fillStyle = color;
-      
       for (let i = 0; i < laser.points.length - 1; i++) {
-        const a = laser.points[i];
-        const b = laser.points[i + 1];
+        const a = laser.points[i], b = laser.points[i + 1];
         const yA = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
         const yB = JUDGE_Y - (b.time - currentTime) * scrollSpeed;
-        
         if (yA < -100 && yB < -100) continue;
         if (yA > CANVAS_H + 100 && yB > CANVAS_H + 100) continue;
-
-        const xA = HIGHWAY_X + a.value * HIGHWAY_W;
-        const xB = HIGHWAY_X + b.value * HIGHWAY_W;
+        const xA = HIGHWAY_X + a.value * HIGHWAY_W, xB = HIGHWAY_X + b.value * HIGHWAY_W;
         const halfW = 12;
-
         ctx.beginPath();
-        ctx.moveTo(xA - halfW, yA);
-        ctx.lineTo(xA + halfW, yA);
-        ctx.lineTo(xB + halfW, yB);
-        ctx.lineTo(xB - halfW, yB);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(xA - halfW, yA); ctx.lineTo(xA + halfW, yA);
+        ctx.lineTo(xB + halfW, yB); ctx.lineTo(xB - halfW, yB);
+        ctx.closePath(); ctx.fill();
       }
 
-      // Laser center line
       ctx.globalAlpha = isHit ? 0.9 : 0.6;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = isHit ? 4 : 3;
+      ctx.strokeStyle = color; ctx.lineWidth = isHit ? 4 : 3;
       ctx.beginPath();
       let started = false;
       for (const pt of laser.points) {
         const y = JUDGE_Y - (pt.time - currentTime) * scrollSpeed;
         if (y < -100 || y > CANVAS_H + 100) continue;
         const x = HIGHWAY_X + pt.value * HIGHWAY_W;
-        if (!started) { ctx.moveTo(x, y); started = true; }
-        else ctx.lineTo(x, y);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
       }
       ctx.stroke();
 
-      // Laser slam (instant direction change) highlight
+      // Slams
       for (let i = 0; i < laser.points.length - 1; i++) {
-        const a = laser.points[i];
-        const b = laser.points[i + 1];
+        const a = laser.points[i], b = laser.points[i + 1];
         if (b.time - a.time < 5 && Math.abs(b.value - a.value) > 0.1) {
           const y = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
           if (y < -50 || y > CANVAS_H + 50) continue;
-          const xA = HIGHWAY_X + a.value * HIGHWAY_W;
-          const xB = HIGHWAY_X + b.value * HIGHWAY_W;
-          ctx.fillStyle = color;
-          ctx.globalAlpha = 0.6;
+          const xA = HIGHWAY_X + a.value * HIGHWAY_W, xB = HIGHWAY_X + b.value * HIGHWAY_W;
+          ctx.fillStyle = color; ctx.globalAlpha = 0.6;
           ctx.fillRect(Math.min(xA, xB) - 2, y - 8, Math.abs(xB - xA) + 4, 16);
         }
       }
       ctx.globalAlpha = 1;
     }
 
-    // Draw notes
+    // Notes – EXCEED GEAR style
     for (let i = 0; i < chart.notes.length; i++) {
       const note = chart.notes[i];
       if (state.noteStates.has(i)) continue;
-
       const noteEndTime = note.time + note.duration;
       if (noteEndTime < currentTime - 200) continue;
       if (note.time > currentTime + VISIBLE_MS) continue;
@@ -230,52 +392,50 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       if (note.duration > 0) {
         const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
         const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        const clampTop = Math.max(0, yTop);
-        const clampBot = Math.min(CANVAS_H, yBot);
-
-        ctx.fillStyle = note.lane < 4 ? 'rgba(255, 255, 255, 0.25)' : 'rgba(255, 102, 0, 0.25)';
-        ctx.fillRect(x, clampTop, w, clampBot - clampTop);
-
-        ctx.strokeStyle = LANE_COLORS[note.lane];
+        const cTop = Math.max(0, yTop), cBot = Math.min(CANVAS_H, yBot);
+        // Hold body
+        ctx.fillStyle = note.lane < 4 ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 102, 0, 0.2)';
+        ctx.fillRect(x, cTop, w, cBot - cTop);
+        // Hold border
+        ctx.strokeStyle = note.lane < 4 ? 'rgba(200, 220, 255, 0.5)' : 'rgba(255, 140, 40, 0.5)';
         ctx.lineWidth = 2;
-        ctx.strokeRect(x, clampTop, w, clampBot - clampTop);
-
-        if (yTop > 0) {
-          ctx.fillStyle = LANE_COLORS[note.lane];
-          ctx.fillRect(x, yTop, w, 6);
-        }
-        if (yBot < CANVAS_H) {
-          ctx.fillStyle = LANE_COLORS[note.lane];
-          ctx.fillRect(x, yBot - 6, w, 6);
-        }
+        ctx.strokeRect(x, cTop, w, cBot - cTop);
+        // Caps
+        if (yTop > 0) { ctx.fillStyle = note.lane < 4 ? '#CCE0FF' : '#FF8833'; ctx.fillRect(x, yTop, w, 5); }
+        if (yBot < CANVAS_H) { ctx.fillStyle = note.lane < 4 ? '#CCE0FF' : '#FF8833'; ctx.fillRect(x, yBot - 5, w, 5); }
       } else {
         const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
         if (y < -20 || y > CANVAS_H + 20) continue;
-
         if (note.lane < 4) {
-          ctx.fillStyle = '#FFFFFF';
-          ctx.shadowColor = '#88AAFF';
-          ctx.shadowBlur = 8;
-          ctx.fillRect(x, y - 5, w, 10);
+          // BT chip – white with blue glow (EXCEED GEAR)
+          ctx.fillStyle = '#E8F0FF';
+          ctx.shadowColor = '#5588FF';
+          ctx.shadowBlur = 6;
+          ctx.fillRect(x, y - 4, w, 8);
           ctx.shadowBlur = 0;
         } else {
-          ctx.fillStyle = '#FF6600';
-          ctx.shadowColor = '#FF8800';
-          ctx.shadowBlur = 10;
-          ctx.fillRect(x, y - 7, w, 14);
+          // FX chip – orange with warm glow
+          ctx.fillStyle = '#FF7722';
+          ctx.shadowColor = '#FF9944';
+          ctx.shadowBlur = 8;
+          ctx.fillRect(x, y - 6, w, 12);
           ctx.shadowBlur = 0;
         }
       }
     }
 
-    // Judgment line
-    ctx.fillStyle = '#FF1155';
+    // Judgment line – EXCEED GEAR cyan-pink gradient
+    const jLineGrad = ctx.createLinearGradient(HIGHWAY_X, 0, HIGHWAY_X + HIGHWAY_W, 0);
+    jLineGrad.addColorStop(0, '#00BBFF');
+    jLineGrad.addColorStop(0.5, '#FF1155');
+    jLineGrad.addColorStop(1, '#FF00AA');
+    ctx.fillStyle = jLineGrad;
     ctx.shadowColor = '#FF1155';
-    ctx.shadowBlur = 15;
-    ctx.fillRect(HIGHWAY_X - 5, JUDGE_Y - 2, HIGHWAY_W + 10, 4);
+    ctx.shadowBlur = 12;
+    ctx.fillRect(HIGHWAY_X - 3, JUDGE_Y - 2, HIGHWAY_W + 6, 4);
     ctx.shadowBlur = 0;
 
-    // Knob position indicators at judgment line
+    // Knob cursors
     for (let side = 0; side < 2; side++) {
       const knobX = HIGHWAY_X + knobPositionsRef.current[side] * HIGHWAY_W;
       const color = side === 0 ? '#00BBFF' : '#FF00AA';
@@ -283,36 +443,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       const isHit = laserState.laserHit[side];
 
       if (isActive) {
-        // Draw expected position marker
         const expected = getLaserValueAtTime(chart.lasers, side, currentTime);
         if (expected !== null) {
           const expX = HIGHWAY_X + expected * HIGHWAY_W;
-          ctx.strokeStyle = color;
-          ctx.globalAlpha = 0.4;
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = color; ctx.globalAlpha = 0.3; ctx.lineWidth = 2;
           ctx.setLineDash([4, 4]);
-          ctx.beginPath();
-          ctx.moveTo(expX, JUDGE_Y - 15);
-          ctx.lineTo(expX, JUDGE_Y + 15);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.globalAlpha = 1;
+          ctx.beginPath(); ctx.moveTo(expX, JUDGE_Y - 15); ctx.lineTo(expX, JUDGE_Y + 15); ctx.stroke();
+          ctx.setLineDash([]); ctx.globalAlpha = 1;
         }
       }
 
-      // Draw knob cursor
       ctx.fillStyle = color;
       ctx.globalAlpha = isActive ? (isHit ? 1.0 : 0.5) : 0.3;
-      ctx.beginPath();
-      ctx.arc(knobX, JUDGE_Y, isHit ? 10 : 7, 0, Math.PI * 2);
-      ctx.fill();
-      
-      if (isHit) {
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 15;
-        ctx.fill();
-        ctx.shadowBlur = 0;
-      }
+      ctx.beginPath(); ctx.arc(knobX, JUDGE_Y, isHit ? 10 : 7, 0, Math.PI * 2); ctx.fill();
+      if (isHit) { ctx.shadowColor = color; ctx.shadowBlur = 15; ctx.fill(); ctx.shadowBlur = 0; }
       ctx.globalAlpha = 1;
     }
 
@@ -324,129 +468,80 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       for (let lane = 0; lane < 6; lane++) {
         const keyNames = [...settings.keyBindings.bt, ...settings.keyBindings.fx];
         if (keysDown.has(keyNames[lane]?.toLowerCase())) {
-          const x = getLaneX(lane);
-          const w = getLaneW(lane);
-          ctx.fillStyle = lane < 4 ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 102, 0, 0.12)';
-          ctx.fillRect(x, 0, w, JUDGE_Y);
-          ctx.fillStyle = lane < 4 ? '#FFFFFF' : '#FF8800';
-          ctx.fillRect(x, JUDGE_Y - 10, w, 20);
+          const lx = getLaneX(lane), lw = getLaneW(lane);
+          ctx.fillStyle = lane < 4 ? 'rgba(200, 220, 255, 0.08)' : 'rgba(255, 120, 30, 0.08)';
+          ctx.fillRect(lx, 0, lw, JUDGE_Y);
+          ctx.fillStyle = lane < 4 ? '#CCE0FF' : '#FF8833';
+          ctx.fillRect(lx, JUDGE_Y - 8, lw, 16);
         }
       }
     }
 
     // Judgment display
-    if (state.lastJudgment && currentTime - judgmentTimeRef.current < 500) {
+    if (state.lastJudgment && currentTime - judgmentTimeRef.current < 400) {
       const j = state.lastJudgment;
-      ctx.font = 'bold 24px "Segoe UI", sans-serif';
+      ctx.font = 'bold 22px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = JUDGMENT_COLORS[j.judgment] || '#FFF';
       ctx.shadowColor = JUDGMENT_COLORS[j.judgment] || '#FFF';
-      ctx.shadowBlur = 10;
-      ctx.fillText(j.judgment, HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y + 40);
+      ctx.shadowBlur = 8;
+      ctx.fillText(j.judgment, HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y + 35);
       ctx.shadowBlur = 0;
     }
 
-    // Combo
+    // Combo (center of highway)
     if (state.combo > 1) {
-      ctx.font = 'bold 48px "Segoe UI", sans-serif';
+      ctx.font = 'bold 44px monospace';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#FFFFFF';
       ctx.shadowColor = '#FFD700';
-      ctx.shadowBlur = 10;
-      ctx.fillText(`${state.combo}`, HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y - 40);
-      ctx.font = '14px "Segoe UI", sans-serif';
-      ctx.fillText('COMBO', HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y - 20);
+      ctx.shadowBlur = 8;
+      ctx.fillText(`${state.combo}`, HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y - 45);
+      ctx.font = 'bold 11px monospace';
+      ctx.fillStyle = '#AABBCC';
+      ctx.fillText('CHAIN', HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y - 25);
       ctx.shadowBlur = 0;
     }
 
-    // Score display
-    ctx.font = 'bold 20px monospace';
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(state.score.toString().padStart(8, '0'), HIGHWAY_X + HIGHWAY_W, 30);
-
-    // Gauge
-    const gaugeH = 400;
-    const gaugeX = HIGHWAY_X + HIGHWAY_W + 15;
-    const gaugeY = 60;
-    ctx.fillStyle = 'rgba(40, 40, 60, 0.8)';
-    ctx.fillRect(gaugeX, gaugeY, 20, gaugeH);
-    const fillH = (state.gauge / 100) * gaugeH;
-    ctx.fillStyle = state.gauge >= 70 ? '#00FF88' : '#FF4444';
-    ctx.fillRect(gaugeX, gaugeY + gaugeH - fillH, 20, fillH);
-    ctx.strokeStyle = 'rgba(100, 100, 140, 0.8)';
-    ctx.strokeRect(gaugeX, gaugeY, 20, gaugeH);
-
-    // Knob labels at bottom
+    // Key labels at bottom
     ctx.font = '10px monospace';
     ctx.textAlign = 'center';
-    ctx.fillStyle = '#00BBFF';
-    const leftKeys = settings.keyBindings.knobLeft;
-    ctx.fillText(`${leftKeys[0].toUpperCase()}←  →${leftKeys[1].toUpperCase()}`, HIGHWAY_X - 25, CANVAS_H - 10);
-    ctx.fillStyle = '#FF00AA';
-    const rightKeys = settings.keyBindings.knobRight;
-    ctx.fillText(`${rightKeys[0].toUpperCase()}←  →${rightKeys[1].toUpperCase()}`, HIGHWAY_X + HIGHWAY_W + 25, CANVAS_H - 10);
-
-    // Lane key labels
-    ctx.font = '12px monospace';
-    ctx.fillStyle = 'rgba(150, 150, 180, 0.7)';
-    const btLabels = settings.keyBindings.bt;
-    const fxLabels = settings.keyBindings.fx;
-    const allLabels = [...btLabels, ...fxLabels];
+    ctx.fillStyle = 'rgba(100, 110, 130, 0.6)';
+    const allLabels = [...settings.keyBindings.bt, ...settings.keyBindings.fx];
     for (let i = 0; i < 6; i++) {
-      const x = getLaneX(i) + getLaneW(i) / 2;
-      ctx.fillText(allLabels[i].toUpperCase(), x, CANVAS_H - 25);
+      ctx.fillText(allLabels[i].toUpperCase(), getLaneX(i) + getLaneW(i) / 2, CANVAS_H - 20);
     }
 
-    // Song info
-    ctx.font = '12px "Segoe UI", sans-serif';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(180, 180, 200, 0.8)';
-    ctx.fillText(chart.meta.title || 'Unknown', 5, 20);
-    ctx.fillText(chart.meta.artist || '', 5, 36);
-  }, [chart, getCurrentTime, getScrollSpeed]);
+    // Knob labels
+    ctx.fillStyle = '#00BBFF55';
+    ctx.fillText(`${settings.keyBindings.knobLeft[0].toUpperCase()} ← → ${settings.keyBindings.knobLeft[1].toUpperCase()}`, HIGHWAY_X - 40, CANVAS_H - 8);
+    ctx.fillStyle = '#FF00AA55';
+    ctx.fillText(`${settings.keyBindings.knobRight[0].toUpperCase()} ← → ${settings.keyBindings.knobRight[1].toUpperCase()}`, HIGHWAY_X + HIGHWAY_W + 40, CANVAS_H - 8);
+
+    // ─── EXCEED GEAR HUD ───
+    drawExceedGearHUD(ctx, state, currentTime);
+
+  }, [chart, getCurrentTime, getScrollSpeed, getCurrentBPM]);
 
   const gameLoop = useCallback(() => {
     if (!gameActiveRef.current) return;
-
     const currentTime = getCurrentTime();
-
-    // Process misses
     stateRef.current = processMisses(stateRef.current, chart, currentTime);
-
-    // Process laser input
-    laserStateRef.current = processLaserInput(
-      laserStateRef.current,
-      chart.lasers,
-      currentTime,
-      knobPositionsRef.current
-    );
-
-    // Poll gamepad
+    laserStateRef.current = processLaserInput(laserStateRef.current, chart.lasers, currentTime, knobPositionsRef.current);
     inputManagerRef.current?.pollGamepad();
-
-    // Render
     render();
 
-    // Check if game is over
-    const lastNoteTime = chart.notes.length > 0
-      ? Math.max(...chart.notes.map(n => n.time + n.duration))
-      : 0;
-    const lastLaserTime = chart.lasers.length > 0
-      ? Math.max(...chart.lasers.map(l => l.points[l.points.length - 1]?.time || 0))
-      : 0;
-    const endTime = Math.max(lastNoteTime, lastLaserTime);
-
-    if (currentTime > endTime + 3000) {
+    const lastNoteTime = chart.notes.length > 0 ? Math.max(...chart.notes.map(n => n.time + n.duration)) : 0;
+    const lastLaserTime = chart.lasers.length > 0 ? Math.max(...chart.lasers.map(l => l.points[l.points.length - 1]?.time || 0)) : 0;
+    if (currentTime > Math.max(lastNoteTime, lastLaserTime) + 3000) {
       gameActiveRef.current = false;
       onGameEnd(stateRef.current);
       return;
     }
-
     animFrameRef.current = requestAnimationFrame(gameLoop);
   }, [chart, getCurrentTime, render, onGameEnd]);
 
-  // Set up input manager
+  // Input manager setup
   useEffect(() => {
     const settings = loadSettings();
     settingsRef.current = settings;
@@ -454,30 +549,23 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
     inputManager.onBTPress = (lane) => {
       if (!gameActiveRef.current) return;
-      const currentTime = getCurrentTime() + settingsRef.current.inputOffset;
-      stateRef.current = processInput(stateRef.current, chart, currentTime, lane, true);
+      const ct = getCurrentTime() + settingsRef.current.inputOffset;
+      stateRef.current = processInput(stateRef.current, chart, ct, lane, true);
       judgmentTimeRef.current = getCurrentTime();
     };
-
     inputManager.onBTRelease = (lane) => {
       if (!gameActiveRef.current) return;
-      const currentTime = getCurrentTime() + settingsRef.current.inputOffset;
-      stateRef.current = processInput(stateRef.current, chart, currentTime, lane, false);
+      stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
     };
-
     inputManager.onFXPress = (lane) => {
       if (!gameActiveRef.current) return;
-      const currentTime = getCurrentTime() + settingsRef.current.inputOffset;
-      stateRef.current = processInput(stateRef.current, chart, currentTime, lane, true);
+      stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, true);
       judgmentTimeRef.current = getCurrentTime();
     };
-
     inputManager.onFXRelease = (lane) => {
       if (!gameActiveRef.current) return;
-      const currentTime = getCurrentTime() + settingsRef.current.inputOffset;
-      stateRef.current = processInput(stateRef.current, chart, currentTime, lane, false);
+      stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
     };
-
     inputManager.onKnobTurn = (side, delta) => {
       const pos = [...knobPositionsRef.current] as [number, number];
       pos[side] = Math.max(0, Math.min(1, pos[side] + delta));
@@ -486,13 +574,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
     inputManager.attach();
     inputManagerRef.current = inputManager;
-
-    return () => {
-      inputManager.detach();
-    };
+    return () => inputManager.detach();
   }, [chart, getCurrentTime]);
 
-  // Start game with countdown
+  // Countdown + start
   useEffect(() => {
     const startCountdown = async () => {
       setCountdown(3);
@@ -511,23 +596,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         try { await audio.play(); } catch (err) { console.warn('Audio play failed:', err); }
       }
 
+      const settings = settingsRef.current;
       gameActiveRef.current = true;
       startTimeRef.current = performance.now();
-      stateRef.current = createInitialState();
+      stateRef.current = createInitialState(settings.gaugeType);
       laserStateRef.current = createLaserState();
       knobPositionsRef.current = [0.5, 0.5];
       animFrameRef.current = requestAnimationFrame(gameLoop);
     };
 
     startCountdown();
-
     return () => {
       gameActiveRef.current = false;
       cancelAnimationFrame(animFrameRef.current);
-      if (audioRef.current) {
-        audioRef.current.pause();
-        audioRef.current = null;
-      }
+      if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
     };
   }, [audioFile, gameLoop]);
 
@@ -538,7 +620,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           ref={canvasRef}
           width={CANVAS_W}
           height={CANVAS_H}
-          className="border border-muted/20 rounded-lg shadow-2xl"
+          className="rounded-lg shadow-2xl"
           style={{
             imageRendering: 'crisp-edges',
             transformOrigin: '50% 100%',
@@ -552,10 +634,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           </div>
         )}
       </div>
-      <button
-        onClick={onBack}
-        className="mt-4 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-      >
+      <button onClick={onBack} className="mt-4 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
         ← Back to Menu
       </button>
     </div>

@@ -1,5 +1,9 @@
 // Persistent game settings with localStorage
 
+export type GaugeType = 'EFFECTIVE' | 'EXCESSIVE' | 'EXCESSIVE+ARS' | 'MAXXIVE' | 'MAXXIVE+ARS';
+
+export type LaneSpeedType = 'HI-SPEED' | 'CONSTANT';
+
 export interface KeyBindings {
   bt: [string, string, string, string]; // BT A,B,C,D
   fx: [string, string]; // FX L,R
@@ -15,22 +19,26 @@ export interface GamepadBindings {
 }
 
 export interface GameSettings {
-  audioOffset: number; // ms offset for audio sync
-  inputOffset: number; // ms offset for input
-  scrollSpeed: number; // multiplier (1.0 = default)
+  audioOffset: number;
+  inputOffset: number;
+  scrollSpeed: number; // HI-SPEED multiplier (1.0 - 10.0)
+  laneSpeedType: LaneSpeedType;
+  gaugeType: GaugeType;
   keyBindings: KeyBindings;
   gamepadBindings: GamepadBindings;
   gamepadEnabled: boolean;
   gamepadDeadzone: number;
   masterVolume: number;
   effectVolume: number;
-  bgDim: number; // 0-100, background dimming percentage
+  bgDim: number;
 }
 
 const DEFAULT_SETTINGS: GameSettings = {
   audioOffset: 0,
   inputOffset: 0,
-  scrollSpeed: 1.0,
+  scrollSpeed: 4.0, // HI-SPEED default
+  laneSpeedType: 'HI-SPEED',
+  gaugeType: 'EFFECTIVE',
   keyBindings: {
     bt: ['d', 'f', 'j', 'k'],
     fx: ['c', 'm'],
@@ -77,7 +85,6 @@ export function getDefaultSettings(): GameSettings {
   return { ...DEFAULT_SETTINGS };
 }
 
-// Build a reverse key->lane map from current bindings
 export function buildKeyMap(bindings: KeyBindings): Record<string, number> {
   const map: Record<string, number> = {};
   bindings.bt.forEach((key, i) => { map[key.toLowerCase()] = i; });
@@ -85,11 +92,10 @@ export function buildKeyMap(bindings: KeyBindings): Record<string, number> {
   return map;
 }
 
-// Build knob key map: key -> { side: 0|1, direction: -1|1 }
 export function buildKnobKeyMap(bindings: KeyBindings): Record<string, { side: number; direction: number }> {
   const map: Record<string, { side: number; direction: number }> = {};
-  map[bindings.knobLeft[0].toLowerCase()] = { side: 0, direction: -1 }; // CCW
-  map[bindings.knobLeft[1].toLowerCase()] = { side: 0, direction: 1 };  // CW
+  map[bindings.knobLeft[0].toLowerCase()] = { side: 0, direction: -1 };
+  map[bindings.knobLeft[1].toLowerCase()] = { side: 0, direction: 1 };
   map[bindings.knobRight[0].toLowerCase()] = { side: 1, direction: -1 };
   map[bindings.knobRight[1].toLowerCase()] = { side: 1, direction: 1 };
   return map;
