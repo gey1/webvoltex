@@ -172,12 +172,16 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     return () => cancelAnimationFrame(gpPollRef.current);
   }, [gpBindTarget, settings.gamepadBindings, updateSetting]);
 
-  const updateKeyBinding = useCallback((group: 'bt' | 'fx' | 'knobLeft' | 'knobRight', index: number, key: string) => {
+  const updateKeyBinding = useCallback((group: 'bt' | 'fx' | 'knobLeft' | 'knobRight' | 'pause', index: number, key: string) => {
     setSettings(prev => {
       const bindings = { ...prev.keyBindings };
-      const arr = [...bindings[group]] as any;
-      arr[index] = key;
-      bindings[group] = arr;
+      if (group === 'pause') {
+        bindings.pause = key;
+      } else {
+        const arr = [...bindings[group]] as any;
+        arr[index] = key;
+        bindings[group] = arr;
+      }
       const next = { ...prev, keyBindings: bindings };
       saveSettings(next);
       onSettingsChange(next);
@@ -341,6 +345,10 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                   <KeyButton bindId="knobRight-1" currentKey={settings.keyBindings.knobRight[1]} label="Right Knob →" />
                 </>
               )}
+
+              {/* Pause key binding */}
+              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>PAUSE KEY</div>
+              <KeyButton bindId="pause-0" currentKey={settings.keyBindings.pause || 'Escape'} label="Pause / Menu" />
 
               {/* Mouse sensitivity for mouse+keyboard modes */}
               {(settings.inputMode === 'mouse+keyboard' || settings.inputMode === 'mouse+keyboard-poll') && (
