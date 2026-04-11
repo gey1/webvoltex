@@ -13,7 +13,10 @@ interface ResultScreenProps {
 const ResultScreen: React.FC<ResultScreenProps> = ({ state, chart, onReplay, onBack }) => {
   const score = calculateScore(state, chart.notes.length);
   const grade = getGrade(score);
-  const cleared = state.gauge >= 70;
+  const exScore = calculateExScore(state);
+  const maxExScore = chart.notes.length * 2;
+  const isHardGauge = state.gaugeType !== 'EFFECTIVE';
+  const cleared = isHardGauge ? state.gauge > 0 : state.gauge >= 70;
 
   const gradeColors: Record<string, string> = {
     'S': '#FFD700', 'AAA+': '#FFD700', 'AAA': '#FFD700',
