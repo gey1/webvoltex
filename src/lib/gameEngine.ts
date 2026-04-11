@@ -5,6 +5,8 @@ import { GaugeType } from './settings';
 
 export type Judgment = 'S-CRITICAL' | 'CRITICAL' | 'NEAR' | 'ERROR';
 
+export type NoteCategory = 'CHIP' | 'LONG' | 'TSUMAMI';
+
 export interface JudgmentResult {
   judgment: Judgment;
   note: Note;
@@ -12,18 +14,38 @@ export interface JudgmentResult {
   lane: number;
 }
 
+// Per-category judgment counts
+export interface CategoryJudgments {
+  'S-CRITICAL': number;
+  'CRITICAL': number;
+  'NEAR': number;
+  'ERROR': number;
+}
+
+export function emptyCategoryJudgments(): CategoryJudgments {
+  return { 'S-CRITICAL': 0, 'CRITICAL': 0, 'NEAR': 0, 'ERROR': 0 };
+}
+
 export interface GameState {
   score: number;
-  exScore: number; // EX score tracking
+  exScore: number;
   combo: number;
   maxCombo: number;
   judgments: { 'S-CRITICAL': number; 'CRITICAL': number; 'NEAR': number; 'ERROR': number };
+  // Per-category breakdowns
+  chipJudgments: CategoryJudgments;
+  longJudgments: CategoryJudgments;
+  tsumamiJudgments: CategoryJudgments;
   noteStates: Map<number, 'hit' | 'miss'>;
   activeHolds: Set<number>;
   lastJudgment: JudgmentResult | null;
-  gauge: number; // 0-100
+  gauge: number;
   gaugeType: GaugeType;
-  arsFallback: GaugeType | null; // tracks ARS fallback state
+  arsFallback: GaugeType | null;
+  // Early/late tracking (negative = early, positive = late)
+  earlyCount: number;
+  lateCount: number;
+  timingDeviations: number[]; // all timing deviations in ms for mean calculation
 }
 
 // SDVX timing windows (ms)
@@ -50,15 +72,15 @@ const EX_WEIGHTS: Record<Judgment, number> = {
   'ERROR': 0,
 };
 
-// Gauge gain/loss per gauge type for chip/slam notes
+// Gauge rules
 interface GaugeRules {
-  chipGain: (totalChain: number) => number; // gain per S-CRIT / CRIT chip
-  nearChipGain: (totalChain: number) => number; // gain per NEAR chip
-  errorChipLoss: number; // loss per ERROR chip
-  errorHoldLoss: number; // loss per ERROR hold/laser tick
-  reducedBelow30: boolean; // whether error loss is reduced below 30%
+  chipGain: (totalChain: number) => number;
+  nearChipGain: (totalChain: number) => number;
+  errorChipLoss: number;
+  errorHoldLoss: number;
+  reducedBelow30: boolean;
   startGauge: number;
-  clearThreshold: number; // gauge needed to clear
+  clearThreshold: number;
   failOnZero: boolean;
 }
 
@@ -110,12 +132,18 @@ export function createInitialState(gaugeType: GaugeType = 'EFFECTIVE'): GameStat
     combo: 0,
     maxCombo: 0,
     judgments: { 'S-CRITICAL': 0, 'CRITICAL': 0, 'NEAR': 0, 'ERROR': 0 },
+    chipJudgments: emptyCategoryJudgments(),
+    longJudgments: emptyCategoryJudgments(),
+    tsumamiJudgments: emptyCategoryJudgments(),
     noteStates: new Map(),
     activeHolds: new Set(),
     lastJudgment: null,
     gauge: rules.startGauge,
     gaugeType,
     arsFallback: null,
+    earlyCount: 0,
+    lateCount: 0,
+    timingDeviations: [],
   };
 }
 
@@ -127,15 +155,34 @@ export function judgeHit(timeDiff: number): Judgment {
   return 'ERROR';
 }
 
-export function calculateScore(state: GameState, totalNotes: number): number {
-  if (totalNotes === 0) return 0;
+/**
+ * SDVX score formula:
+ * 10,000,000 * [ (# CRITICAL + [# NEAR * 0.5]) / TOTAL ]
+ * where TOTAL = CHIP + LONG + TSUMAMI objects
+ * S-CRITICAL counts as CRITICAL
+ */
+export function calculateScore(state: GameState, totalObjects: number): number {
+  if (totalObjects === 0) return 0;
   const maxScore = 10000000;
-  const weightedHits = 
+  const weightedHits =
     state.judgments['S-CRITICAL'] * SCORE_WEIGHTS['S-CRITICAL'] +
     state.judgments['CRITICAL'] * SCORE_WEIGHTS['CRITICAL'] +
     state.judgments['NEAR'] * SCORE_WEIGHTS['NEAR'] +
     state.judgments['ERROR'] * SCORE_WEIGHTS['ERROR'];
-  return Math.floor((weightedHits / totalNotes) * maxScore);
+  return Math.floor((weightedHits / totalObjects) * maxScore);
+}
+
+/**
+ * Get the total number of scoreable objects (CHIP + LONG + TSUMAMI ticks)
+ */
+export function getTotalObjects(state: GameState): number {
+  const chipTotal = state.chipJudgments['S-CRITICAL'] + state.chipJudgments['CRITICAL'] +
+    state.chipJudgments['NEAR'] + state.chipJudgments['ERROR'];
+  const longTotal = state.longJudgments['S-CRITICAL'] + state.longJudgments['CRITICAL'] +
+    state.longJudgments['NEAR'] + state.longJudgments['ERROR'];
+  const tsumamiTotal = state.tsumamiJudgments['S-CRITICAL'] + state.tsumamiJudgments['CRITICAL'] +
+    state.tsumamiJudgments['NEAR'] + state.tsumamiJudgments['ERROR'];
+  return chipTotal + longTotal + tsumamiTotal;
 }
 
 export function calculateExScore(state: GameState): number {
@@ -168,9 +215,7 @@ function applyGaugeChange(state: GameState, judgment: Judgment, isHold: boolean)
     }
     gauge = Math.max(0, gauge - loss);
 
-    // ARS fallback
     if (gauge <= 0 && (state.gaugeType === 'EXCESSIVE+ARS' || state.gaugeType === 'MAXXIVE+ARS')) {
-      // Fall back to next lower gauge
       if (state.gaugeType === 'MAXXIVE+ARS') {
         state.gaugeType = 'EXCESSIVE+ARS';
         state.arsFallback = 'EXCESSIVE+ARS';
@@ -178,9 +223,8 @@ function applyGaugeChange(state: GameState, judgment: Judgment, isHold: boolean)
       } else {
         state.gaugeType = 'EFFECTIVE';
         state.arsFallback = 'EFFECTIVE';
-        // Recalculate what effective gauge would be
         const totalJudged = state.judgments['S-CRITICAL'] + state.judgments['CRITICAL'] + state.judgments['NEAR'] + state.judgments['ERROR'];
-        gauge = Math.min(100, Math.max(0, totalJudged * 0.5)); // rough estimate
+        gauge = Math.min(100, Math.max(0, totalJudged * 0.5));
       }
     }
   } else if (judgment === 'NEAR') {
@@ -190,11 +234,15 @@ function applyGaugeChange(state: GameState, judgment: Judgment, isHold: boolean)
       gauge = Math.min(100, gauge + rules.nearChipGain(0));
     }
   } else {
-    // S-CRITICAL or CRITICAL
     gauge = Math.min(100, gauge + rules.chipGain(0));
   }
 
   return gauge;
+}
+
+function getNoteCategory(note: Note): NoteCategory {
+  if (note.duration > 0) return 'LONG';
+  return 'CHIP';
 }
 
 export function processInput(
@@ -209,13 +257,13 @@ export function processInput(
   if (isPress) {
     let bestIdx = -1;
     let bestDiff = Infinity;
-    
+
     for (let i = 0; i < chart.notes.length; i++) {
       const note = chart.notes[i];
       if (note.lane !== lane) continue;
       if (state.noteStates.has(i)) continue;
       if (note.duration > 0) continue;
-      
+
       const diff = Math.abs(currentTime - note.time);
       if (diff < bestDiff && diff <= TIMING_WINDOWS['ERROR']) {
         bestDiff = diff;
@@ -225,14 +273,35 @@ export function processInput(
 
     if (bestIdx !== -1) {
       const note = chart.notes[bestIdx];
-      const timeDiff = currentTime - note.time;
+      const timeDiff = currentTime - note.time; // positive = late, negative = early
       const judgment = judgeHit(timeDiff);
-      
+      const category = getNoteCategory(note);
+
       newState.noteStates = new Map(state.noteStates);
       newState.noteStates.set(bestIdx, 'hit');
       newState.judgments = { ...state.judgments };
       newState.judgments[judgment]++;
-      
+
+      // Category breakdown
+      if (category === 'CHIP') {
+        newState.chipJudgments = { ...state.chipJudgments };
+        newState.chipJudgments[judgment]++;
+      } else {
+        newState.longJudgments = { ...state.longJudgments };
+        newState.longJudgments[judgment]++;
+      }
+
+      // Early/late tracking (only for non-ERROR, since ERROR = miss)
+      if (judgment !== 'ERROR') {
+        newState.timingDeviations = [...state.timingDeviations, timeDiff];
+        if (timeDiff < 0) {
+          newState.earlyCount = state.earlyCount + 1;
+        } else if (timeDiff > 0) {
+          newState.lateCount = state.lateCount + 1;
+        }
+        // timeDiff === 0 is neither early nor late
+      }
+
       if (judgment === 'ERROR') {
         newState.combo = 0;
       } else {
@@ -243,7 +312,7 @@ export function processInput(
       newState.gauge = applyGaugeChange(newState, judgment, false);
       newState.exScore = calculateExScore(newState);
       newState.lastJudgment = { judgment, note, time: currentTime, lane };
-      newState.score = calculateScore(newState, chart.notes.length);
+      newState.score = calculateScore(newState, getTotalObjects(newState));
     }
 
     newState.activeHolds = new Set(state.activeHolds);
@@ -264,18 +333,28 @@ export function processMisses(state: GameState, chart: Chart, currentTime: numbe
     const note = chart.notes[i];
     if (state.noteStates.has(i)) continue;
     if (note.duration > 0) continue;
-    
+
     if (currentTime - note.time > TIMING_WINDOWS['ERROR']) {
       if (!changed) {
         newState = {
           ...state,
           noteStates: new Map(state.noteStates),
           judgments: { ...state.judgments },
+          chipJudgments: { ...state.chipJudgments },
+          longJudgments: { ...state.longJudgments },
         };
         changed = true;
       }
       newState.noteStates.set(i, 'miss');
       newState.judgments['ERROR']++;
+
+      const category = getNoteCategory(note);
+      if (category === 'CHIP') {
+        newState.chipJudgments['ERROR']++;
+      } else {
+        newState.longJudgments['ERROR']++;
+      }
+
       newState.combo = 0;
       newState.gauge = applyGaugeChange(newState, 'ERROR', false);
       newState.lastJudgment = { judgment: 'ERROR', note, time: currentTime, lane: note.lane };
@@ -283,9 +362,37 @@ export function processMisses(state: GameState, chart: Chart, currentTime: numbe
   }
 
   if (changed) {
-    newState.score = calculateScore(newState, chart.notes.length);
+    newState.score = calculateScore(newState, getTotalObjects(newState));
     newState.exScore = calculateExScore(newState);
   }
+
+  return newState;
+}
+
+/**
+ * Apply a laser (TSUMAMI) tick judgment to the game state.
+ * Called from GameCanvas after processLaserTick determines hit/miss.
+ */
+export function applyLaserJudgment(state: GameState, hit: boolean): GameState {
+  const newState = { ...state };
+  const judgment: Judgment = hit ? 'S-CRITICAL' : 'ERROR';
+
+  newState.judgments = { ...state.judgments };
+  newState.judgments[judgment]++;
+
+  newState.tsumamiJudgments = { ...state.tsumamiJudgments };
+  newState.tsumamiJudgments[judgment]++;
+
+  if (hit) {
+    newState.combo = state.combo + 1;
+    newState.maxCombo = Math.max(newState.combo, state.maxCombo);
+  } else {
+    newState.combo = 0;
+  }
+
+  newState.gauge = applyGaugeChange(newState, judgment, true);
+  newState.exScore = calculateExScore(newState);
+  newState.score = calculateScore(newState, getTotalObjects(newState));
 
   return newState;
 }
