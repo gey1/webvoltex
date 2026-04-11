@@ -11,11 +11,14 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { action, query, chartId } = await req.json();
+    const { action, query, chartId, page } = await req.json();
 
     if (action === 'search') {
-      // Nautica internal API: /app/songs?search=query
-      const searchUrl = `${KSM_BASE}/app/songs?search=${encodeURIComponent(query || '')}`;
+      const pageNum = page || 1;
+      let searchUrl = `${KSM_BASE}/app/songs?page=${pageNum}`;
+      if (query) {
+        searchUrl += `&search=${encodeURIComponent(query)}`;
+      }
       
       const response = await fetch(searchUrl, {
         headers: {
