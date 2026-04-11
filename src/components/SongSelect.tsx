@@ -901,6 +901,17 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                     </Button>
                   </div>
                 ))}
+                {ksmCurrentPage < ksmLastPage && !ksmSearch && (
+                  <Button
+                    onClick={loadMoreCharts}
+                    disabled={ksmLoading}
+                    className="w-full mt-3 py-2.5 font-bold tracking-wider text-xs"
+                    style={{ background: '#00BBFF11', color: '#00BBFF', border: '1px solid #00BBFF22' }}
+                  >
+                    {ksmLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin mr-2" /> : null}
+                    LOAD MORE (page {ksmCurrentPage}/{ksmLastPage} · {ksmAllCharts.length}/{ksmTotal} charts)
+                  </Button>
+                )}
               </div>
             ) : ksmFetched ? (
               <div className="text-center py-12">
