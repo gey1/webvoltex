@@ -399,6 +399,84 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                   </p>
                 </div>
               )}
+
+              {/* Raw Input Visualizer (keyboard section) */}
+              <div className="mt-6">
+                <button
+                  onClick={() => setShowRawInput(!showRawInput)}
+                  className="w-full text-left p-3 rounded-lg text-xs font-bold tracking-wider transition-all"
+                  style={{
+                    background: showRawInput ? '#00BBFF11' : '#0a0a15',
+                    color: showRawInput ? '#00BBFF' : '#556',
+                    border: `1px solid ${showRawInput ? '#00BBFF33' : '#222'}`,
+                  }}
+                >
+                  {showRawInput ? '▾ HIDE RAW INPUT' : '▸ SHOW RAW INPUT VISUALIZER'}
+                </button>
+
+                {showRawInput && (
+                  <div className="mt-3 p-4 rounded-lg" style={{ background: '#080810', border: '1px solid #1a1a2a' }}>
+                    <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
+                      KEYBOARD ({kbKeysDown.size} keys down)
+                    </div>
+                    <div className="min-h-[32px] flex flex-wrap gap-1 mb-3">
+                      {kbKeysDown.size === 0 ? (
+                        <span className="text-xs" style={{ color: '#445' }}>Press any key...</span>
+                      ) : (
+                        Array.from(kbKeysDown).map(key => (
+                          <span key={key} className="px-2 py-1 rounded text-xs font-mono font-bold"
+                            style={{ background: '#00FF8833', border: '1px solid #00FF88', color: '#00FF88' }}>
+                            {key === ' ' ? 'SPACE' : key.toUpperCase()}
+                          </span>
+                        ))
+                      )}
+                    </div>
+
+                    {gpDetectedName && (
+                      <>
+                        <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
+                          GAMEPAD BUTTONS ({gpRawButtons.length})
+                        </div>
+                        <div className="grid gap-1 mb-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(52px, 1fr))' }}>
+                          {gpRawButtons.map((btn, i) => (
+                            <div key={i} className="text-center py-1.5 rounded font-mono text-xs transition-all"
+                              style={{
+                                background: btn.pressed ? '#00FF8833' : '#111',
+                                border: `1px solid ${btn.pressed ? '#00FF88' : '#222'}`,
+                                color: btn.pressed ? '#00FF88' : '#445',
+                              }}>
+                              <div className="font-bold">{i}</div>
+                              <div style={{ fontSize: '9px' }}>{btn.value.toFixed(2)}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="text-xs font-bold tracking-wider mb-2" style={{ color: '#556' }}>
+                          GAMEPAD AXES ({gpRawAxes.length})
+                        </div>
+                        <div className="space-y-2">
+                          {gpRawAxes.map((val, i) => (
+                            <div key={i} className="flex items-center gap-3">
+                              <span className="text-xs font-mono w-8 text-right" style={{ color: '#667' }}>{i}</span>
+                              <div className="flex-1 h-4 rounded-full overflow-hidden relative" style={{ background: '#111', border: '1px solid #222' }}>
+                                <div className="absolute top-0 bottom-0 w-px" style={{ left: '50%', background: '#334' }} />
+                                <div className="absolute top-0 bottom-0 rounded-full transition-all"
+                                  style={{
+                                    left: val >= 0 ? '50%' : `${(0.5 + val / 2) * 100}%`,
+                                    width: `${Math.abs(val) * 50}%`,
+                                    background: Math.abs(val) > settings.gamepadDeadzone ? (val > 0 ? '#00BBFF' : '#FF00AA') : '#334',
+                                  }} />
+                              </div>
+                              <span className="text-xs font-mono w-16 text-right" style={{ color: Math.abs(val) > settings.gamepadDeadzone ? '#FFF' : '#445' }}>
+                                {val >= 0 ? '+' : ''}{val.toFixed(4)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             </>
           )}
 
