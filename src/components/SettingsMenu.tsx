@@ -342,16 +342,60 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 </>
               )}
 
-              {/* Mouse sensitivity for mouse+keyboard mode */}
-              {settings.inputMode === 'mouse+keyboard' && (
+              {/* Mouse sensitivity for mouse+keyboard modes */}
+              {(settings.inputMode === 'mouse+keyboard' || settings.inputMode === 'mouse+keyboard-poll') && (
                 <div className="mt-4">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-sm" style={{ color: '#AAB' }}>Mouse Sensitivity</span>
                     <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>×{settings.mouseSensitivity.toFixed(1)}</span>
                   </div>
                   <Slider value={[settings.mouseSensitivity]} min={0.1} max={5.0} step={0.1} onValueChange={([v]) => updateSetting('mouseSensitivity', v)} />
+                  {settings.inputMode === 'mouse+keyboard' && (
+                    <p className="text-xs mt-2" style={{ color: '#445' }}>
+                      Move mouse on left half of screen for left knob, right half for right knob
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Mouse Poll axis mapping */}
+              {settings.inputMode === 'mouse+keyboard-poll' && (
+                <div className="mt-4 p-3 rounded-lg" style={{ background: '#111', border: '1px solid #222' }}>
+                  <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>AXIS → KNOB MAPPING</div>
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-sm" style={{ color: '#AAB' }}>Horizontal (←→)</span>
+                    <div className="flex gap-2">
+                      {[0, 1].map(k => (
+                        <button key={k} onClick={() => updateSetting('mouseHorizontalKnob', k as 0 | 1)}
+                          className="px-3 py-1 rounded text-xs font-bold"
+                          style={{
+                            background: settings.mouseHorizontalKnob === k ? '#00BBFF22' : '#0a0a15',
+                            color: settings.mouseHorizontalKnob === k ? '#00BBFF' : '#556',
+                            border: `1px solid ${settings.mouseHorizontalKnob === k ? '#00BBFF44' : '#222'}`,
+                          }}>
+                          {k === 0 ? 'L Knob' : 'R Knob'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between py-1.5">
+                    <span className="text-sm" style={{ color: '#AAB' }}>Vertical (↑↓)</span>
+                    <div className="flex gap-2">
+                      {[0, 1].map(k => (
+                        <button key={k} onClick={() => updateSetting('mouseVerticalKnob', k as 0 | 1)}
+                          className="px-3 py-1 rounded text-xs font-bold"
+                          style={{
+                            background: settings.mouseVerticalKnob === k ? '#FF00AA22' : '#0a0a15',
+                            color: settings.mouseVerticalKnob === k ? '#FF00AA' : '#556',
+                            border: `1px solid ${settings.mouseVerticalKnob === k ? '#FF00AA44' : '#222'}`,
+                          }}>
+                          {k === 0 ? 'L Knob' : 'R Knob'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                   <p className="text-xs mt-2" style={{ color: '#445' }}>
-                    Move mouse on left half of screen for left knob, right half for right knob
+                    Polls mouse position each frame. Move up/down for one knob, left/right for the other.
                   </p>
                 </div>
               )}
