@@ -254,12 +254,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         if (yA > HW_H + 100 && yB > HW_H + 100) continue;
 
         if (isSlam(a, b)) {
-          // Slam body: thin horizontal connector
+          // Slam body: match slam overlay height and position
           const xA = HIGHWAY_X + a.value * HIGHWAY_W;
           const xB = HIGHWAY_X + b.value * HIGHWAY_W;
           const minX = Math.min(xA, xB) - LASER_HALF_W;
           const maxX = Math.max(xA, xB) + LASER_HALF_W;
-          const slamBodyH = 6; // Fixed thin height, not time-based
+          const slamBodyH = 12; // Match slam overlay thickness
           ctx.fillRect(minX, yA - slamBodyH / 2, maxX - minX, slamBodyH);
         } else {
           const pts = getInterpolatedPoints(a, b);
@@ -270,6 +270,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           for (let p = pts.length - 1; p >= 0; p--) ctx.lineTo(pts[p].x + LASER_HALF_W, pts[p].y);
           ctx.closePath();
           ctx.fill();
+        }
+      }
+      // End cap: draw a small rectangle at the last point if it doesn't end in a slam
+      {
+        const lastPt = laser.points[laser.points.length - 1];
+        const prevPt = laser.points[laser.points.length - 2];
+        if (!isSlam(prevPt, lastPt)) {
+          const yEnd = JUDGE_Y - (lastPt.time - currentTime) * scrollSpeed;
+          if (yEnd > -100 && yEnd < HW_H + 100) {
+            const xEnd = HIGHWAY_X + lastPt.value * HIGHWAY_W;
+            ctx.fillRect(xEnd - LASER_HALF_W, yEnd - 4, LASER_HALF_W * 2, 8);
+          }
+        }
+        // Also draw start cap
+        const firstPt = laser.points[0];
+        const nextPt = laser.points[1];
+        if (!isSlam(firstPt, nextPt)) {
+          const yStart = JUDGE_Y - (firstPt.time - currentTime) * scrollSpeed;
+          if (yStart > -100 && yStart < HW_H + 100) {
+            const xStart = HIGHWAY_X + firstPt.value * HIGHWAY_W;
+            ctx.fillRect(xStart - LASER_HALF_W, yStart - 4, LASER_HALF_W * 2, 8);
+          }
         }
       }
 
@@ -315,7 +337,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         const minX = Math.min(xA, xB);
         const maxX = Math.max(xA, xB);
         const slamW = maxX - minX;
-        const slamH = 10; // Thin slam bar
+        const slamH = 12; // Match body fill thickness
 
         ctx.save();
         ctx.fillStyle = color;
