@@ -44,17 +44,33 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const [countdown, setCountdown] = useState<number | null>(3);
   const judgmentTimeRef = useRef(0);
   const knobPositionsRef = useRef<[number, number]>([0.5, 0.5]);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
 
-  // Highway canvas dimensions (what gets 3D transformed)
+  // Base design dimensions (internal canvas resolution)
   const HW_W = 320;
   const HW_H = 800;
   const HIGHWAY_X = 20;
   const HIGHWAY_W = 280;
   const JUDGE_Y = HW_H - 60;
-
-  // HUD overlay dimensions (flat, not transformed)
   const HUD_W = 560;
   const HUD_H = 840;
+
+  // Responsive scaling
+  useEffect(() => {
+    const updateScale = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      // Leave a small margin for the back button
+      const availH = vh - 48;
+      const scaleX = vw / HUD_W;
+      const scaleY = availH / HUD_H;
+      setScale(Math.min(scaleX, scaleY, 2)); // cap at 2x
+    };
+    updateScale();
+    window.addEventListener('resize', updateScale);
+    return () => window.removeEventListener('resize', updateScale);
+  }, []);
 
   const getCurrentBPM = useCallback((time: number): number => {
     let bpm = 120;
