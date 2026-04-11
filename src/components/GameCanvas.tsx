@@ -209,15 +209,47 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       }
       ctx.stroke();
 
-      // Slams
+      // Slams - visually distinct perpendicular bars
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
-        if (b.time - a.time < 5 && Math.abs(b.value - a.value) > 0.1) {
+        const timeDiff = b.time - a.time;
+        const valueDiff = Math.abs(b.value - a.value);
+        // Detect slams: very short time gap with significant position change
+        if (timeDiff < 10 && valueDiff > 0.05) {
           const y = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
           if (y < -50 || y > HW_H + 50) continue;
-          const xA = HIGHWAY_X + a.value * HIGHWAY_W, xB = HIGHWAY_X + b.value * HIGHWAY_W;
-          ctx.fillStyle = color; ctx.globalAlpha = 0.6;
-          ctx.fillRect(Math.min(xA, xB) - 2, y - 8, Math.abs(xB - xA) + 4, 16);
+          const xA = HIGHWAY_X + a.value * HIGHWAY_W;
+          const xB = HIGHWAY_X + b.value * HIGHWAY_W;
+          const minX = Math.min(xA, xB);
+          const maxX = Math.max(xA, xB);
+          const slamW = maxX - minX;
+          
+          // Thick horizontal bar (perpendicular to highway)
+          ctx.save();
+          ctx.fillStyle = color;
+          ctx.globalAlpha = 0.85;
+          ctx.shadowColor = color;
+          ctx.shadowBlur = 12;
+          ctx.fillRect(minX - 4, y - 10, slamW + 8, 20);
+          
+          // Inner bright core
+          ctx.globalAlpha = 1.0;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(minX, y - 4, slamW, 8);
+          
+          // Arrow indicator showing slam direction
+          const dir = b.value > a.value ? 1 : -1;
+          const arrowX = dir > 0 ? maxX + 6 : minX - 6;
+          ctx.beginPath();
+          ctx.moveTo(arrowX, y);
+          ctx.lineTo(arrowX - dir * 10, y - 8);
+          ctx.lineTo(arrowX - dir * 10, y + 8);
+          ctx.closePath();
+          ctx.fillStyle = color;
+          ctx.globalAlpha = 0.7;
+          ctx.fill();
+          
+          ctx.restore();
         }
       }
       ctx.globalAlpha = 1;
