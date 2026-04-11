@@ -11,6 +11,7 @@ export interface KeyBindings {
   fx: [string, string]; // FX L,R
   knobLeft: [string, string]; // left knob CCW, CW
   knobRight: [string, string]; // right knob CCW, CW
+  pause: string; // pause key
 }
 
 export interface GamepadBindings {
@@ -52,6 +53,7 @@ const DEFAULT_SETTINGS: GameSettings = {
     fx: ['c', 'm'],
     knobLeft: ['q', 'w'],
     knobRight: ['o', 'p'],
+    pause: 'Escape',
   },
   gamepadBindings: {
     bt: [0, 1, 2, 3],
