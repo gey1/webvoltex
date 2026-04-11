@@ -11,6 +11,7 @@ export interface KeyBindings {
   fx: [string, string]; // FX L,R
   knobLeft: [string, string]; // left knob CCW, CW
   knobRight: [string, string]; // right knob CCW, CW
+  pause: string; // pause key
 }
 
 export interface GamepadBindings {
