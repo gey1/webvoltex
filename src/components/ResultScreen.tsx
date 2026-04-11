@@ -73,13 +73,17 @@ const ResultScreen: React.FC<ResultScreenProps> = ({ state, chart, onReplay, onB
       <div className="flex gap-8 mb-10 text-center">
         <div>
           <div className="text-2xl font-bold" style={{ color: '#FFD700' }}>{state.maxCombo}</div>
-          <div className="text-xs" style={{ color: '#556' }}>MAX COMBO</div>
+          <div className="text-xs" style={{ color: '#556' }}>MAX CHAIN</div>
+        </div>
+        <div>
+          <div className="text-2xl font-bold" style={{ color: '#00BBFF' }}>{exScore} / {maxExScore}</div>
+          <div className="text-xs" style={{ color: '#556' }}>EX SCORE</div>
         </div>
         <div>
           <div className="text-2xl font-bold" style={{ color: state.gauge >= 70 ? '#00FF88' : '#FF4444' }}>
             {Math.floor(state.gauge)}%
           </div>
-          <div className="text-xs" style={{ color: '#556' }}>GAUGE</div>
+          <div className="text-xs" style={{ color: '#556' }}>{state.gaugeType}</div>
         </div>
       </div>
 
