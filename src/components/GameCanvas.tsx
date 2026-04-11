@@ -632,7 +632,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
             top: 20,
             width: HW_W,
             height: HW_H,
-            perspective: '800px',
+            perspective: '520px',
             perspectiveOrigin: '50% 85%',
           }}
         >
@@ -643,7 +643,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
             style={{
               imageRendering: 'crisp-edges',
               transformOrigin: '50% 100%',
-              transform: 'rotateX(55deg)',
+              transform: 'rotateX(42deg)',
               transition: 'transform 0.1s ease-out',
             }}
           />
