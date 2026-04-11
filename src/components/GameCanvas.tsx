@@ -695,7 +695,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     stateRef.current = createInitialState(settingsRef.current.gaugeType);
     laserStateRef.current = createLaserState();
     knobPositionsRef.current = [0.5, 0.5];
-    lastMetronomeBeatRef.current = -1;
+    knobDeltasRef.current = [0, 0];
+    lastGameLoopTimeRef.current = 0;
     setCountdown(3);
   }, []);
 
@@ -777,7 +778,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       stateRef.current = createInitialState(settings.gaugeType);
       laserStateRef.current = createLaserState();
       knobPositionsRef.current = [0.5, 0.5];
-      lastMetronomeBeatRef.current = -1;
+      knobDeltasRef.current = [0, 0];
+      lastGameLoopTimeRef.current = 0;
       animFrameRef.current = requestAnimationFrame(gameLoop);
     };
 
