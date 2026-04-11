@@ -220,7 +220,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       if (laser.points.length < 2) continue;
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
       const isHit = laserState.laserHit[laser.side];
-      const LASER_HALF_W = 20;
+      const LASER_HALF_W = HIGHWAY_W / 8; // ~35px, about one lane width
 
       // Helper: detect slam segments
       const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
