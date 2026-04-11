@@ -722,7 +722,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       <div className="w-full max-w-2xl flex gap-1 mb-6">
         {[
           { id: 'local' as MenuTab, label: 'Local Import', icon: null },
-          { id: 'ksm' as MenuTab, label: 'KSM.dev', icon: <Download className="w-3.5 h-3.5" /> },
+          { id: 'ksm' as MenuTab, label: 'Nautica', icon: <Download className="w-3.5 h-3.5" /> },
           { id: 'cached' as MenuTab, label: `Cached (${cachedCharts.length})`, icon: <HardDrive className="w-3.5 h-3.5" /> },
         ].map(tab => (
           <button
