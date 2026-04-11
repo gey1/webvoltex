@@ -112,7 +112,7 @@ export class InputManager {
       const x = this.lastPollX;
       const y = this.lastPollY;
       if (x !== null && y !== null && prevX !== null && prevY !== null) {
-        const sensitivity = (this.settings.mouseSensitivity || 1.0) * 0.003;
+        const sensitivity = (this.settings.mouseSensitivity || 1.0) * 0.015;
         const dx = (x - prevX) * sensitivity;
         const dy = (y - prevY) * sensitivity;
         

@@ -354,8 +354,8 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
               {(settings.inputMode === 'mouse+keyboard' || settings.inputMode === 'mouse+keyboard-poll') && (
                 <div className="mt-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm" style={{ color: '#AAB' }}>Mouse Sensitivity</span>
-                    <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>×{settings.mouseSensitivity.toFixed(1)}</span>
+                     <span className="text-sm" style={{ color: '#AAB' }}>Mouse Magnifier</span>
+                     <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>×{settings.mouseSensitivity.toFixed(1)}</span>
                   </div>
                   <Slider value={[settings.mouseSensitivity]} min={0.1} max={10.0} step={0.1} onValueChange={([v]) => updateSetting('mouseSensitivity', v)} />
                   {settings.inputMode === 'mouse+keyboard' && (
