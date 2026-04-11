@@ -1,0 +1,252 @@
+// KSH Chart File Parser for SDVX-style charts
+
+export interface ChartMeta {
+  title: string;
+  artist: string;
+  effect: string;
+  jacket: string;
+  illustrator: string;
+  difficulty: string;
+  level: number;
+  bpm: string;
+  musicFile: string;
+  musicPreview: string;
+  offset: number;
+}
+
+export interface Note {
+  time: number; // in milliseconds
+  lane: number; // 0-3 for BT (A,B,C,D), 4-5 for FX (L,R)
+  duration: number; // 0 for chip, >0 for hold (ms)
+}
+
+export interface LaserPoint {
+  time: number;
+  value: number; // 0-1 position
+}
+
+export interface LaserSegment {
+  points: LaserPoint[];
+  side: 0 | 1; // 0=left, 1=right
+}
+
+export interface Chart {
+  meta: ChartMeta;
+  notes: Note[];
+  lasers: LaserSegment[];
+  bpmChanges: { time: number; bpm: number }[];
+}
+
+const LASER_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop';
+
+function laserCharToValue(c: string): number | null {
+  if (c === '-' || c === ':') return null;
+  const idx = LASER_CHARS.indexOf(c);
+  if (idx === -1) return null;
+  return idx / (LASER_CHARS.length - 1);
+}
+
+export function parseKSH(content: string): Chart {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  
+  const meta: ChartMeta = {
+    title: '', artist: '', effect: '', jacket: '', illustrator: '',
+    difficulty: 'NOV', level: 1, bpm: '120', musicFile: '',
+    musicPreview: '', offset: 0,
+  };
+
+  const notes: Note[] = [];
+  const bpmChanges: { time: number; bpm: number }[] = [];
+  const lasers: LaserSegment[] = [];
+  
+  let inHeader = true;
+  let currentBPM = 120;
+  let currentTime = 0; // ms
+  let measureLines: string[] = [];
+  let timeSignatureN = 4;
+  let timeSignatureD = 4;
+
+  // Active holds: lane -> { startTime }
+  const activeHolds: Map<number, number> = new Map();
+  // Active lasers
+  const activeLasers: (LaserSegment | null)[] = [null, null];
+
+  function processMeasure(chartLines: string[]) {
+    if (chartLines.length === 0) return;
+    const ticksInMeasure = chartLines.length;
+    const measureDuration = (60000 / currentBPM) * timeSignatureN * (4 / timeSignatureD);
+    const tickDuration = measureDuration / ticksInMeasure;
+
+    for (let i = 0; i < chartLines.length; i++) {
+      const line = chartLines[i];
+      const tickTime = currentTime + i * tickDuration;
+
+      // Check for inline BPM changes
+      // Format: ABCD|LR|laser
+      const parts = line.split('|');
+      if (parts.length < 3) continue;
+
+      const btPart = parts[0]; // 4 chars: A B C D
+      const fxPart = parts[1]; // 2 chars: FX-L FX-R
+      const laserPart = parts[2]; // 2 chars: laser L, laser R
+
+      // BT notes (lanes 0-3)
+      for (let lane = 0; lane < 4 && lane < btPart.length; lane++) {
+        const c = btPart[lane];
+        if (c === '1') {
+          // Chip note
+          notes.push({ time: tickTime, lane, duration: 0 });
+        } else if (c === '2') {
+          // Hold start
+          activeHolds.set(lane, tickTime);
+        } else if (c === '0') {
+          // Check if hold ends
+          if (activeHolds.has(lane)) {
+            const start = activeHolds.get(lane)!;
+            notes.push({ time: start, lane, duration: tickTime - start });
+            activeHolds.delete(lane);
+          }
+        }
+      }
+
+      // FX notes (lanes 4-5)
+      for (let fx = 0; fx < 2 && fx < fxPart.length; fx++) {
+        const c = fxPart[fx];
+        const lane = 4 + fx;
+        if (c === '2' || c === '1') {
+          // Chip FX
+          if (!activeHolds.has(lane)) {
+            notes.push({ time: tickTime, lane, duration: 0 });
+          }
+        } else if (c !== '0') {
+          // Long FX (any character other than 0 = hold)
+          if (!activeHolds.has(lane)) {
+            activeHolds.set(lane, tickTime);
+          }
+        } else if (c === '0' && activeHolds.has(lane)) {
+          const start = activeHolds.get(lane)!;
+          notes.push({ time: start, lane, duration: tickTime - start });
+          activeHolds.delete(lane);
+        }
+      }
+
+      // Lasers
+      for (let side = 0; side < 2 && side < laserPart.length; side++) {
+        const c = laserPart[side];
+        if (c === '-') {
+          // No laser
+          if (activeLasers[side]) {
+            lasers.push(activeLasers[side]!);
+            activeLasers[side] = null;
+          }
+        } else if (c === ':') {
+          // Continuation - do nothing
+        } else {
+          const val = laserCharToValue(c);
+          if (val !== null) {
+            if (!activeLasers[side]) {
+              activeLasers[side] = { points: [], side: side as 0 | 1 };
+            }
+            activeLasers[side]!.points.push({ time: tickTime, value: val });
+          }
+        }
+      }
+    }
+
+    currentTime += measureDuration;
+  }
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    
+    if (line.startsWith('//')) continue;
+    if (line === '') continue;
+
+    if (inHeader) {
+      if (line === '--') {
+        inHeader = false;
+        currentTime = 0;
+        bpmChanges.push({ time: 0, bpm: currentBPM });
+        continue;
+      }
+      const eqIdx = line.indexOf('=');
+      if (eqIdx !== -1) {
+        const key = line.substring(0, eqIdx);
+        const value = line.substring(eqIdx + 1);
+        switch (key) {
+          case 'title': meta.title = value; break;
+          case 'artist': meta.artist = value; break;
+          case 'effect': meta.effect = value; break;
+          case 'jacket': meta.jacket = value; break;
+          case 'illustrator': meta.illustrator = value; break;
+          case 'difficulty': meta.difficulty = value; break;
+          case 'level': meta.level = parseInt(value) || 1; break;
+          case 't': 
+            meta.bpm = value; 
+            currentBPM = parseFloat(value) || 120;
+            break;
+          case 'm': meta.musicFile = value.split(';')[0]; break;
+          case 'mvol': break;
+          case 'o': meta.offset = parseInt(value) || 0; break;
+          case 'beat':
+            const beatParts = value.split('/');
+            if (beatParts.length === 2) {
+              timeSignatureN = parseInt(beatParts[0]) || 4;
+              timeSignatureD = parseInt(beatParts[1]) || 4;
+            }
+            break;
+        }
+      }
+    } else {
+      if (line === '--') {
+        processMeasure(measureLines);
+        measureLines = [];
+        continue;
+      }
+      
+      // Inline options in body
+      const eqIdx = line.indexOf('=');
+      if (eqIdx !== -1 && !line.includes('|')) {
+        const key = line.substring(0, eqIdx);
+        const value = line.substring(eqIdx + 1);
+        if (key === 't') {
+          currentBPM = parseFloat(value) || currentBPM;
+          // BPM change time will be set when we process
+        } else if (key === 'beat') {
+          const beatParts = value.split('/');
+          if (beatParts.length === 2) {
+            timeSignatureN = parseInt(beatParts[0]) || 4;
+            timeSignatureD = parseInt(beatParts[1]) || 4;
+          }
+        }
+        continue;
+      }
+
+      if (line.includes('|')) {
+        measureLines.push(line);
+      }
+    }
+  }
+
+  // Process last measure
+  if (measureLines.length > 0) {
+    processMeasure(measureLines);
+  }
+
+  // Close any remaining lasers
+  for (let side = 0; side < 2; side++) {
+    if (activeLasers[side]) {
+      lasers.push(activeLasers[side]!);
+    }
+  }
+
+  // Close remaining holds
+  for (const [lane, startTime] of activeHolds) {
+    notes.push({ time: startTime, lane, duration: currentTime - startTime });
+  }
+
+  // Sort notes by time
+  notes.sort((a, b) => a.time - b.time);
+
+  return { meta, notes, lasers, bpmChanges };
+}
