@@ -58,7 +58,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
   // Base design dimensions
   const HW_W = 320;
-  const HW_H = 1000; // Taller highway for more depth
+  const HW_H = 1400; // Tall highway for deep perspective
   const HIGHWAY_X = 20;
   const HIGHWAY_W = 280;
   const JUDGE_Y = HW_H - 60;
@@ -254,12 +254,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         if (yA > HW_H + 100 && yB > HW_H + 100) continue;
 
         if (isSlam(a, b)) {
-          // Draw slam body as a filled rect connecting the two sides
+          // Slam body: thin horizontal connector
           const xA = HIGHWAY_X + a.value * HIGHWAY_W;
           const xB = HIGHWAY_X + b.value * HIGHWAY_W;
           const minX = Math.min(xA, xB) - LASER_HALF_W;
           const maxX = Math.max(xA, xB) + LASER_HALF_W;
-          ctx.fillRect(minX, yB, maxX - minX, yA - yB || 2);
+          const slamBodyH = 6; // Fixed thin height, not time-based
+          ctx.fillRect(minX, yA - slamBodyH / 2, maxX - minX, slamBodyH);
         } else {
           const pts = getInterpolatedPoints(a, b);
           if (pts.length < 2) continue;
@@ -314,18 +315,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         const minX = Math.min(xA, xB);
         const maxX = Math.max(xA, xB);
         const slamW = maxX - minX;
-        const slamH = 18;
+        const slamH = 10; // Thin slam bar
 
         ctx.save();
         ctx.fillStyle = color;
         ctx.globalAlpha = 0.9;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 18;
-        ctx.fillRect(minX - 8, y - slamH / 2 - 3, slamW + 16, slamH + 6);
+        ctx.shadowBlur = 12;
+        ctx.fillRect(minX - 6, y - slamH / 2 - 2, slamW + 12, slamH + 4);
         ctx.shadowBlur = 0;
         ctx.globalAlpha = 1.0;
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(minX - 3, y - slamH / 2 + 2, slamW + 6, slamH - 4);
+        ctx.fillRect(minX - 2, y - slamH / 2 + 1, slamW + 4, slamH - 2);
 
         const dir = b.value > a.value ? 1 : -1;
         const arrowX = dir > 0 ? maxX + 12 : minX - 12;
