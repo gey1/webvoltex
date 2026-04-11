@@ -42,6 +42,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const inputManagerRef = useRef<InputManager | null>(null);
   const settingsRef = useRef<GameSettings>(loadSettings());
   const cameraEventsRef = useRef<CameraEvent[]>([]);
+  const laserRollRef = useRef<LaserRollState>(createLaserRollState());
   const [countdown, setCountdown] = useState<number | null>(3);
   const judgmentTimeRef = useRef(0);
   const knobPositionsRef = useRef<[number, number]>([0.5, 0.5]);
