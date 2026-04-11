@@ -1,6 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { parseKSH, Chart } from '@/lib/kshParser';
 import { Button } from '@/components/ui/button';
+import { getAllCachedCharts, cacheChart, deleteCachedChart, CachedChart } from '@/lib/chartCache';
+import SettingsMenu from './SettingsMenu';
+import { GameSettings, loadSettings } from '@/lib/settings';
+import { Settings, Download, Trash2, Search, RefreshCw, HardDrive } from 'lucide-react';
+import { supabase } from '@/integrations/supabase/client';
 
 interface SongSelectProps {
   onStartGame: (chart: Chart, audioFile: File | null) => void;
@@ -10,6 +15,21 @@ interface LoadedChart {
   chart: Chart;
   audioFile: File | null;
   fileName: string;
+  source: 'local' | 'ksm' | 'cached';
+  id?: string;
+}
+
+type MenuTab = 'local' | 'ksm' | 'cached';
+
+interface KSMChart {
+  id: string;
+  title: string;
+  artist: string;
+  difficulty: string;
+  level: number;
+  bpm: string;
+  downloadUrl: string;
+  jacketUrl?: string;
 }
 
 const DEMO_KSH = `title=Demo Chart
@@ -46,20 +66,20 @@ o=0
 0000|00|--
 0110|00|--
 0000|00|--
-1001|00|--
-0000|00|--
-0110|00|--
-0000|00|--
-0000|00|--
+1001|00|0-
+0000|00|:-
+0110|00|:-
+0000|00|:-
+0000|00|o-
 0000|00|--
 0000|20|--
 0000|00|--
 --
-1010|00|--
-0000|00|--
-0101|00|--
-0000|00|--
-1010|00|--
+1010|00|-0
+0000|00|-:
+0101|00|-:
+0000|00|-:
+1010|00|-o
 0000|00|--
 0101|00|--
 0000|00|--
@@ -93,8 +113,30 @@ o=0
 
 const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
   const [charts, setCharts] = useState<LoadedChart[]>([]);
+  const [cachedCharts, setCachedCharts] = useState<CachedChart[]>([]);
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
+  const [activeTab, setActiveTab] = useState<MenuTab>('local');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settings, setSettings] = useState<GameSettings>(loadSettings());
+  const [ksmSearch, setKsmSearch] = useState('');
+  const [ksmResults, setKsmResults] = useState<KSMChart[]>([]);
+  const [ksmLoading, setKsmLoading] = useState(false);
+  const [ksmDownloading, setKsmDownloading] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Load cached charts on mount
+  useEffect(() => {
+    loadCachedCharts();
+  }, []);
+
+  const loadCachedCharts = async () => {
+    try {
+      const cached = await getAllCachedCharts();
+      setCachedCharts(cached);
+    } catch (err) {
+      console.error('Failed to load cached charts:', err);
+    }
+  };
 
   const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -117,7 +159,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
         const content = ev.target?.result as string;
         try {
           const chart = parseKSH(content);
-          setCharts(prev => [...prev, { chart, audioFile, fileName: f.name }]);
+          setCharts(prev => [...prev, { chart, audioFile, fileName: f.name, source: 'local' }]);
         } catch (err) {
           console.error('Failed to parse KSH:', err);
         }
@@ -131,6 +173,77 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     onStartGame(chart, null);
   };
 
+  const handlePlayCached = (cached: CachedChart) => {
+    const audioBlob = cached.audioBlob ? new File([cached.audioBlob], 'audio.ogg', { type: 'audio/ogg' }) : null;
+    onStartGame(cached.chart, audioBlob);
+  };
+
+  const handleDeleteCached = async (id: string) => {
+    await deleteCachedChart(id);
+    loadCachedCharts();
+  };
+
+  // KSM.dev search
+  const searchKSM = async () => {
+    setKsmLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('ksm-proxy', {
+        body: { action: 'search', query: ksmSearch },
+      });
+      if (error) throw error;
+      if (data?.charts) {
+        setKsmResults(data.charts);
+      }
+    } catch (err) {
+      console.error('KSM search failed:', err);
+      // Show placeholder results
+      setKsmResults([]);
+    } finally {
+      setKsmLoading(false);
+    }
+  };
+
+  const downloadKSMChart = async (ksmChart: KSMChart) => {
+    setKsmDownloading(ksmChart.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('ksm-proxy', {
+        body: { action: 'download', chartId: ksmChart.id },
+      });
+      if (error) throw error;
+
+      if (data?.kshContent) {
+        const chart = parseKSH(data.kshContent);
+        
+        // Cache the chart
+        const cached: CachedChart = {
+          id: ksmChart.id,
+          kshContent: data.kshContent,
+          chart,
+          title: chart.meta.title || ksmChart.title,
+          artist: chart.meta.artist || ksmChart.artist,
+          difficulty: chart.meta.difficulty || ksmChart.difficulty,
+          level: chart.meta.level || ksmChart.level,
+          bpm: chart.meta.bpm || ksmChart.bpm,
+          cachedAt: Date.now(),
+          sourceUrl: ksmChart.downloadUrl,
+          jacketUrl: ksmChart.jacketUrl,
+        };
+
+        if (data.audioData) {
+          const audioBytes = Uint8Array.from(atob(data.audioData), c => c.charCodeAt(0));
+          cached.audioBlob = new Blob([audioBytes], { type: 'audio/ogg' });
+        }
+
+        await cacheChart(cached);
+        await loadCachedCharts();
+      }
+    } catch (err) {
+      console.error('KSM download failed:', err);
+    } finally {
+      setKsmDownloading(null);
+    }
+  };
+
   const getDiffColor = (diff: string) => {
     switch (diff.toUpperCase()) {
       case 'NOV': return '#4488FF';
@@ -141,141 +254,336 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     }
   };
 
+  const displayCharts = activeTab === 'cached' 
+    ? cachedCharts.map(c => ({ chart: c.chart, audioFile: null, fileName: c.title, source: 'cached' as const, id: c.id }))
+    : charts;
+
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-8"
+    <div className="min-h-screen flex flex-col items-center p-8"
       style={{ background: 'linear-gradient(135deg, #06060e 0%, #0d0d20 50%, #0a0a18 100%)' }}>
       
-      {/* Title */}
-      <div className="mb-12 text-center">
-        <h1 className="text-5xl font-black tracking-widest mb-2"
-          style={{ 
-            background: 'linear-gradient(90deg, #00BBFF, #FF00AA)',
-            WebkitBackgroundClip: 'text',
-            WebkitTextFillColor: 'transparent',
-          }}>
-          SDVX WEB
-        </h1>
-        <p className="text-sm tracking-[0.3em]" style={{ color: '#667' }}>
-          SOUND VOLTEX INSPIRED RHYTHM GAME
-        </p>
+      {/* Header */}
+      <div className="w-full max-w-2xl flex items-center justify-between mb-8">
+        <div>
+          <h1 className="text-4xl font-black tracking-widest"
+            style={{
+              background: 'linear-gradient(90deg, #00BBFF, #FF00AA)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+            }}>
+            SDVX WEB
+          </h1>
+          <p className="text-xs tracking-[0.3em] mt-1" style={{ color: '#445' }}>
+            SOUND VOLTEX INSPIRED RHYTHM GAME
+          </p>
+        </div>
+        <button
+          onClick={() => setSettingsOpen(true)}
+          className="p-3 rounded-lg hover:bg-white/5 transition-colors"
+          style={{ border: '1px solid #222' }}
+        >
+          <Settings className="w-5 h-5" style={{ color: '#667' }} />
+        </button>
       </div>
 
       {/* Controls info */}
-      <div className="mb-8 flex gap-3 items-center">
+      <div className="mb-6 flex gap-3 items-center flex-wrap justify-center">
         <div className="flex gap-1">
-          {['D', 'F', 'J', 'K'].map(k => (
-            <div key={k} className="w-8 h-8 rounded border flex items-center justify-center text-xs font-bold"
+          {settings.keyBindings.knobLeft.map((k, i) => (
+            <div key={`kl-${i}`} className="w-7 h-7 rounded border flex items-center justify-center text-xs font-bold"
+              style={{ borderColor: '#004466', color: '#00BBFF', background: '#001122' }}>
+              {k.toUpperCase()}
+            </div>
+          ))}
+        </div>
+        <span className="text-[10px]" style={{ color: '#00BBFF' }}>L-KNOB</span>
+        <div className="flex gap-1">
+          {settings.keyBindings.bt.map((k, i) => (
+            <div key={`bt-${i}`} className="w-7 h-7 rounded border flex items-center justify-center text-xs font-bold"
               style={{ borderColor: '#334', color: '#AAB', background: '#111' }}>
-              {k}
+              {k.toUpperCase()}
             </div>
           ))}
         </div>
-        <span className="text-xs" style={{ color: '#556' }}>BT</span>
-        <div className="w-px h-6" style={{ background: '#334' }} />
+        <span className="text-[10px]" style={{ color: '#556' }}>BT</span>
         <div className="flex gap-1">
-          {['C', 'M'].map(k => (
-            <div key={k} className="w-8 h-8 rounded border flex items-center justify-center text-xs font-bold"
+          {settings.keyBindings.fx.map((k, i) => (
+            <div key={`fx-${i}`} className="w-7 h-7 rounded border flex items-center justify-center text-xs font-bold"
               style={{ borderColor: '#643', color: '#FA4', background: '#211' }}>
-              {k}
+              {k.toUpperCase()}
             </div>
           ))}
         </div>
-        <span className="text-xs" style={{ color: '#556' }}>FX</span>
-      </div>
-
-      {/* Import */}
-      <div className="mb-8 flex flex-col items-center gap-4">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".ksh,.ogg,.mp3,.wav,.m4a,.flac"
-          multiple
-          onChange={handleFileImport}
-          className="hidden"
-        />
-        <Button
-          onClick={() => fileInputRef.current?.click()}
-          className="px-8 py-3 rounded-lg font-bold tracking-wider"
-          style={{
-            background: 'linear-gradient(135deg, #00BBFF, #0088CC)',
-            border: 'none',
-            color: '#FFF',
-          }}
-        >
-          IMPORT .KSH CHART
-        </Button>
-        <p className="text-xs" style={{ color: '#445' }}>
-          Select .ksh file(s) and optionally an audio file
-        </p>
-      </div>
-
-      {/* Chart list */}
-      {charts.length > 0 && (
-        <div className="w-full max-w-md mb-6">
-          <h2 className="text-sm font-bold mb-3 tracking-wider" style={{ color: '#778' }}>
-            LOADED CHARTS
-          </h2>
-          <div className="flex flex-col gap-2">
-            {charts.map((c, i) => (
-              <button
-                key={i}
-                onClick={() => setSelectedIdx(i)}
-                className="w-full text-left p-4 rounded-lg transition-all"
-                style={{
-                  background: selectedIdx === i ? 'rgba(0, 187, 255, 0.1)' : 'rgba(20, 20, 40, 0.6)',
-                  border: `1px solid ${selectedIdx === i ? '#00BBFF44' : '#222'}`,
-                }}
-              >
-                <div className="flex justify-between items-start">
-                  <div>
-                    <div className="font-bold text-white text-sm">{c.chart.meta.title || c.fileName}</div>
-                    <div className="text-xs mt-1" style={{ color: '#889' }}>{c.chart.meta.artist}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold px-2 py-0.5 rounded"
-                      style={{ background: getDiffColor(c.chart.meta.difficulty) + '22', color: getDiffColor(c.chart.meta.difficulty) }}>
-                      {c.chart.meta.difficulty || 'NOV'}
-                    </span>
-                    <span className="text-xs font-bold" style={{ color: getDiffColor(c.chart.meta.difficulty) }}>
-                      Lv.{c.chart.meta.level}
-                    </span>
-                  </div>
-                </div>
-                <div className="text-xs mt-2" style={{ color: '#556' }}>
-                  {c.chart.notes.length} notes · {c.chart.meta.bpm} BPM
-                  {c.audioFile ? ' · 🎵 Audio loaded' : ''}
-                </div>
-              </button>
-            ))}
-          </div>
-          {selectedIdx >= 0 && (
-            <Button
-              onClick={() => onStartGame(charts[selectedIdx].chart, charts[selectedIdx].audioFile)}
-              className="w-full mt-4 py-3 font-bold tracking-wider"
-              style={{
-                background: 'linear-gradient(135deg, #FF00AA, #CC0088)',
-                border: 'none',
-                color: '#FFF',
-              }}
-            >
-              START GAME
-            </Button>
-          )}
+        <span className="text-[10px]" style={{ color: '#556' }}>FX</span>
+        <div className="flex gap-1">
+          {settings.keyBindings.knobRight.map((k, i) => (
+            <div key={`kr-${i}`} className="w-7 h-7 rounded border flex items-center justify-center text-xs font-bold"
+              style={{ borderColor: '#440044', color: '#FF00AA', background: '#110011' }}>
+              {k.toUpperCase()}
+            </div>
+          ))}
         </div>
-      )}
+        <span className="text-[10px]" style={{ color: '#FF00AA' }}>R-KNOB</span>
+      </div>
+
+      {/* Tab navigation */}
+      <div className="w-full max-w-2xl flex gap-1 mb-6">
+        {[
+          { id: 'local' as MenuTab, label: 'Local Import', icon: null },
+          { id: 'ksm' as MenuTab, label: 'KSM.dev', icon: <Download className="w-3.5 h-3.5" /> },
+          { id: 'cached' as MenuTab, label: `Cached (${cachedCharts.length})`, icon: <HardDrive className="w-3.5 h-3.5" /> },
+        ].map(tab => (
+          <button
+            key={tab.id}
+            onClick={() => { setActiveTab(tab.id); setSelectedIdx(-1); }}
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold tracking-wider transition-all"
+            style={{
+              background: activeTab === tab.id ? '#00BBFF15' : 'transparent',
+              color: activeTab === tab.id ? '#00BBFF' : '#556',
+              border: `1px solid ${activeTab === tab.id ? '#00BBFF22' : '#1a1a1a'}`,
+            }}
+          >
+            {tab.icon}
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Tab content */}
+      <div className="w-full max-w-2xl">
+        {activeTab === 'local' && (
+          <>
+            <div className="mb-6 flex flex-col items-center gap-4">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".ksh,.ogg,.mp3,.wav,.m4a,.flac"
+                multiple
+                onChange={handleFileImport}
+                className="hidden"
+              />
+              <Button
+                onClick={() => fileInputRef.current?.click()}
+                className="px-8 py-3 rounded-lg font-bold tracking-wider"
+                style={{ background: 'linear-gradient(135deg, #00BBFF, #0088CC)', border: 'none', color: '#FFF' }}
+              >
+                IMPORT .KSH CHART
+              </Button>
+              <p className="text-xs" style={{ color: '#445' }}>
+                Select .ksh file(s) and optionally an audio file
+              </p>
+            </div>
+
+            {charts.length > 0 && (
+              <div className="mb-6">
+                <h2 className="text-sm font-bold mb-3 tracking-wider" style={{ color: '#778' }}>LOADED CHARTS</h2>
+                <div className="flex flex-col gap-2">
+                  {charts.map((c, i) => (
+                    <ChartCard
+                      key={i}
+                      title={c.chart.meta.title || c.fileName}
+                      artist={c.chart.meta.artist}
+                      difficulty={c.chart.meta.difficulty}
+                      level={c.chart.meta.level}
+                      bpm={c.chart.meta.bpm}
+                      noteCount={c.chart.notes.length}
+                      hasAudio={!!c.audioFile}
+                      selected={selectedIdx === i}
+                      onClick={() => setSelectedIdx(i)}
+                      getDiffColor={getDiffColor}
+                    />
+                  ))}
+                </div>
+                {selectedIdx >= 0 && selectedIdx < charts.length && (
+                  <Button
+                    onClick={() => onStartGame(charts[selectedIdx].chart, charts[selectedIdx].audioFile)}
+                    className="w-full mt-4 py-3 font-bold tracking-wider"
+                    style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}
+                  >
+                    START GAME
+                  </Button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {activeTab === 'ksm' && (
+          <>
+            <div className="flex gap-2 mb-6">
+              <input
+                type="text"
+                value={ksmSearch}
+                onChange={e => setKsmSearch(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && searchKSM()}
+                placeholder="Search charts on ksm.dev..."
+                className="flex-1 px-4 py-2.5 rounded-lg text-sm"
+                style={{ background: '#111', border: '1px solid #222', color: '#FFF', outline: 'none' }}
+              />
+              <Button
+                onClick={searchKSM}
+                disabled={ksmLoading}
+                className="px-4 py-2.5"
+                style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}
+              >
+                {ksmLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+              </Button>
+            </div>
+
+            {ksmResults.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {ksmResults.map(chart => (
+                  <div
+                    key={chart.id}
+                    className="flex items-center justify-between p-4 rounded-lg"
+                    style={{ background: 'rgba(20, 20, 40, 0.6)', border: '1px solid #222' }}
+                  >
+                    <div>
+                      <div className="font-bold text-white text-sm">{chart.title}</div>
+                      <div className="text-xs mt-1" style={{ color: '#889' }}>{chart.artist}</div>
+                      <div className="text-xs mt-1" style={{ color: '#556' }}>
+                        {chart.bpm} BPM · {chart.difficulty} Lv.{chart.level}
+                      </div>
+                    </div>
+                    <Button
+                      onClick={() => downloadKSMChart(chart)}
+                      disabled={ksmDownloading === chart.id}
+                      className="px-4 py-2 text-xs"
+                      style={{ background: '#00FF8822', color: '#00FF88', border: '1px solid #00FF8833' }}
+                    >
+                      {ksmDownloading === chart.id ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-center py-12">
+                <p className="text-sm" style={{ color: '#556' }}>
+                  {ksmLoading ? 'Searching...' : 'Search for charts on ksm.dev to download and play them.'}
+                </p>
+                <p className="text-xs mt-2" style={{ color: '#334' }}>
+                  Downloaded charts will be cached for offline play.
+                </p>
+              </div>
+            )}
+          </>
+        )}
+
+        {activeTab === 'cached' && (
+          <>
+            {cachedCharts.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                {cachedCharts.map((c, i) => (
+                  <div key={c.id} className="flex items-center gap-2">
+                    <div className="flex-1">
+                      <ChartCard
+                        title={c.title}
+                        artist={c.artist}
+                        difficulty={c.difficulty}
+                        level={c.level}
+                        bpm={c.bpm}
+                        noteCount={c.chart.notes.length}
+                        hasAudio={!!c.audioBlob}
+                        selected={selectedIdx === i}
+                        onClick={() => setSelectedIdx(i)}
+                        getDiffColor={getDiffColor}
+                      />
+                    </div>
+                    <button
+                      onClick={() => handleDeleteCached(c.id)}
+                      className="p-2 rounded hover:bg-red-500/10 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" style={{ color: '#FF4444' }} />
+                    </button>
+                  </div>
+                ))}
+                {selectedIdx >= 0 && selectedIdx < cachedCharts.length && (
+                  <Button
+                    onClick={() => handlePlayCached(cachedCharts[selectedIdx])}
+                    className="w-full mt-4 py-3 font-bold tracking-wider"
+                    style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}
+                  >
+                    START GAME
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="text-center py-12">
+                <HardDrive className="w-8 h-8 mx-auto mb-3" style={{ color: '#334' }} />
+                <p className="text-sm" style={{ color: '#556' }}>No cached charts yet.</p>
+                <p className="text-xs mt-1" style={{ color: '#334' }}>
+                  Download charts from KSM.dev or import local files.
+                </p>
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       {/* Demo */}
       <button
         onClick={handlePlayDemo}
-        className="text-xs underline transition-colors"
+        className="mt-8 text-xs underline transition-colors"
         style={{ color: '#556' }}
         onMouseOver={(e) => (e.currentTarget.style.color = '#AAB')}
         onMouseOut={(e) => (e.currentTarget.style.color = '#556')}
       >
-        Play Demo Chart (no audio)
+        Play Demo Chart (with lasers, no audio)
       </button>
+
+      <SettingsMenu
+        isOpen={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onSettingsChange={setSettings}
+      />
     </div>
   );
 };
+
+// Reusable chart card
+const ChartCard: React.FC<{
+  title: string;
+  artist: string;
+  difficulty: string;
+  level: number;
+  bpm: string;
+  noteCount: number;
+  hasAudio: boolean;
+  selected: boolean;
+  onClick: () => void;
+  getDiffColor: (diff: string) => string;
+}> = ({ title, artist, difficulty, level, bpm, noteCount, hasAudio, selected, onClick, getDiffColor }) => (
+  <button
+    onClick={onClick}
+    className="w-full text-left p-4 rounded-lg transition-all"
+    style={{
+      background: selected ? 'rgba(0, 187, 255, 0.1)' : 'rgba(20, 20, 40, 0.6)',
+      border: `1px solid ${selected ? '#00BBFF44' : '#222'}`,
+    }}
+  >
+    <div className="flex justify-between items-start">
+      <div>
+        <div className="font-bold text-white text-sm">{title}</div>
+        <div className="text-xs mt-1" style={{ color: '#889' }}>{artist}</div>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="text-xs font-bold px-2 py-0.5 rounded"
+          style={{ background: getDiffColor(difficulty) + '22', color: getDiffColor(difficulty) }}>
+          {difficulty || 'NOV'}
+        </span>
+        <span className="text-xs font-bold" style={{ color: getDiffColor(difficulty) }}>
+          Lv.{level}
+        </span>
+      </div>
+    </div>
+    <div className="text-xs mt-2" style={{ color: '#556' }}>
+      {noteCount} notes · {bpm} BPM{hasAudio ? ' · 🎵 Audio' : ''}
+    </div>
+  </button>
+);
 
 export default SongSelect;
