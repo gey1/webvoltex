@@ -171,15 +171,15 @@ export function cameraToTransform(state: CameraState): {
   scaleY: number;
   translateY: number;
 } {
-  // Base perspective angle for SDVX-style tilted highway
-  const baseRotateX = 55; // degrees - tilts highway away from viewer
-  const basePerspective = 800;
+  // USC-style perspective: moderate tilt with close perspective for depth
+  const baseRotateX = 42; // degrees - less steep = more visible highway
+  const basePerspective = 520; // closer perspective = stronger depth effect
 
   return {
-    perspective: basePerspective - state.zoomBottom * 100,
-    rotateX: baseRotateX + state.zoomTop * 5 - state.zoomBottom * 3,
+    perspective: basePerspective - state.zoomBottom * 80,
+    rotateX: baseRotateX + state.zoomTop * 4 - state.zoomBottom * 3,
     rotateZ: state.tilt * 15 + state.rotation * 5,
     scaleY: 1 + state.zoomBottom * 0.05,
-    translateY: state.zoomBottom * 20,
+    translateY: state.zoomBottom * 15,
   };
 }
