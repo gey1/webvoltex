@@ -43,6 +43,80 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     if (isOpen) setSettings(loadSettings());
   }, [isOpen]);
 
+  // Detect connected gamepad name
+  useEffect(() => {
+    const checkGamepad = () => {
+      const gps = navigator.getGamepads();
+      for (const gp of gps) {
+        if (gp) { setGpDetectedName(gp.id); return; }
+      }
+      setGpDetectedName(null);
+    };
+    checkGamepad();
+    const h1 = (e: GamepadEvent) => setGpDetectedName(e.gamepad.id);
+    const h2 = () => { const gps = navigator.getGamepads(); setGpDetectedName(Array.from(gps).find(g => g)?.id || null); };
+    window.addEventListener('gamepadconnected', h1);
+    window.addEventListener('gamepaddisconnected', h2);
+    return () => { window.removeEventListener('gamepadconnected', h1); window.removeEventListener('gamepaddisconnected', h2); };
+  }, []);
+
+  // Gamepad bind detection polling
+  useEffect(() => {
+    if (!gpBindTarget) return;
+    
+    // Capture baseline on start
+    const gps = navigator.getGamepads();
+    const gp = Array.from(gps).find(g => g);
+    if (gp) {
+      gpBaselineRef.current = {
+        buttons: gp.buttons.map(b => b.pressed),
+        axes: [...gp.axes],
+      };
+    }
+
+    const poll = () => {
+      const gps = navigator.getGamepads();
+      const gp = Array.from(gps).find(g => g);
+      if (!gp || !gpBaselineRef.current) { gpPollRef.current = requestAnimationFrame(poll); return; }
+
+      if (gpBindTarget.type === 'bt' || gpBindTarget.type === 'fx') {
+        // Detect button press (wasn't pressed at baseline, now is)
+        for (let i = 0; i < gp.buttons.length; i++) {
+          if (gp.buttons[i].pressed && !gpBaselineRef.current.buttons[i]) {
+            const next: GamepadBindings = { ...settings.gamepadBindings };
+            if (gpBindTarget.type === 'bt') {
+              next.bt = [...next.bt] as [number, number, number, number];
+              next.bt[gpBindTarget.index] = i;
+            } else {
+              next.fx = [...next.fx] as [number, number];
+              next.fx[gpBindTarget.index] = i;
+            }
+            updateSetting('gamepadBindings', next);
+            setGpBindTarget(null);
+            return;
+          }
+        }
+      } else if (gpBindTarget.type === 'knobAxis') {
+        // Detect axis movement > threshold
+        for (let i = 0; i < gp.axes.length; i++) {
+          const delta = Math.abs(gp.axes[i] - (gpBaselineRef.current.axes[i] || 0));
+          if (delta > 0.4) {
+            const next: GamepadBindings = { ...settings.gamepadBindings };
+            if (gpBindTarget.side === 'left') next.knobLeftAxis = i;
+            else next.knobRightAxis = i;
+            updateSetting('gamepadBindings', next);
+            setGpBindTarget(null);
+            return;
+          }
+        }
+      }
+
+      gpPollRef.current = requestAnimationFrame(poll);
+    };
+    gpPollRef.current = requestAnimationFrame(poll);
+    return () => cancelAnimationFrame(gpPollRef.current);
+  }, [gpBindTarget, settings.gamepadBindings, updateSetting]);
+
   const updateSetting = useCallback(<K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
     setSettings(prev => {
       const next = { ...prev, [key]: value };
