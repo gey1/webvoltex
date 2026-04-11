@@ -44,17 +44,33 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const [countdown, setCountdown] = useState<number | null>(3);
   const judgmentTimeRef = useRef(0);
   const knobPositionsRef = useRef<[number, number]>([0.5, 0.5]);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
 
-  // Highway canvas dimensions (what gets 3D transformed)
+  // Base design dimensions (internal canvas resolution)
   const HW_W = 320;
   const HW_H = 800;
   const HIGHWAY_X = 20;
   const HIGHWAY_W = 280;
   const JUDGE_Y = HW_H - 60;
-
-  // HUD overlay dimensions (flat, not transformed)
   const HUD_W = 560;
   const HUD_H = 840;
+
+  // Responsive scaling
+  useEffect(() => {
+    const updateScale = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      // Leave a small margin for the back button
+      const availH = vh - 48;
+      const scaleX = vw / HUD_W;
+      const scaleY = availH / HUD_H;
+      setScale(Math.min(scaleX, scaleY, 2)); // cap at 2x
+    };
+    updateScale();
+    window.addEventListener('resize', updateScale);
+    return () => window.removeEventListener('resize', updateScale);
+  }, []);
 
   const getCurrentBPM = useCallback((time: number): number => {
     let bpm = 120;
@@ -595,9 +611,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   }, [audioFile, gameLoop]);
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen" style={{ background: '#06060e' }}>
-      {/* Wrapper: positions highway (3D) and HUD (flat) on top of each other */}
-      <div className="relative" style={{ width: HUD_W, height: HUD_H }}>
+    <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden" style={{ background: '#06060e' }}>
+      {/* Scaled wrapper — fills available space */}
+      <div
+        ref={wrapperRef}
+        className="relative"
+        style={{
+          width: HUD_W,
+          height: HUD_H,
+          transform: `scale(${scale})`,
+          transformOrigin: 'center center',
+        }}
+      >
         {/* Highway layer — 3D transformed */}
         <div
           ref={containerRef}
@@ -639,7 +664,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           </div>
         )}
       </div>
-      <button onClick={onBack} className="mt-4 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
+      <button
+        onClick={onBack}
+        className="mt-2 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        style={{ zIndex: 30 }}
+      >
         ← Back to Menu
       </button>
     </div>
