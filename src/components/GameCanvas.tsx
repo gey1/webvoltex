@@ -243,7 +243,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         return points;
       };
 
-      const SLAM_HALF_W = LASER_HALF_W * 0.5; // Slams are half as wide as normal lasers
+      const SLAM_BODY_H = 6; // Thin horizontal slam body
+      const SLAM_OVERLAY_H = 8; // Slim slam overlay
 
       // --- Body fill (including slam connections) ---
       ctx.globalAlpha = isHit ? 0.45 : 0.25;
@@ -256,19 +257,17 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         if (yA > HW_H + 100 && yB > HW_H + 100) continue;
 
         if (isSlam(a, b)) {
-          // Slam body: horizontal bar matching slam overlay
+          // Slam body: perfectly horizontal, no extra x-padding beyond the endpoints
           const xA = HIGHWAY_X + a.value * HIGHWAY_W;
           const xB = HIGHWAY_X + b.value * HIGHWAY_W;
-          const minX = Math.min(xA, xB) - SLAM_HALF_W;
-          const maxX = Math.max(xA, xB) + SLAM_HALF_W;
-          const slamBodyH = SLAM_HALF_W * 2; // Match width for consistent feel
-          ctx.fillRect(minX, yA - slamBodyH / 2, maxX - minX, slamBodyH);
+          const minX = Math.min(xA, xB);
+          const maxX = Math.max(xA, xB);
+          ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
         } else {
           // Use perpendicular offsets so steep angles don't appear thinner
           const pts = getInterpolatedPoints(a, b);
           if (pts.length < 2) continue;
           ctx.beginPath();
-          // Build left and right edges with perpendicular normals
           const leftEdge: { x: number; y: number }[] = [];
           const rightEdge: { x: number; y: number }[] = [];
           for (let p = 0; p < pts.length; p++) {
@@ -283,10 +282,16 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
               dx = pts[p + 1].x - pts[p - 1].x;
               dy = pts[p + 1].y - pts[p - 1].y;
             }
-            const len = Math.sqrt(dx * dx + dy * dy) || 1;
-            // Normal perpendicular to segment direction
-            const nx = -dy / len * LASER_HALF_W;
-            const ny = dx / len * LASER_HALF_W;
+            const len = Math.sqrt(dx * dx + dy * dy);
+            let nx: number, ny: number;
+            if (len < 0.01) {
+              // Straight/zero-length segment: offset horizontally
+              nx = LASER_HALF_W;
+              ny = 0;
+            } else {
+              nx = -dy / len * LASER_HALF_W;
+              ny = dx / len * LASER_HALF_W;
+            }
             leftEdge.push({ x: pts[p].x + nx, y: pts[p].y + ny });
             rightEdge.push({ x: pts[p].x - nx, y: pts[p].y - ny });
           }
@@ -362,25 +367,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         const minX = Math.min(xA, xB);
         const maxX = Math.max(xA, xB);
         const slamW = maxX - minX;
-        const slamH = SLAM_HALF_W * 2; // Match slam body fill thickness
 
         ctx.save();
         ctx.fillStyle = color;
         ctx.globalAlpha = 0.9;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 12;
-        ctx.fillRect(minX - 6, y - slamH / 2 - 2, slamW + 12, slamH + 4);
+        ctx.shadowBlur = 8;
+        ctx.fillRect(minX - 2, y - SLAM_OVERLAY_H / 2 - 1, slamW + 4, SLAM_OVERLAY_H + 2);
         ctx.shadowBlur = 0;
         ctx.globalAlpha = 1.0;
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(minX - 2, y - slamH / 2 + 1, slamW + 4, slamH - 2);
+        ctx.fillRect(minX, y - SLAM_OVERLAY_H / 2 + 1, slamW, SLAM_OVERLAY_H - 2);
 
         const dir = b.value > a.value ? 1 : -1;
-        const arrowX = dir > 0 ? maxX + 12 : minX - 12;
+        const arrowX = dir > 0 ? maxX + 8 : minX - 8;
         ctx.beginPath();
         ctx.moveTo(arrowX, y);
-        ctx.lineTo(arrowX - dir * 14, y - 11);
-        ctx.lineTo(arrowX - dir * 14, y + 11);
+        ctx.lineTo(arrowX - dir * 10, y - 8);
+        ctx.lineTo(arrowX - dir * 10, y + 8);
         ctx.closePath();
         ctx.fillStyle = color;
         ctx.globalAlpha = 0.8;
