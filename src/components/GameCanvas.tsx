@@ -674,7 +674,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     }
 
     // Camera transform
-    const camState = getCameraState(cameraEventsRef.current, currentTime);
+    const camState = getCameraState(cameraEventsRef.current, currentTime, cameraGroupedRef.current || undefined);
     
     // Update laser-induced roll
     const laserState = laserStateRef.current;
