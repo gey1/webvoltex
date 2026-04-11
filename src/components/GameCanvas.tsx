@@ -254,12 +254,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         if (yA > HW_H + 100 && yB > HW_H + 100) continue;
 
         if (isSlam(a, b)) {
-          // Draw slam body as a filled rect connecting the two sides
+          // Slam body: thin horizontal connector
           const xA = HIGHWAY_X + a.value * HIGHWAY_W;
           const xB = HIGHWAY_X + b.value * HIGHWAY_W;
           const minX = Math.min(xA, xB) - LASER_HALF_W;
           const maxX = Math.max(xA, xB) + LASER_HALF_W;
-          ctx.fillRect(minX, yB, maxX - minX, yA - yB || 2);
+          const slamBodyH = 6; // Fixed thin height, not time-based
+          ctx.fillRect(minX, yA - slamBodyH / 2, maxX - minX, slamBodyH);
         } else {
           const pts = getInterpolatedPoints(a, b);
           if (pts.length < 2) continue;
