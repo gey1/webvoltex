@@ -393,7 +393,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".ksh,.ogg,.mp3,.wav,.m4a,.flac"
+                accept=".ksh,.zip,.ogg,.mp3,.wav,.m4a,.flac"
                 multiple
                 onChange={handleFileImport}
                 className="hidden"
@@ -403,10 +403,10 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                 className="px-8 py-3 rounded-lg font-bold tracking-wider"
                 style={{ background: 'linear-gradient(135deg, #00BBFF, #0088CC)', border: 'none', color: '#FFF' }}
               >
-                IMPORT .KSH CHART
+                IMPORT .KSH / .ZIP CHART
               </Button>
               <p className="text-xs" style={{ color: '#445' }}>
-                Select .ksh file(s) and optionally an audio file
+                Select .ksh, .zip chart packages, or audio files
               </p>
             </div>
 
