@@ -611,9 +611,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   }, [audioFile, gameLoop]);
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen" style={{ background: '#06060e' }}>
-      {/* Wrapper: positions highway (3D) and HUD (flat) on top of each other */}
-      <div className="relative" style={{ width: HUD_W, height: HUD_H }}>
+    <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden" style={{ background: '#06060e' }}>
+      {/* Scaled wrapper — fills available space */}
+      <div
+        ref={wrapperRef}
+        className="relative"
+        style={{
+          width: HUD_W,
+          height: HUD_H,
+          transform: `scale(${scale})`,
+          transformOrigin: 'center center',
+        }}
+      >
         {/* Highway layer — 3D transformed */}
         <div
           ref={containerRef}
@@ -655,7 +664,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           </div>
         )}
       </div>
-      <button onClick={onBack} className="mt-4 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors">
+      <button
+        onClick={onBack}
+        className="mt-2 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        style={{ zIndex: 30 }}
+      >
         ← Back to Menu
       </button>
     </div>
