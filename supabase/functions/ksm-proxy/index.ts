@@ -3,6 +3,8 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
+const KSM_BASE = 'https://ksm.dev';
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -12,9 +14,8 @@ Deno.serve(async (req) => {
     const { action, query, chartId } = await req.json();
 
     if (action === 'search') {
-      // Search ksm.dev for charts
-      // ksm.dev API: https://ksm.dev/api/songs?search=query
-      const searchUrl = `https://ksm.dev/api/songs?search=${encodeURIComponent(query || '')}&limit=20`;
+      // Nautica internal API: /app/songs?search=query
+      const searchUrl = `${KSM_BASE}/app/songs?search=${encodeURIComponent(query || '')}`;
       
       const response = await fetch(searchUrl, {
         headers: {
@@ -23,11 +24,10 @@ Deno.serve(async (req) => {
         },
       });
 
-      const responseContentType = response.headers.get('content-type') || '';
-      
-      if (!response.ok || !responseContentType.includes('application/json')) {
-        // Non-JSON or error response — API may be unavailable
-        await response.text(); // consume body
+      const contentType = response.headers.get('content-type') || '';
+
+      if (!response.ok || !contentType.includes('application/json')) {
+        await response.text();
         return new Response(
           JSON.stringify({ 
             success: true, 
@@ -40,17 +40,31 @@ Deno.serve(async (req) => {
 
       const data = await response.json();
       
-      // Transform to our format
-      const charts = (data.songs || data.results || data || []).map((song: any) => ({
-        id: song.id?.toString() || song.slug || '',
-        title: song.title || song.name || 'Unknown',
-        artist: song.artist || 'Unknown',
-        difficulty: song.difficulty || 'NOV',
-        level: song.level || 1,
-        bpm: song.bpm?.toString() || '120',
-        downloadUrl: song.download_url || song.url || '',
-        jacketUrl: song.jacket_url || song.cover_url || '',
-      }));
+      // Nautica returns { data: [...songs...] }
+      const songs = data.data || data.songs || data.results || [];
+      const charts = songs.map((song: any) => {
+        // Each song has a charts[] array with difficulty info
+        const chartList = song.charts || [];
+        return {
+          id: song.id || '',
+          title: song.title || 'Unknown',
+          artist: song.artist || 'Unknown',
+          effector: chartList[0]?.effector || song.user?.name || '',
+          difficulty: chartList.map((c: any) => ({
+            id: c.id,
+            difficulty: c.difficulty, // 0=NOV, 1=ADV, 2=EXH, 3=MXM/INF, 4=GRV/HVN/VVD
+            level: c.level,
+            effector: c.effector,
+          })),
+          level: chartList[0]?.level || 1,
+          bpm: '',
+          downloadUrl: song.cdn_download_url || '',
+          jacketUrl: song.jacket_url || '',
+          previewUrl: song.preview_url || '',
+          uploader: song.user?.name || '',
+          downloads: song.downloads || 0,
+        };
+      });
 
       return new Response(
         JSON.stringify({ success: true, charts }),
@@ -66,13 +80,34 @@ Deno.serve(async (req) => {
         );
       }
 
-      // Download chart from ksm.dev
-      const chartUrl = `https://ksm.dev/api/songs/${chartId}/download`;
+      // Fetch song details to get CDN download URL
+      const songUrl = `${KSM_BASE}/app/songs/${chartId}`;
+      const songResponse = await fetch(songUrl, {
+        headers: { 'Accept': 'application/json', 'User-Agent': 'SDVX-Web/1.0' },
+      });
+
+      let downloadUrl = '';
+      const songContentType = songResponse.headers.get('content-type') || '';
       
-      const response = await fetch(chartUrl, {
-        headers: {
-          'User-Agent': 'SDVX-Web/1.0',
-        },
+      if (songResponse.ok && songContentType.includes('application/json')) {
+        const songData = await songResponse.json();
+        const song = songData.data || songData;
+        downloadUrl = song.cdn_download_url || '';
+      } else {
+        await songResponse.text();
+        // Fall back to direct CDN pattern
+        downloadUrl = `https://near.sfo2.cdn.digitaloceanspaces.com/ksm.dev/songs/${chartId}`;
+      }
+
+      if (!downloadUrl) {
+        return new Response(
+          JSON.stringify({ success: false, error: 'Could not find download URL' }),
+          { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const response = await fetch(downloadUrl, {
+        headers: { 'User-Agent': 'SDVX-Web/1.0' },
       });
 
       if (!response.ok) {
@@ -82,15 +117,10 @@ Deno.serve(async (req) => {
         );
       }
 
-      const contentType = response.headers.get('content-type') || '';
+      const respContentType = response.headers.get('content-type') || '';
 
-      // If it's a zip file, we need to extract the KSH
-      if (contentType.includes('zip') || contentType.includes('octet-stream')) {
+      if (respContentType.includes('zip') || respContentType.includes('octet-stream') || downloadUrl.endsWith('.zip')) {
         const arrayBuffer = await response.arrayBuffer();
-        
-        // Simple zip extraction - look for .ksh files
-        // For a proper implementation, use a zip library
-        // For now, return the raw data and let the client handle it
         return new Response(
           JSON.stringify({ 
             success: true, 
@@ -101,7 +131,6 @@ Deno.serve(async (req) => {
         );
       }
 
-      // If it's text (KSH directly)
       const text = await response.text();
       return new Response(
         JSON.stringify({ success: true, kshContent: text }),
