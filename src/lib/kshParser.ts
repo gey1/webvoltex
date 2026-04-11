@@ -60,11 +60,12 @@ export function parseKSH(content: string): Chart {
   const notes: Note[] = [];
   const bpmChanges: { time: number; bpm: number }[] = [];
   const lasers: LaserSegment[] = [];
+  const cameraEvents: CameraEvent[] = [];
   
   let inHeader = true;
   let currentBPM = 120;
   let currentTime = 0; // ms
-  let measureLines: string[] = [];
+  let measureLines: string[] = []; // mixed: tick lines and inline commands
   let timeSignatureN = 4;
   let timeSignatureD = 4;
 
