@@ -344,6 +344,14 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
 
           {activeTab === 'gamepad' && (
             <>
+              {/* Detected gamepad */}
+              <div className="p-3 rounded-lg mb-4" style={{ background: gpDetectedName ? '#00FF8808' : '#FF222208', border: `1px solid ${gpDetectedName ? '#00FF8822' : '#FF222222'}` }}>
+                <div className="text-xs font-bold tracking-wider mb-1" style={{ color: '#556' }}>DETECTED CONTROLLER</div>
+                <div className="text-sm font-mono" style={{ color: gpDetectedName ? '#00FF88' : '#FF4444' }}>
+                  {gpDetectedName || 'No gamepad detected — connect one and press a button'}
+                </div>
+              </div>
+
               <div className="flex items-center justify-between mb-4">
                 <span className="text-sm" style={{ color: '#AAB' }}>Enable Gamepad</span>
                 <button onClick={() => updateSetting('gamepadEnabled', !settings.gamepadEnabled)}
@@ -352,21 +360,86 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                   {settings.gamepadEnabled ? 'ON' : 'OFF'}
                 </button>
               </div>
+
               {settings.gamepadEnabled && (
                 <>
-                  <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>BUTTON MAPPING (BT)</div>
-                  {['A', 'B', 'C', 'D'].map((label, i) => (
-                    <div key={i} className="flex items-center justify-between py-2">
-                      <span className="text-sm" style={{ color: '#AAB' }}>BT-{label}</span>
-                      <div className="flex gap-2 items-center">
-                        <button onClick={() => { const next = { ...settings.gamepadBindings }; next.bt = [...next.bt] as any; next.bt[i] = Math.max(0, next.bt[i] - 1); updateSetting('gamepadBindings', next); }}
-                          className="px-2 py-1 rounded text-xs" style={{ background: '#111', border: '1px solid #334', color: '#AAB' }}>-</button>
-                        <span className="text-sm font-mono min-w-[30px] text-center" style={{ color: '#FFF' }}>{settings.gamepadBindings.bt[i]}</span>
-                        <button onClick={() => { const next = { ...settings.gamepadBindings }; next.bt = [...next.bt] as any; next.bt[i]++; updateSetting('gamepadBindings', next); }}
-                          className="px-2 py-1 rounded text-xs" style={{ background: '#111', border: '1px solid #334', color: '#AAB' }}>+</button>
+                  <p className="text-xs mb-4" style={{ color: '#556' }}>
+                    Click a binding then press the corresponding button/move the axis on your controller to assign it.
+                  </p>
+
+                  {/* BT Buttons */}
+                  <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>BT BUTTONS</div>
+                  {['A', 'B', 'C', 'D'].map((label, i) => {
+                    const isBinding = gpBindTarget?.type === 'bt' && gpBindTarget.index === i;
+                    return (
+                      <div key={`bt-${i}`} className="flex items-center justify-between py-2">
+                        <span className="text-sm" style={{ color: '#AAB' }}>BT-{label}</span>
+                        <button
+                          onClick={() => setGpBindTarget(isBinding ? null : { type: 'bt', index: i })}
+                          className="px-4 py-1.5 rounded text-sm font-mono font-bold min-w-[80px] text-center transition-all"
+                          style={{
+                            background: isBinding ? '#FF00AA33' : '#111',
+                            border: `1px solid ${isBinding ? '#FF00AA' : '#334'}`,
+                            color: isBinding ? '#FF00AA' : '#FFF',
+                            animation: isBinding ? 'pulse 1s infinite' : 'none',
+                          }}
+                        >
+                          {isBinding ? 'Press...' : `Button ${settings.gamepadBindings.bt[i]}`}
+                        </button>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
+
+                  {/* FX Buttons */}
+                  <div className="text-xs font-bold tracking-wider mb-3 mt-4" style={{ color: '#556' }}>FX BUTTONS</div>
+                  {['L', 'R'].map((label, i) => {
+                    const isBinding = gpBindTarget?.type === 'fx' && gpBindTarget.index === i;
+                    return (
+                      <div key={`fx-${i}`} className="flex items-center justify-between py-2">
+                        <span className="text-sm" style={{ color: '#FA4' }}>FX-{label}</span>
+                        <button
+                          onClick={() => setGpBindTarget(isBinding ? null : { type: 'fx', index: i })}
+                          className="px-4 py-1.5 rounded text-sm font-mono font-bold min-w-[80px] text-center transition-all"
+                          style={{
+                            background: isBinding ? '#FF00AA33' : '#111',
+                            border: `1px solid ${isBinding ? '#FF00AA' : '#643'}`,
+                            color: isBinding ? '#FF00AA' : '#FA4',
+                            animation: isBinding ? 'pulse 1s infinite' : 'none',
+                          }}
+                        >
+                          {isBinding ? 'Press...' : `Button ${settings.gamepadBindings.fx[i]}`}
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {/* Knob Axes */}
+                  <div className="text-xs font-bold tracking-wider mb-3 mt-4" style={{ color: '#556' }}>KNOB AXES</div>
+                  {[
+                    { label: 'Left Knob', side: 'left' as const, color: '#00BBFF', value: settings.gamepadBindings.knobLeftAxis },
+                    { label: 'Right Knob', side: 'right' as const, color: '#FF00AA', value: settings.gamepadBindings.knobRightAxis },
+                  ].map(({ label, side, color, value }) => {
+                    const isBinding = gpBindTarget?.type === 'knobAxis' && gpBindTarget.side === side;
+                    return (
+                      <div key={side} className="flex items-center justify-between py-2">
+                        <span className="text-sm" style={{ color }}>{label}</span>
+                        <button
+                          onClick={() => setGpBindTarget(isBinding ? null : { type: 'knobAxis', side })}
+                          className="px-4 py-1.5 rounded text-sm font-mono font-bold min-w-[80px] text-center transition-all"
+                          style={{
+                            background: isBinding ? '#FF00AA33' : '#111',
+                            border: `1px solid ${isBinding ? '#FF00AA' : '#334'}`,
+                            color: isBinding ? '#FF00AA' : color,
+                            animation: isBinding ? 'pulse 1s infinite' : 'none',
+                          }}
+                        >
+                          {isBinding ? 'Move...' : `Axis ${value}`}
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  {/* Deadzone */}
                   <div className="flex items-center justify-between mb-2 mt-4">
                     <span className="text-sm" style={{ color: '#AAB' }}>Deadzone</span>
                     <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{(settings.gamepadDeadzone * 100).toFixed(0)}%</span>
