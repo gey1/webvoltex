@@ -75,6 +75,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   masterVolume: 100,
   effectVolume: 80,
   bgDim: 80,
+  autoPlayLasers: false,
 };
 
 const STORAGE_KEY = 'sdvx-web-settings';
