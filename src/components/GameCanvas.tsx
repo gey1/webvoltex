@@ -158,15 +158,16 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     ctx.fillRect(HIGHWAY_X, 0, HIGHWAY_W, HW_H);
 
     // ─── Barlines (measure lines + beat lines) ───
+    // Barlines should appear at the far end of the highway and scroll towards the judgment line
     if (chart.bpmChanges.length > 0) {
       const bpm = getCurrentBPM(currentTime);
       const beatInterval = 60000 / bpm;
-      const measureInterval = beatInterval * 4; // 4/4 time
-      const firstBeat = Math.floor((currentTime - VISIBLE_MS) / beatInterval) * beatInterval;
+      const firstBeat = Math.floor((currentTime) / beatInterval) * beatInterval;
 
-      for (let t = firstBeat; t <= currentTime + 200; t += beatInterval) {
+      // Render barlines across the full visible range (from far end to judgment line)
+      for (let t = firstBeat - beatInterval; t <= currentTime + VISIBLE_MS + beatInterval; t += beatInterval) {
         const y = JUDGE_Y - (t - currentTime) * scrollSpeed;
-        if (y < 0 || y > HW_H) continue;
+        if (y < -10 || y > HW_H) continue;
 
         // Check if this is a measure line
         const beatInMeasure = Math.round(t / beatInterval) % 4;
