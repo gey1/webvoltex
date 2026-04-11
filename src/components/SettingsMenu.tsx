@@ -39,6 +39,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
   const [gpRawButtons, setGpRawButtons] = useState<{ pressed: boolean; value: number }[]>([]);
   const [gpRawAxes, setGpRawAxes] = useState<number[]>([]);
   const [showRawInput, setShowRawInput] = useState(false);
+  const [kbKeysDown, setKbKeysDown] = useState<Set<string>>(new Set());
   const gpPollRef = useRef<number>(0);
   const gpBaselineRef = useRef<{ buttons: boolean[]; axes: number[] } | null>(null);
   const rawPollRef = useRef<number>(0);
@@ -68,10 +69,12 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
 
   // Raw input polling for visualizer
   useEffect(() => {
-    if (!showRawInput || activeTab !== 'gamepad') { 
-      setGpRawButtons([]); setGpRawAxes([]); return; 
+    if (!showRawInput) { 
+      setGpRawButtons([]); setGpRawAxes([]); setKbKeysDown(new Set()); return; 
     }
     let active = true;
+
+    // Gamepad polling
     const poll = () => {
       if (!active) return;
       const gps = navigator.getGamepads();
@@ -83,8 +86,28 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
       rawPollRef.current = requestAnimationFrame(poll);
     };
     rawPollRef.current = requestAnimationFrame(poll);
-    return () => { active = false; cancelAnimationFrame(rawPollRef.current); };
-  }, [showRawInput, activeTab]);
+
+    // Keyboard tracking
+    const kbDown = (e: KeyboardEvent) => {
+      setKbKeysDown(prev => new Set(prev).add(e.key.toLowerCase()));
+    };
+    const kbUp = (e: KeyboardEvent) => {
+      setKbKeysDown(prev => {
+        const next = new Set(prev);
+        next.delete(e.key.toLowerCase());
+        return next;
+      });
+    };
+    window.addEventListener('keydown', kbDown);
+    window.addEventListener('keyup', kbUp);
+
+    return () => { 
+      active = false; 
+      cancelAnimationFrame(rawPollRef.current);
+      window.removeEventListener('keydown', kbDown);
+      window.removeEventListener('keyup', kbUp);
+    };
+  }, [showRawInput]);
 
   const updateSetting = useCallback(<K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
     setSettings(prev => {
