@@ -800,7 +800,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                       <div className="font-bold text-white text-sm">{chart.title}</div>
                       <div className="text-xs mt-1" style={{ color: '#889' }}>{chart.artist}</div>
                       <div className="text-xs mt-1" style={{ color: '#556' }}>
-                        {chart.bpm} BPM · {chart.difficulty} Lv.{chart.level}
+                        {chart.bpm ? `${chart.bpm} BPM · ` : ''}{Array.isArray(chart.difficulty) ? chart.difficulty.map((d: any) => `Lv.${d.level}`).join(', ') : `${chart.difficulty} Lv.${chart.level}`}
                       </div>
                     </div>
                     <Button
