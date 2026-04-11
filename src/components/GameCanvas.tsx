@@ -367,25 +367,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         const minX = Math.min(xA, xB);
         const maxX = Math.max(xA, xB);
         const slamW = maxX - minX;
-        const slamH = SLAM_HALF_W * 2; // Match slam body fill thickness
 
         ctx.save();
         ctx.fillStyle = color;
         ctx.globalAlpha = 0.9;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 12;
-        ctx.fillRect(minX - 6, y - slamH / 2 - 2, slamW + 12, slamH + 4);
+        ctx.shadowBlur = 8;
+        ctx.fillRect(minX - 2, y - SLAM_OVERLAY_H / 2 - 1, slamW + 4, SLAM_OVERLAY_H + 2);
         ctx.shadowBlur = 0;
         ctx.globalAlpha = 1.0;
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(minX - 2, y - slamH / 2 + 1, slamW + 4, slamH - 2);
+        ctx.fillRect(minX, y - SLAM_OVERLAY_H / 2 + 1, slamW, SLAM_OVERLAY_H - 2);
 
         const dir = b.value > a.value ? 1 : -1;
-        const arrowX = dir > 0 ? maxX + 12 : minX - 12;
+        const arrowX = dir > 0 ? maxX + 8 : minX - 8;
         ctx.beginPath();
         ctx.moveTo(arrowX, y);
-        ctx.lineTo(arrowX - dir * 14, y - 11);
-        ctx.lineTo(arrowX - dir * 14, y + 11);
+        ctx.lineTo(arrowX - dir * 10, y - 8);
+        ctx.lineTo(arrowX - dir * 10, y + 8);
         ctx.closePath();
         ctx.fillStyle = color;
         ctx.globalAlpha = 0.8;
