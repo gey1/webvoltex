@@ -69,8 +69,18 @@ Deno.serve(async (req) => {
         };
       });
 
+      const meta = data.meta || {};
       return new Response(
-        JSON.stringify({ success: true, charts }),
+        JSON.stringify({ 
+          success: true, 
+          charts,
+          pagination: {
+            currentPage: meta.current_page || pageNum,
+            lastPage: meta.last_page || 1,
+            total: meta.total || charts.length,
+            perPage: meta.per_page || 10,
+          }
+        }),
         { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
