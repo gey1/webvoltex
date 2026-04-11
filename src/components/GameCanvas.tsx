@@ -217,10 +217,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
       const isHit = laserState.laserHit[laser.side];
 
+      // Helper: detect slam segments (large value change in ≤1/32 note)
+      // At most BPMs (120-300), 1/32 note = 31-62ms; use 130ms to be safe
+      const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
+        const timeDiff = b.time - a.time;
+        const valueDiff = Math.abs(b.value - a.value);
+        return timeDiff <= 130 && valueDiff > 0.1;
+      };
+
+      // Body fill — skip slam segments (they get their own visual)
       ctx.globalAlpha = isHit ? 0.4 : 0.2;
       ctx.fillStyle = color;
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
+        if (isSlam(a, b)) continue;
         const yA = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
         const yB = JUDGE_Y - (b.time - currentTime) * scrollSpeed;
         if (yA < -100 && yB < -100) continue;
@@ -233,55 +243,60 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         ctx.closePath(); ctx.fill();
       }
 
+      // Center line — break at slam boundaries
       ctx.globalAlpha = isHit ? 0.9 : 0.6;
       ctx.strokeStyle = color; ctx.lineWidth = isHit ? 4 : 3;
       ctx.beginPath();
       let started = false;
-      for (const pt of laser.points) {
+      for (let i = 0; i < laser.points.length; i++) {
+        const pt = laser.points[i];
         const y = JUDGE_Y - (pt.time - currentTime) * scrollSpeed;
-        if (y < -100 || y > HW_H + 100) continue;
+        if (y < -100 || y > HW_H + 100) { started = false; continue; }
         const x = HIGHWAY_X + pt.value * HIGHWAY_W;
+        const prevIsSlam = i > 0 && isSlam(laser.points[i - 1], pt);
+        if (prevIsSlam) started = false;
         if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        const nextIsSlam = i < laser.points.length - 1 && isSlam(pt, laser.points[i + 1]);
+        if (nextIsSlam) started = false;
       }
       ctx.stroke();
 
-      // Slams - visually distinct perpendicular bars
+      // Slams — thick horizontal bars with glow + arrow (USC-style)
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
-        const timeDiff = b.time - a.time;
-        const valueDiff = Math.abs(b.value - a.value);
-        if (timeDiff < 10 && valueDiff > 0.05) {
-          const y = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
-          if (y < -50 || y > HW_H + 50) continue;
-          const xA = HIGHWAY_X + a.value * HIGHWAY_W;
-          const xB = HIGHWAY_X + b.value * HIGHWAY_W;
-          const minX = Math.min(xA, xB);
-          const maxX = Math.max(xA, xB);
-          const slamW = maxX - minX;
+        if (!isSlam(a, b)) continue;
+        const y = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
+        if (y < -50 || y > HW_H + 50) continue;
+        const xA = HIGHWAY_X + a.value * HIGHWAY_W;
+        const xB = HIGHWAY_X + b.value * HIGHWAY_W;
+        const minX = Math.min(xA, xB);
+        const maxX = Math.max(xA, xB);
+        const slamW = maxX - minX;
+        const slamH = 16;
 
-          ctx.save();
-          ctx.fillStyle = color;
-          ctx.globalAlpha = 0.85;
-          ctx.shadowColor = color;
-          ctx.shadowBlur = 12;
-          ctx.fillRect(minX - 4, y - 10, slamW + 8, 20);
+        ctx.save();
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.9;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 18;
+        ctx.fillRect(minX - 6, y - slamH / 2 - 3, slamW + 12, slamH + 6);
 
-          ctx.globalAlpha = 1.0;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.fillRect(minX, y - 4, slamW, 8);
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1.0;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(minX - 2, y - slamH / 2 + 2, slamW + 4, slamH - 4);
 
-          const dir = b.value > a.value ? 1 : -1;
-          const arrowX = dir > 0 ? maxX + 6 : minX - 6;
-          ctx.beginPath();
-          ctx.moveTo(arrowX, y);
-          ctx.lineTo(arrowX - dir * 10, y - 8);
-          ctx.lineTo(arrowX - dir * 10, y + 8);
-          ctx.closePath();
-          ctx.fillStyle = color;
-          ctx.globalAlpha = 0.7;
-          ctx.fill();
-          ctx.restore();
-        }
+        const dir = b.value > a.value ? 1 : -1;
+        const arrowX = dir > 0 ? maxX + 10 : minX - 10;
+        ctx.beginPath();
+        ctx.moveTo(arrowX, y);
+        ctx.lineTo(arrowX - dir * 12, y - 10);
+        ctx.lineTo(arrowX - dir * 12, y + 10);
+        ctx.closePath();
+        ctx.fillStyle = color;
+        ctx.globalAlpha = 0.8;
+        ctx.fill();
+        ctx.restore();
       }
       ctx.globalAlpha = 1;
     }
