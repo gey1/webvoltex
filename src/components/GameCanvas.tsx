@@ -909,11 +909,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           className="absolute"
           style={{
             left: (HUD_W - HW_W) / 2,
-            top: 20,
+            bottom: 0,
             width: HW_W,
             height: HW_H,
-            perspective: '520px',
+            perspective: '620px',
             perspectiveOrigin: '50% 85%',
+            overflow: 'hidden',
           }}
         >
           <canvas
