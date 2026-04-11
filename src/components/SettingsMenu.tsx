@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { GameSettings, GaugeType, LaneSpeedType, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
+import { GameSettings, GaugeType, LaneSpeedType, GamepadBindings, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
 import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge } from 'lucide-react';
 
 interface SettingsMenuProps {
@@ -11,6 +11,13 @@ interface SettingsMenuProps {
 }
 
 type Tab = 'input' | 'audio' | 'gameplay' | 'gamepad' | 'calibration';
+
+// Gamepad detection binding target
+type GamepadBindTarget = 
+  | { type: 'bt'; index: number }
+  | { type: 'fx'; index: number }
+  | { type: 'knobAxis'; side: 'left' | 'right' }
+  | null;
 
 const GAUGE_OPTIONS: { value: GaugeType; label: string; desc: string; color: string }[] = [
   { value: 'EFFECTIVE', label: 'EFFECTIVE RATE', desc: 'Starts 0%, clear at ≥70%', color: '#00FF88' },
