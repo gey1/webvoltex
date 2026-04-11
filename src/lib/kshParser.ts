@@ -270,27 +270,9 @@ export function parseKSH(content: string): Chart {
         continue;
       }
       
-      // Inline options in body
-      const eqIdx = line.indexOf('=');
-      if (eqIdx !== -1 && !line.includes('|')) {
-        const key = line.substring(0, eqIdx);
-        const value = line.substring(eqIdx + 1);
-        if (key === 't') {
-          currentBPM = parseFloat(value) || currentBPM;
-          // BPM change time will be set when we process
-        } else if (key === 'beat') {
-          const beatParts = value.split('/');
-          if (beatParts.length === 2) {
-            timeSignatureN = parseInt(beatParts[0]) || 4;
-            timeSignatureD = parseInt(beatParts[1]) || 4;
-          }
-        }
-        continue;
-      }
-
-      if (line.includes('|')) {
-        measureLines.push(line);
-      }
+      // Collect ALL body lines (both tick lines and inline commands) into measureLines
+      // processMeasure handles separating them and assigning correct times
+      measureLines.push(line);
     }
   }
 
@@ -313,6 +295,7 @@ export function parseKSH(content: string): Chart {
 
   // Sort notes by time
   notes.sort((a, b) => a.time - b.time);
+  cameraEvents.sort((a, b) => a.time - b.time);
 
-  return { meta, notes, lasers, bpmChanges };
+  return { meta, notes, lasers, bpmChanges, cameraEvents };
 }
