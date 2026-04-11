@@ -34,6 +34,10 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
   const [calibrationBeats, setCalibrationBeats] = useState<number[]>([]);
   const calibrationAudioRef = useRef<AudioContext | null>(null);
   const calibrationIntervalRef = useRef<NodeJS.Timer | null>(null);
+  const [gpBindTarget, setGpBindTarget] = useState<GamepadBindTarget>(null);
+  const [gpDetectedName, setGpDetectedName] = useState<string | null>(null);
+  const gpPollRef = useRef<number>(0);
+  const gpBaselineRef = useRef<{ buttons: boolean[]; axes: number[] } | null>(null);
 
   useEffect(() => {
     if (isOpen) setSettings(loadSettings());
