@@ -53,6 +53,7 @@ const DEFAULT_SETTINGS: GameSettings = {
     fx: ['c', 'm'],
     knobLeft: ['q', 'w'],
     knobRight: ['o', 'p'],
+    pause: 'Escape',
   },
   gamepadBindings: {
     bt: [0, 1, 2, 3],
