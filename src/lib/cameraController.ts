@@ -1,4 +1,5 @@
 // USC Camera Controller - parses and interpolates camera parameters from charts
+// Ported from Drewol/unnamed-sdvx-clone Camera.cpp
 
 export interface CameraEvent {
   time: number;
@@ -8,18 +9,18 @@ export interface CameraEvent {
 }
 
 export interface CameraState {
-  zoomTop: number;    // 0 = normal, positive = zoom in at top
-  zoomBottom: number; // 0 = normal, positive = zoom in at bottom
-  tilt: number;       // rotation in degrees
+  zoomTop: number;    // pLanePitch in USC - controls pitch
+  zoomBottom: number; // pLaneZoom in USC - controls distance zoom
+  tilt: number;       // pLaneTilt - manual tilt
   rotation: number;   // accumulated rotation from rotation_speed
 }
 
+// USC constants from Camera.hpp / Camera.cpp
+const ZOOM_POW = 1.65;
+const MAX_ROLL_ANGLE = 10 / 360; // ~0.0278 turns, about 10 degrees
+const PITCH_UNIT = 180 / 12; // KSM_PITCH_UNIT_POST_168 = 15 degrees per unit
+
 // Parse camera events from KSH chart lines
-// USC format uses these in-chart commands:
-// zoom_top=N (N = zoom amount, can have duration)
-// zoom_bottom=N
-// tilt=N (side tilt)
-// spin_type/spin_speed for rotation effects
 export function parseCameraEvents(lines: string[]): CameraEvent[] {
   const events: CameraEvent[] = [];
   let currentTime = 0;
@@ -120,7 +121,6 @@ export function parseCameraEvents(lines: string[]): CameraEvent[] {
 export function getCameraState(events: CameraEvent[], time: number): CameraState {
   const state: CameraState = { zoomTop: 0, zoomBottom: 0, tilt: 0, rotation: 0 };
 
-  // Track last event values for each type
   const lastEvents: Record<string, { event: CameraEvent; startValue: number }> = {};
 
   for (const event of events) {
@@ -128,13 +128,11 @@ export function getCameraState(events: CameraEvent[], time: number): CameraState
 
     const key = event.type;
     if (key === 'rotation_speed') {
-      // Accumulate rotation
       state.rotation += event.value;
       continue;
     }
 
     if (event.duration > 0 && time < event.time + event.duration) {
-      // Currently interpolating
       const prevValue = lastEvents[key]?.event.value || 0;
       const progress = (time - event.time) / event.duration;
       const easedProgress = easeInOutCubic(Math.min(1, Math.max(0, progress)));
@@ -143,7 +141,6 @@ export function getCameraState(events: CameraEvent[], time: number): CameraState
       else if (key === 'zoom_bottom') state.zoomBottom = lerp(prevValue, event.value, easedProgress);
       else if (key === 'tilt') state.tilt = lerp(prevValue, event.value, easedProgress);
     } else {
-      // Past this event or instant
       if (key === 'zoom_top') state.zoomTop = event.value;
       else if (key === 'zoom_bottom') state.zoomBottom = event.value;
       else if (key === 'tilt') state.tilt = event.value;
@@ -163,23 +160,105 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-// Convert camera state to CSS transform values for the highway
-export function cameraToTransform(state: CameraState): {
+// Laser roll state - tracks the smoothed highway tilt from laser positions
+export interface LaserRollState {
+  currentRoll: number;     // Current smoothed roll value
+  targetRoll: number;      // Target roll from laser positions
+}
+
+export function createLaserRollState(): LaserRollState {
+  return { currentRoll: 0, targetRoll: 0 };
+}
+
+// Update laser roll: in USC, the laser cursor positions drive highway tilt
+// Left laser at 0 = -1 roll, at 1 = 0 roll
+// Right laser at 0 = 0 roll, at 1 = +1 roll
+// Combined: rollL + rollR where rollL = -(1 - leftPos) and rollR = rightPos
+export function updateLaserRoll(
+  rollState: LaserRollState,
+  laserActive: [boolean, boolean],
+  laserPositions: [number, number],
+  dt: number
+): LaserRollState {
+  // Calculate target roll from laser positions (USC-style)
+  // In USC: GetLaserRollOutput returns the laser position mapped to -1..0 for left, 0..1 for right
+  let targetRoll = 0;
+  
+  if (laserActive[0]) {
+    // Left laser: position 0 = full left tilt (-1), position 1 = center (0)
+    targetRoll += -(1 - laserPositions[0]);
+  }
+  if (laserActive[1]) {
+    // Right laser: position 0 = center (0), position 1 = full right tilt (+1)
+    targetRoll += laserPositions[1];
+  }
+
+  // Clamp target to -1..1
+  targetRoll = Math.max(-1, Math.min(1, targetRoll));
+
+  // Lerp to target (USC uses speed of MAX_ROLL_ANGLE * rollSpeed = 10/360 * 4 ≈ 0.111 per second)
+  // But that's in "turns" units. In our case we work in -1..1 range.
+  // USC roll speed: about 40 degrees/sec = ~4x MAX_ROLL_ANGLE per second
+  const rollSpeed = 4.0 * MAX_ROLL_ANGLE * 360; // degrees per second in our scale
+  const maxChange = (rollSpeed / 10) * dt; // Scale to our -1..1 range (10 deg max = 1.0)
+  
+  let currentRoll = rollState.currentRoll;
+  const diff = targetRoll - currentRoll;
+  if (Math.abs(diff) < maxChange) {
+    currentRoll = targetRoll;
+  } else {
+    currentRoll += Math.sign(diff) * maxChange;
+  }
+
+  return { currentRoll, targetRoll };
+}
+
+// Convert camera state + laser roll to CSS transform values for the highway
+// USC-faithful: uses similar transform chain as Camera.cpp GetOriginTransform
+export function cameraToTransform(
+  state: CameraState,
+  laserRoll: number = 0
+): {
   perspective: number;
   rotateX: number;
   rotateZ: number;
   scaleY: number;
   translateY: number;
 } {
-  // USC-style perspective: moderate tilt with close perspective for depth
-  const baseRotateX = 42; // degrees - less steep = more visible highway
-  const basePerspective = 520; // closer perspective = stronger depth effect
+  // USC base: pitch ~52-55 degrees (from -90 + lanePitch calculation with FOV 60)
+  // The highway in USC is viewed from above at a steep angle
+  const baseRotateX = 48; // degrees - USC-like viewing angle
+  const basePerspective = 620; // further perspective = less distortion, more like USC
+
+  // zoom_top (pLanePitch) controls pitch - USC uses PITCH_UNIT (15 deg per unit)
+  // but values in charts are typically -4 to +6, so scale moderately
+  // USC: scaled = PitchScaleFunc(input) * pitchUnit
+  // Simplified: clamp and scale much more gently than before
+  const pitchFromZoomTop = state.zoomTop * 2.5; // Much more moderate than USC's full range
+
+  // zoom_bottom (pLaneZoom) controls distance zoom
+  // USC: pow(ZOOM_POW, -value) - 1, meaning value=0 = no zoom
+  // Positive values zoom in (closer), negative zoom out
+  // Keep the effect subtle
+  const zoomFactor = state.zoomBottom !== 0
+    ? (Math.pow(ZOOM_POW, -Math.abs(state.zoomBottom) * 0.5) - 1) * Math.sign(state.zoomBottom) * -60
+    : 0;
+
+  // Tilt (manual tilt, pLaneTilt) - USC uses MAX_ROLL_ANGLE (10 deg)
+  // Chart tilt values are typically -1 to 1, mapped to ±10 degrees
+  const tiltDegrees = state.tilt * MAX_ROLL_ANGLE * 360; // ±10 degrees max
+
+  // Laser roll: MAX_ROLL_ANGLE = 10 degrees max
+  const laserRollDegrees = laserRoll * MAX_ROLL_ANGLE * 360; // ±10 degrees
+
+  // Combine roll sources
+  const totalRollDegrees = tiltDegrees + laserRollDegrees + state.rotation * 2;
 
   return {
-    perspective: basePerspective - state.zoomBottom * 80,
-    rotateX: baseRotateX + state.zoomTop * 4 - state.zoomBottom * 3,
-    rotateZ: state.tilt * 15 + state.rotation * 5,
-    scaleY: 1 + state.zoomBottom * 0.05,
-    translateY: state.zoomBottom * 15,
+    perspective: basePerspective + zoomFactor,
+    rotateX: baseRotateX + pitchFromZoomTop,
+    rotateZ: totalRollDegrees,
+    scaleY: 1,
+    translateY: 0,
   };
 }
