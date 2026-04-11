@@ -74,36 +74,100 @@ export function parseKSH(content: string): Chart {
   // Active lasers
   const activeLasers: (LaserSegment | null)[] = [null, null];
 
-  function processMeasure(chartLines: string[]) {
-    if (chartLines.length === 0) return;
-    const ticksInMeasure = chartLines.length;
+  function processMeasure(allLines: string[]) {
+    if (allLines.length === 0) return;
+
+    // Separate tick lines from inline commands, preserving order
+    const tickLines: string[] = [];
+    // Map from original index to tick index (or -1 for commands)
+    const lineTypes: { type: 'tick' | 'cmd'; line: string; tickIndex?: number }[] = [];
+    for (const line of allLines) {
+      if (line.includes('|')) {
+        lineTypes.push({ type: 'tick', line, tickIndex: tickLines.length });
+        tickLines.push(line);
+      } else {
+        lineTypes.push({ type: 'cmd', line });
+      }
+    }
+
+    if (tickLines.length === 0) return;
+    const ticksInMeasure = tickLines.length;
     const measureDuration = (60000 / currentBPM) * timeSignatureN * (4 / timeSignatureD);
     const tickDuration = measureDuration / ticksInMeasure;
 
-    for (let i = 0; i < chartLines.length; i++) {
-      const line = chartLines[i];
+    // Track which tick we're at for assigning times to inline commands
+    let lastTickIndex = 0;
+
+    for (const entry of lineTypes) {
+      if (entry.type === 'cmd') {
+        // Inline command — assign time based on the next tick position
+        const cmdTime = currentTime + lastTickIndex * tickDuration;
+        const eqIdx = entry.line.indexOf('=');
+        if (eqIdx !== -1) {
+          const key = entry.line.substring(0, eqIdx);
+          const value = entry.line.substring(eqIdx + 1);
+          
+          if (key === 't') {
+            currentBPM = parseFloat(value) || currentBPM;
+            bpmChanges.push({ time: cmdTime, bpm: currentBPM });
+          } else if (key === 'beat') {
+            const beatParts = value.split('/');
+            if (beatParts.length === 2) {
+              timeSignatureN = parseInt(beatParts[0]) || 4;
+              timeSignatureD = parseInt(beatParts[1]) || 4;
+            }
+          } else if (key === 'zoom_top') {
+            const parts = value.split(';');
+            cameraEvents.push({
+              time: cmdTime, type: 'zoom_top',
+              value: parseFloat(parts[0]) || 0,
+              duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
+            });
+          } else if (key === 'zoom_bottom') {
+            const parts = value.split(';');
+            cameraEvents.push({
+              time: cmdTime, type: 'zoom_bottom',
+              value: parseFloat(parts[0]) || 0,
+              duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
+            });
+          } else if (key === 'tilt') {
+            const parts = value.split(';');
+            cameraEvents.push({
+              time: cmdTime, type: 'tilt',
+              value: parseFloat(parts[0]) || 0,
+              duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
+            });
+          } else if (key === 'spin_type' || key === 'rotation_speed') {
+            cameraEvents.push({
+              time: cmdTime, type: 'rotation_speed',
+              value: parseFloat(value) || 0, duration: 0,
+            });
+          }
+        }
+        continue;
+      }
+
+      // Tick line
+      const i = entry.tickIndex!;
+      lastTickIndex = i + 1; // next commands get the following tick's time
+      const line = entry.line;
       const tickTime = currentTime + i * tickDuration;
 
-      // Check for inline BPM changes
-      // Format: ABCD|LR|laser
       const parts = line.split('|');
       if (parts.length < 3) continue;
 
-      const btPart = parts[0]; // 4 chars: A B C D
-      const fxPart = parts[1]; // 2 chars: FX-L FX-R
-      const laserPart = parts[2]; // 2 chars: laser L, laser R
+      const btPart = parts[0];
+      const fxPart = parts[1];
+      const laserPart = parts[2];
 
       // BT notes (lanes 0-3)
       for (let lane = 0; lane < 4 && lane < btPart.length; lane++) {
         const c = btPart[lane];
         if (c === '1') {
-          // Chip note
           notes.push({ time: tickTime, lane, duration: 0 });
         } else if (c === '2') {
-          // Hold start
           activeHolds.set(lane, tickTime);
         } else if (c === '0') {
-          // Check if hold ends
           if (activeHolds.has(lane)) {
             const start = activeHolds.get(lane)!;
             notes.push({ time: start, lane, duration: tickTime - start });
@@ -117,19 +181,16 @@ export function parseKSH(content: string): Chart {
         const c = fxPart[fx];
         const lane = 4 + fx;
         if (c === '2') {
-          // Chip FX (only '2' is a chip in KSH)
           if (!activeHolds.has(lane)) {
             notes.push({ time: tickTime, lane, duration: 0 });
           }
         } else if (c === '0') {
-          // Nothing / hold end
           if (activeHolds.has(lane)) {
             const start = activeHolds.get(lane)!;
             notes.push({ time: start, lane, duration: tickTime - start });
             activeHolds.delete(lane);
           }
         } else {
-          // Long FX (any character other than '0' and '2' = hold)
           if (!activeHolds.has(lane)) {
             activeHolds.set(lane, tickTime);
           }
@@ -140,13 +201,12 @@ export function parseKSH(content: string): Chart {
       for (let side = 0; side < 2 && side < laserPart.length; side++) {
         const c = laserPart[side];
         if (c === '-') {
-          // No laser
           if (activeLasers[side]) {
             lasers.push(activeLasers[side]!);
             activeLasers[side] = null;
           }
         } else if (c === ':') {
-          // Continuation - do nothing
+          // Continuation
         } else {
           const val = laserCharToValue(c);
           if (val !== null) {
