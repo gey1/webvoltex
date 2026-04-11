@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { GameSettings, GaugeType, LaneSpeedType, GamepadBindings, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
-import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge } from 'lucide-react';
+import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
+import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse } from 'lucide-react';
 
 interface SettingsMenuProps {
   isOpen: boolean;
