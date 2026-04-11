@@ -2,7 +2,8 @@ import React, { useRef, useEffect, useCallback, useState } from 'react';
 import { Chart, Note, LaserSegment } from '@/lib/kshParser';
 import {
   GameState, createInitialState, processInput, processMisses,
-  calculateScore, calculateExScore, getGrade, TIMING_WINDOWS
+  calculateScore, calculateExScore, getGrade, getTotalObjects, TIMING_WINDOWS,
+  applyLaserJudgment
 } from '@/lib/gameEngine';
 import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform } from '@/lib/cameraController';
 import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } from '@/lib/laserEngine';
@@ -645,7 +646,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     // Pass accumulated knob deltas to direction-based laser engine
     const deltas: [number, number] = [...knobDeltasRef.current];
     knobDeltasRef.current = [0, 0];
+    const prevLaserState = laserStateRef.current;
     laserStateRef.current = processLaserTick(laserStateRef.current, chart.lasers, currentTime, dt, deltas);
+    const newLaserState = laserStateRef.current;
+    // Apply laser tick judgments to game state scoring
+    for (let side = 0; side < 2; side++) {
+      if (newLaserState.laserActive[side]) {
+        stateRef.current = applyLaserJudgment(stateRef.current, newLaserState.laserHit[side]);
+      }
+    }
     inputManagerRef.current?.pollGamepad();
     render();
 
