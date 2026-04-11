@@ -43,22 +43,24 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     if (isOpen) setSettings(loadSettings());
   }, [isOpen]);
 
-  // Detect connected gamepad name
+  // Continuously poll for gamepad detection (Gamepad API requires user interaction first)
   useEffect(() => {
-    const checkGamepad = () => {
+    let rafId: number;
+    let active = true;
+    const poll = () => {
+      if (!active) return;
       const gps = navigator.getGamepads();
-      for (const gp of gps) {
-        if (gp) { setGpDetectedName(gp.id); return; }
-      }
-      setGpDetectedName(null);
+      const found = Array.from(gps).find(g => g);
+      setGpDetectedName(found?.id || null);
+      rafId = requestAnimationFrame(poll);
     };
-    checkGamepad();
+    rafId = requestAnimationFrame(poll);
     const h1 = (e: GamepadEvent) => setGpDetectedName(e.gamepad.id);
     const h2 = () => { const gps = navigator.getGamepads(); setGpDetectedName(Array.from(gps).find(g => g)?.id || null); };
     window.addEventListener('gamepadconnected', h1);
     window.addEventListener('gamepaddisconnected', h2);
-    return () => { window.removeEventListener('gamepadconnected', h1); window.removeEventListener('gamepaddisconnected', h2); };
-  }, []);
+    return () => { active = false; cancelAnimationFrame(rafId); window.removeEventListener('gamepadconnected', h1); window.removeEventListener('gamepaddisconnected', h2); };
+  }, [isOpen]);
 
   const updateSetting = useCallback(<K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
     setSettings(prev => {
