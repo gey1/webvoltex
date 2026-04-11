@@ -297,12 +297,13 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>INPUT MODE</div>
                 <div className="flex gap-2">
                   {([
-                    { mode: 'keyboard' as InputMode, label: 'Keyboard', icon: <Keyboard className="w-3.5 h-3.5" />, desc: 'Keys for buttons + knobs' },
-                    { mode: 'mouse+keyboard' as InputMode, label: 'Mouse + KB', icon: <Mouse className="w-3.5 h-3.5" />, desc: 'Keys for buttons, mouse for knobs' },
-                    { mode: 'gamepad' as InputMode, label: 'Gamepad', icon: <Gamepad2 className="w-3.5 h-3.5" />, desc: 'Controller for everything' },
+                    { mode: 'keyboard' as InputMode, label: 'Keyboard', icon: <Keyboard className="w-3.5 h-3.5" /> },
+                    { mode: 'mouse+keyboard' as InputMode, label: 'Mouse+KB', icon: <Mouse className="w-3.5 h-3.5" /> },
+                    { mode: 'mouse+keyboard-poll' as InputMode, label: 'Mouse Poll', icon: <Mouse className="w-3.5 h-3.5" /> },
+                    { mode: 'gamepad' as InputMode, label: 'Gamepad', icon: <Gamepad2 className="w-3.5 h-3.5" /> },
                   ]).map(({ mode, label, icon }) => (
                     <button key={mode} onClick={() => updateSetting('inputMode', mode)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-bold tracking-wider flex-1 justify-center transition-all"
+                      className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs font-bold tracking-wider flex-1 justify-center transition-all"
                       style={{
                         background: settings.inputMode === mode ? '#00BBFF22' : '#0a0a15',
                         color: settings.inputMode === mode ? '#00BBFF' : '#556',
@@ -315,6 +316,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <p className="text-xs mt-2" style={{ color: '#445' }}>
                   {settings.inputMode === 'keyboard' && 'All inputs via keyboard — knobs use key pairs'}
                   {settings.inputMode === 'mouse+keyboard' && 'BT/FX via keyboard, knobs via mouse movement (left/right half of screen)'}
+                  {settings.inputMode === 'mouse+keyboard-poll' && 'BT/FX via keyboard, knobs via mouse position polling (vertical = one knob, horizontal = other)'}
                   {settings.inputMode === 'gamepad' && 'All inputs via connected gamepad controller'}
                 </p>
               </div>
