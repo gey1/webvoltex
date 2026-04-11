@@ -442,6 +442,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
   const [ksmLoading, setKsmLoading] = useState(false);
   const [ksmDownloading, setKsmDownloading] = useState<string | null>(null);
   const [ksmFetched, setKsmFetched] = useState(false);
+  const [ksmCurrentPage, setKsmCurrentPage] = useState(1);
+  const [ksmLastPage, setKsmLastPage] = useState(1);
+  const [ksmTotal, setKsmTotal] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Load cached charts on mount
@@ -543,26 +546,43 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     loadCachedCharts();
   };
 
-  // Fetch latest charts from Nautica
-  const fetchLatestCharts = async () => {
+  // Fetch charts from Nautica with pagination
+  const fetchNauticaPage = async (page: number, append: boolean = false) => {
     setKsmLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke('ksm-proxy', {
-        body: { action: 'search', query: '' },
+        body: { action: 'search', query: '', page },
       });
       if (error) throw error;
       if (data?.charts) {
-        setKsmAllCharts(data.charts);
+        const newCharts = append 
+          ? [...ksmAllCharts, ...data.charts]
+          : data.charts;
+        setKsmAllCharts(newCharts);
         setKsmFetched(true);
-        // Apply current filter
-        filterCharts(data.charts, ksmSearch);
+        if (data.pagination) {
+          setKsmCurrentPage(data.pagination.currentPage);
+          setKsmLastPage(data.pagination.lastPage);
+          setKsmTotal(data.pagination.total);
+        }
+        filterCharts(newCharts, ksmSearch);
       }
     } catch (err) {
       console.error('Nautica fetch failed:', err);
-      setKsmAllCharts([]);
-      setKsmResults([]);
+      if (!append) {
+        setKsmAllCharts([]);
+        setKsmResults([]);
+      }
     } finally {
       setKsmLoading(false);
+    }
+  };
+
+  const fetchLatestCharts = () => fetchNauticaPage(1, false);
+
+  const loadMoreCharts = () => {
+    if (ksmCurrentPage < ksmLastPage) {
+      fetchNauticaPage(ksmCurrentPage + 1, true);
     }
   };
 
@@ -881,6 +901,17 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                     </Button>
                   </div>
                 ))}
+                {ksmCurrentPage < ksmLastPage && !ksmSearch && (
+                  <Button
+                    onClick={loadMoreCharts}
+                    disabled={ksmLoading}
+                    className="w-full mt-3 py-2.5 font-bold tracking-wider text-xs"
+                    style={{ background: '#00BBFF11', color: '#00BBFF', border: '1px solid #00BBFF22' }}
+                  >
+                    {ksmLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin mr-2" /> : null}
+                    LOAD MORE (page {ksmCurrentPage}/{ksmLastPage} · {ksmAllCharts.length}/{ksmTotal} charts)
+                  </Button>
+                )}
               </div>
             ) : ksmFetched ? (
               <div className="text-center py-12">
