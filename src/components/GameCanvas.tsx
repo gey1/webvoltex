@@ -879,6 +879,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       startTimeRef.current = performance.now();
       stateRef.current = createInitialState(settings.gaugeType);
       laserStateRef.current = createLaserState();
+      laserRollRef.current = createLaserRollState();
       knobPositionsRef.current = [0.5, 0.5];
       knobDeltasRef.current = [0, 0];
       lastGameLoopTimeRef.current = 0;
