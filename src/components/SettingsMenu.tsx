@@ -402,6 +402,19 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                       ))}
                     </div>
                   </div>
+                  <div className="flex items-center justify-between py-1.5 mt-2">
+                    <span className="text-sm" style={{ color: '#AAB' }}>Invert Vertical Axis</span>
+                    <button
+                      onClick={() => updateSetting('invertVerticalKnob', !settings.invertVerticalKnob)}
+                      className="px-3 py-1 rounded text-xs font-bold"
+                      style={{
+                        background: settings.invertVerticalKnob ? '#FF00AA22' : '#0a0a15',
+                        color: settings.invertVerticalKnob ? '#FF00AA' : '#556',
+                        border: `1px solid ${settings.invertVerticalKnob ? '#FF00AA44' : '#222'}`,
+                      }}>
+                      {settings.invertVerticalKnob ? 'ON' : 'OFF'}
+                    </button>
+                  </div>
                   <p className="text-xs mt-2" style={{ color: '#445' }}>
                     Polls mouse position each frame. Move up/down for one knob, left/right for the other.
                   </p>
