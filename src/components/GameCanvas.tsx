@@ -658,9 +658,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     lastGameLoopTimeRef.current = now;
     
     stateRef.current = processMisses(stateRef.current, chart, currentTime);
-    // Pass accumulated knob deltas to direction-based laser engine
-    const deltas: [number, number] = [...knobDeltasRef.current];
-    knobDeltasRef.current = [0, 0];
+    // Auto-play lasers: override knob deltas to perfectly track targets
+    const settings = settingsRef.current;
+    let deltas: [number, number];
+    if (settings.autoPlayLasers) {
+      deltas = [0, 0];
+      for (let side = 0; side < 2; side++) {
+        const target = getLaserValueAtTime(chart.lasers, side, currentTime);
+        if (target !== null) {
+          deltas[side] = target - laserStateRef.current.cursorPositions[side];
+        }
+      }
+      knobDeltasRef.current = [0, 0];
+    } else {
+      deltas = [...knobDeltasRef.current];
+      knobDeltasRef.current = [0, 0];
+    }
     const prevLaserState = laserStateRef.current;
     laserStateRef.current = processLaserTick(laserStateRef.current, chart.lasers, currentTime, dt, deltas);
     const newLaserState = laserStateRef.current;

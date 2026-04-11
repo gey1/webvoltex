@@ -583,6 +583,27 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{settings.bgDim}%</span>
               </div>
               <Slider value={[settings.bgDim]} min={0} max={100} step={5} onValueChange={([v]) => updateSetting('bgDim', v)} />
+
+              {/* Auto-play Lasers */}
+              <div className="p-4 rounded-lg mt-4" style={{ background: '#111', border: '1px solid #222' }}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-sm font-bold" style={{ color: settings.autoPlayLasers ? '#00BBFF' : '#778' }}>AUTO-PLAY LASERS</div>
+                    <p className="text-xs mt-1" style={{ color: '#556' }}>Automatically plays TSUMAMI (laser) sections perfectly</p>
+                  </div>
+                  <button
+                    onClick={() => updateSetting('autoPlayLasers', !settings.autoPlayLasers)}
+                    className="px-3 py-1.5 rounded text-xs font-bold tracking-wider"
+                    style={{
+                      background: settings.autoPlayLasers ? '#00BBFF22' : '#0a0a15',
+                      color: settings.autoPlayLasers ? '#00BBFF' : '#556',
+                      border: `1px solid ${settings.autoPlayLasers ? '#00BBFF44' : '#222'}`,
+                    }}
+                  >
+                    {settings.autoPlayLasers ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+              </div>
             </>
           )}
 
