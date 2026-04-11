@@ -70,6 +70,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   mouseVerticalKnob: 1,
   mouseHorizontalKnob: 0,
   invertVerticalKnob: true,
+  invertHorizontalKnob: false,
   masterVolume: 100,
   effectVolume: 80,
   bgDim: 80,
