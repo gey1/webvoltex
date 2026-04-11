@@ -1,4 +1,5 @@
 // KSH Chart File Parser for SDVX-style charts
+import { CameraEvent } from './cameraController';
 
 export interface ChartMeta {
   title: string;
@@ -35,6 +36,7 @@ export interface Chart {
   notes: Note[];
   lasers: LaserSegment[];
   bpmChanges: { time: number; bpm: number }[];
+  cameraEvents: CameraEvent[];
 }
 
 const LASER_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop';
