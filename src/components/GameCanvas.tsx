@@ -646,7 +646,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     // Pass accumulated knob deltas to direction-based laser engine
     const deltas: [number, number] = [...knobDeltasRef.current];
     knobDeltasRef.current = [0, 0];
+    const prevLaserState = laserStateRef.current;
     laserStateRef.current = processLaserTick(laserStateRef.current, chart.lasers, currentTime, dt, deltas);
+    const newLaserState = laserStateRef.current;
+    // Apply laser tick judgments to game state scoring
+    for (let side = 0; side < 2; side++) {
+      if (newLaserState.laserActive[side]) {
+        stateRef.current = applyLaserJudgment(stateRef.current, newLaserState.laserHit[side]);
+      }
+    }
     inputManagerRef.current?.pollGamepad();
     render();
 
