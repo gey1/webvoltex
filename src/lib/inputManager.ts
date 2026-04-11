@@ -120,9 +120,10 @@ export class InputManager {
         const vKnob = this.settings.mouseVerticalKnob;
         
         if (Math.abs(dx) > 0.0001) {
-          this.knobPositions[hKnob] = Math.max(0, Math.min(1, this.knobPositions[hKnob] + dx));
-          this.knobDeltas[hKnob] += dx;
-          this.onKnobTurn?.(hKnob, dx);
+          const dxFinal = this.settings.invertHorizontalKnob ? -dx : dx;
+          this.knobPositions[hKnob] = Math.max(0, Math.min(1, this.knobPositions[hKnob] + dxFinal));
+          this.knobDeltas[hKnob] += dxFinal;
+          this.onKnobTurn?.(hKnob, dxFinal);
         }
         if (Math.abs(dy) > 0.0001) {
           // Invert Y so moving up = positive, then apply user invert setting
