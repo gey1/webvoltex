@@ -58,7 +58,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
   // Base design dimensions
   const HW_W = 320;
-  const HW_H = 1000; // Taller highway for more depth
+  const HW_H = 1400; // Tall highway for deep perspective
   const HIGHWAY_X = 20;
   const HIGHWAY_W = 280;
   const JUDGE_Y = HW_H - 60;
