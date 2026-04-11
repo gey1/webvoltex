@@ -60,11 +60,19 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     return () => { window.removeEventListener('gamepadconnected', h1); window.removeEventListener('gamepaddisconnected', h2); };
   }, []);
 
-  // Gamepad bind detection polling
+  const updateSetting = useCallback(<K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
+    setSettings(prev => {
+      const next = { ...prev, [key]: value };
+      saveSettings(next);
+      onSettingsChange(next);
+      return next;
+    });
+  }, [onSettingsChange]);
+
+  // Gamepad bind detection polling (must be after updateSetting)
   useEffect(() => {
     if (!gpBindTarget) return;
     
-    // Capture baseline on start
     const gps = navigator.getGamepads();
     const gp = Array.from(gps).find(g => g);
     if (gp) {
@@ -80,7 +88,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
       if (!gp || !gpBaselineRef.current) { gpPollRef.current = requestAnimationFrame(poll); return; }
 
       if (gpBindTarget.type === 'bt' || gpBindTarget.type === 'fx') {
-        // Detect button press (wasn't pressed at baseline, now is)
         for (let i = 0; i < gp.buttons.length; i++) {
           if (gp.buttons[i].pressed && !gpBaselineRef.current.buttons[i]) {
             const next: GamepadBindings = { ...settings.gamepadBindings };
@@ -97,7 +104,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
           }
         }
       } else if (gpBindTarget.type === 'knobAxis') {
-        // Detect axis movement > threshold
         for (let i = 0; i < gp.axes.length; i++) {
           const delta = Math.abs(gp.axes[i] - (gpBaselineRef.current.axes[i] || 0));
           if (delta > 0.4) {
@@ -116,15 +122,6 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     gpPollRef.current = requestAnimationFrame(poll);
     return () => cancelAnimationFrame(gpPollRef.current);
   }, [gpBindTarget, settings.gamepadBindings, updateSetting]);
-
-  const updateSetting = useCallback(<K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
-    setSettings(prev => {
-      const next = { ...prev, [key]: value };
-      saveSettings(next);
-      onSettingsChange(next);
-      return next;
-    });
-  }, [onSettingsChange]);
 
   const updateKeyBinding = useCallback((group: 'bt' | 'fx' | 'knobLeft' | 'knobRight', index: number, key: string) => {
     setSettings(prev => {
