@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { parseKSH, Chart } from '@/lib/kshParser';
+import JSZip from 'jszip';
 import { Button } from '@/components/ui/button';
 import { getAllCachedCharts, cacheChart, deleteCachedChart, CachedChart } from '@/lib/chartCache';
 import SettingsMenu from './SettingsMenu';
@@ -138,21 +139,56 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     }
   };
 
-  const handleFileImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files) return;
 
     const kshFiles: File[] = [];
     let audioFile: File | null = null;
+    const zipFiles: File[] = [];
 
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
       if (f.name.endsWith('.ksh')) kshFiles.push(f);
+      else if (f.name.endsWith('.zip')) zipFiles.push(f);
       else if (f.type.startsWith('audio/') || f.name.match(/\.(ogg|mp3|wav|m4a|flac)$/i)) {
         audioFile = f;
       }
     }
 
+    // Process ZIP files
+    for (const zipFile of zipFiles) {
+      try {
+        const zip = await JSZip.loadAsync(zipFile);
+        let zipAudio: File | null = null;
+        const zipKshContents: { name: string; content: string }[] = [];
+
+        for (const [path, entry] of Object.entries(zip.files)) {
+          if (entry.dir) continue;
+          const name = path.split('/').pop() || path;
+          if (name.endsWith('.ksh')) {
+            const content = await entry.async('string');
+            zipKshContents.push({ name, content });
+          } else if (name.match(/\.(ogg|mp3|wav|m4a|flac)$/i)) {
+            const blob = await entry.async('blob');
+            zipAudio = new File([blob], name, { type: `audio/${name.split('.').pop()}` });
+          }
+        }
+
+        for (const { name, content } of zipKshContents) {
+          try {
+            const chart = parseKSH(content);
+            setCharts(prev => [...prev, { chart, audioFile: zipAudio, fileName: name, source: 'local' }]);
+          } catch (err) {
+            console.error(`Failed to parse KSH from zip: ${name}`, err);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to read ZIP:', err);
+      }
+    }
+
+    // Process standalone KSH files
     kshFiles.forEach(f => {
       const reader = new FileReader();
       reader.onload = (ev) => {
@@ -357,7 +393,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".ksh,.ogg,.mp3,.wav,.m4a,.flac"
+                accept=".ksh,.zip,.ogg,.mp3,.wav,.m4a,.flac"
                 multiple
                 onChange={handleFileImport}
                 className="hidden"
@@ -367,10 +403,10 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                 className="px-8 py-3 rounded-lg font-bold tracking-wider"
                 style={{ background: 'linear-gradient(135deg, #00BBFF, #0088CC)', border: 'none', color: '#FFF' }}
               >
-                IMPORT .KSH CHART
+                IMPORT .KSH / .ZIP CHART
               </Button>
               <p className="text-xs" style={{ color: '#445' }}>
-                Select .ksh file(s) and optionally an audio file
+                Select .ksh, .zip chart packages, or audio files
               </p>
             </div>
 
