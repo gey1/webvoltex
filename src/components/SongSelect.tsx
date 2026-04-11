@@ -437,9 +437,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(loadSettings());
   const [ksmSearch, setKsmSearch] = useState('');
+  const [ksmAllCharts, setKsmAllCharts] = useState<KSMChart[]>([]);
   const [ksmResults, setKsmResults] = useState<KSMChart[]>([]);
   const [ksmLoading, setKsmLoading] = useState(false);
   const [ksmDownloading, setKsmDownloading] = useState<string | null>(null);
+  const [ksmFetched, setKsmFetched] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Load cached charts on mount
