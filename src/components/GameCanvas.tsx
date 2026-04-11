@@ -133,7 +133,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   }, [chart.meta.offset]);
 
   useEffect(() => {
-    cameraEventsRef.current = [];
+    cameraEventsRef.current = chart.cameraEvents || [];
   }, [chart]);
 
   // ─── HIGHWAY RENDERING (3D transformed) ───
