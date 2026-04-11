@@ -43,22 +43,24 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     if (isOpen) setSettings(loadSettings());
   }, [isOpen]);
 
-  // Detect connected gamepad name
+  // Continuously poll for gamepad detection (Gamepad API requires user interaction first)
   useEffect(() => {
-    const checkGamepad = () => {
+    let rafId: number;
+    let active = true;
+    const poll = () => {
+      if (!active) return;
       const gps = navigator.getGamepads();
-      for (const gp of gps) {
-        if (gp) { setGpDetectedName(gp.id); return; }
-      }
-      setGpDetectedName(null);
+      const found = Array.from(gps).find(g => g);
+      setGpDetectedName(found?.id || null);
+      rafId = requestAnimationFrame(poll);
     };
-    checkGamepad();
+    rafId = requestAnimationFrame(poll);
     const h1 = (e: GamepadEvent) => setGpDetectedName(e.gamepad.id);
     const h2 = () => { const gps = navigator.getGamepads(); setGpDetectedName(Array.from(gps).find(g => g)?.id || null); };
     window.addEventListener('gamepadconnected', h1);
     window.addEventListener('gamepaddisconnected', h2);
-    return () => { window.removeEventListener('gamepadconnected', h1); window.removeEventListener('gamepaddisconnected', h2); };
-  }, []);
+    return () => { active = false; cancelAnimationFrame(rafId); window.removeEventListener('gamepadconnected', h1); window.removeEventListener('gamepaddisconnected', h2); };
+  }, [isOpen]);
 
   const updateSetting = useCallback(<K extends keyof GameSettings>(key: K, value: GameSettings[K]) => {
     setSettings(prev => {
@@ -348,8 +350,16 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
               <div className="p-3 rounded-lg mb-4" style={{ background: gpDetectedName ? '#00FF8808' : '#FF222208', border: `1px solid ${gpDetectedName ? '#00FF8822' : '#FF222222'}` }}>
                 <div className="text-xs font-bold tracking-wider mb-1" style={{ color: '#556' }}>DETECTED CONTROLLER</div>
                 <div className="text-sm font-mono" style={{ color: gpDetectedName ? '#00FF88' : '#FF4444' }}>
-                  {gpDetectedName || 'No gamepad detected — connect one and press a button'}
+                  {gpDetectedName || 'No gamepad detected'}
                 </div>
+                {!gpDetectedName && (
+                  <div className="text-xs mt-2" style={{ color: '#778' }}>
+                    <p>• Ensure controller is in <strong style={{ color: '#FA4' }}>Mode 3</strong> (Gamepad/HID mode)</p>
+                    <p>• <strong style={{ color: '#FA4' }}>Press any button</strong> on the controller — browsers require interaction before detection</p>
+                    <p>• Try a different USB port or cable</p>
+                    <p>• Check <strong style={{ color: '#FA4' }}>chrome://device-log</strong> for USB issues</p>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-between mb-4">
