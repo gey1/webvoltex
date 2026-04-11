@@ -543,25 +543,57 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     loadCachedCharts();
   };
 
-  // KSM.dev search
-  const searchKSM = async () => {
+  // Fetch latest charts from Nautica
+  const fetchLatestCharts = async () => {
     setKsmLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke('ksm-proxy', {
-        body: { action: 'search', query: ksmSearch },
+        body: { action: 'search', query: '' },
       });
       if (error) throw error;
       if (data?.charts) {
-        setKsmResults(data.charts);
+        setKsmAllCharts(data.charts);
+        setKsmFetched(true);
+        // Apply current filter
+        filterCharts(data.charts, ksmSearch);
       }
     } catch (err) {
-      console.error('KSM search failed:', err);
-      // Show placeholder results
+      console.error('Nautica fetch failed:', err);
+      setKsmAllCharts([]);
       setKsmResults([]);
     } finally {
       setKsmLoading(false);
     }
   };
+
+  // Client-side filtering
+  const filterCharts = (charts: KSMChart[], query: string) => {
+    if (!query.trim()) {
+      setKsmResults(charts);
+      return;
+    }
+    const q = query.toLowerCase();
+    setKsmResults(charts.filter(c =>
+      c.title.toLowerCase().includes(q) ||
+      c.artist.toLowerCase().includes(q)
+    ));
+  };
+
+  // Handle search input
+  const handleSearch = () => {
+    if (!ksmFetched) {
+      fetchLatestCharts();
+    } else {
+      filterCharts(ksmAllCharts, ksmSearch);
+    }
+  };
+
+  // Update filter as user types (only if already fetched)
+  useEffect(() => {
+    if (ksmFetched) {
+      filterCharts(ksmAllCharts, ksmSearch);
+    }
+  }, [ksmSearch]);
 
   const downloadKSMChart = async (ksmChart: KSMChart) => {
     setKsmDownloading(ksmChart.id);
