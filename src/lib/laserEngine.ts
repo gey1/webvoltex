@@ -106,17 +106,14 @@ export function processLaserTick(
 
     // ── Laser entry assist ──
     // On the first tick of a new laser segment, snap cursor toward the target
+    // No ongoing assist — player must actively steer the knob
     if (!state.laserActive[side]) {
       if (!newState.laserAssistActive[side]) {
-        // First-time entry: big snap
+        // First-time entry: snap cursor toward target
         newState.laserAssistActive[side] = true;
         const diff = target - newState.cursorPositions[side];
         newState.cursorPositions[side] += diff * LASER_ASSIST_AMOUNT;
       }
-    } else {
-      // Ongoing assist: gently lerp cursor toward target (like USC's interpolation)
-      const diff = target - newState.cursorPositions[side];
-      newState.cursorPositions[side] += diff * LASER_ASSIST_LERP;
     }
 
     // ── Apply knob input directly to cursor position ──
