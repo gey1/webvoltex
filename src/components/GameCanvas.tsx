@@ -315,18 +315,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         const minX = Math.min(xA, xB);
         const maxX = Math.max(xA, xB);
         const slamW = maxX - minX;
-        const slamH = 18;
+        const slamH = 10; // Thin slam bar
 
         ctx.save();
         ctx.fillStyle = color;
         ctx.globalAlpha = 0.9;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 18;
-        ctx.fillRect(minX - 8, y - slamH / 2 - 3, slamW + 16, slamH + 6);
+        ctx.shadowBlur = 12;
+        ctx.fillRect(minX - 6, y - slamH / 2 - 2, slamW + 12, slamH + 4);
         ctx.shadowBlur = 0;
         ctx.globalAlpha = 1.0;
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(minX - 3, y - slamH / 2 + 2, slamW + 6, slamH - 4);
+        ctx.fillRect(minX - 2, y - slamH / 2 + 1, slamW + 4, slamH - 2);
 
         const dir = b.value > a.value ? 1 : -1;
         const arrowX = dir > 0 ? maxX + 12 : minX - 12;
