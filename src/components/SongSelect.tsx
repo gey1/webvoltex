@@ -526,6 +526,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     onStartGame(chart, null);
   };
 
+  const handlePlayLaserDebug = () => {
+    const chart = parseKSH(LASER_DEBUG_KSH);
+    onStartGame(chart, null);
+  };
+
   const handlePlayCached = (cached: CachedChart) => {
     const audioBlob = cached.audioBlob ? new File([cached.audioBlob], 'audio.ogg', { type: 'audio/ogg' }) : null;
     onStartGame(cached.chart, audioBlob);
