@@ -23,8 +23,11 @@ Deno.serve(async (req) => {
         },
       });
 
-      if (!response.ok) {
-        // Try alternative approach - scrape the search page
+      const responseContentType = response.headers.get('content-type') || '';
+      
+      if (!response.ok || !responseContentType.includes('application/json')) {
+        // Non-JSON or error response — API may be unavailable
+        await response.text(); // consume body
         return new Response(
           JSON.stringify({ 
             success: true, 
