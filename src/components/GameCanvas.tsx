@@ -56,6 +56,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   const pausedRef = useRef(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const lastMetronomeBeatRef = useRef<number>(-1);
+  const jacketImgRef = useRef<HTMLImageElement | null>(null);
+
+  // Load jacket image
+  useEffect(() => {
+    if (jacketUrl) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => { jacketImgRef.current = img; };
+      img.src = jacketUrl;
+    } else {
+      jacketImgRef.current = null;
+    }
+  }, [jacketUrl]);
 
   // Base design dimensions — USC-style 6-column layout
   // Total track = 6 units: [laser lane][4 BT lanes][laser lane]
