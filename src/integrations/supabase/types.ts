@@ -14,7 +14,110 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      charts: {
+        Row: {
+          artist: string
+          audio_data: string | null
+          bpm: string
+          created_at: string
+          difficulty: string
+          id: string
+          jacket_url: string | null
+          ksh_content: string
+          level: number
+          note_count: number
+          source_url: string | null
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          artist?: string
+          audio_data?: string | null
+          bpm?: string
+          created_at?: string
+          difficulty?: string
+          id?: string
+          jacket_url?: string | null
+          ksh_content: string
+          level?: number
+          note_count?: number
+          source_url?: string | null
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          artist?: string
+          audio_data?: string | null
+          bpm?: string
+          created_at?: string
+          difficulty?: string
+          id?: string
+          jacket_url?: string | null
+          ksh_content?: string
+          level?: number
+          note_count?: number
+          source_url?: string | null
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      scores: {
+        Row: {
+          chart_id: string
+          cleared: boolean
+          created_at: string
+          ex_score: number
+          gauge: number
+          gauge_type: string
+          grade: string
+          id: string
+          judgments: Json
+          max_combo: number
+          score: number
+          user_id: string
+        }
+        Insert: {
+          chart_id: string
+          cleared?: boolean
+          created_at?: string
+          ex_score?: number
+          gauge?: number
+          gauge_type?: string
+          grade?: string
+          id?: string
+          judgments?: Json
+          max_combo?: number
+          score?: number
+          user_id: string
+        }
+        Update: {
+          chart_id?: string
+          cleared?: boolean
+          created_at?: string
+          ex_score?: number
+          gauge?: number
+          gauge_type?: string
+          grade?: string
+          id?: string
+          judgments?: Json
+          max_combo?: number
+          score?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "scores_chart_id_fkey"
+            columns: ["chart_id"]
+            isOneToOne: false
+            referencedRelation: "charts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
