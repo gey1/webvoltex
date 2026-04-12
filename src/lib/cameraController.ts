@@ -209,29 +209,33 @@ export function createLaserRollState(): LaserRollState {
 export function updateLaserRoll(
   rollState: LaserRollState,
   laserActive: [boolean, boolean],
-  laserPositions: [number, number],
+  laserTargets: [number | null, number | null],
   dt: number
 ): LaserRollState {
   let targetRoll = 0;
   
-  if (laserActive[0]) {
-    targetRoll += -(1 - laserPositions[0]);
+  // USC uses the laser *target* position (where the chart expects you to be),
+  // centered at 0.5. Each laser contributes (pos - 0.5) * 2 to get a -1..1 range.
+  if (laserActive[0] && laserTargets[0] !== null) {
+    targetRoll -= (laserTargets[0] - 0.5);
   }
-  if (laserActive[1]) {
-    targetRoll += laserPositions[1];
+  if (laserActive[1] && laserTargets[1] !== null) {
+    targetRoll += (laserTargets[1] - 0.5);
   }
 
   targetRoll = Math.max(-1, Math.min(1, targetRoll));
 
-  const rollSpeed = 4.0 * MAX_ROLL_ANGLE * 360;
-  const maxChange = (rollSpeed / 10) * dt;
+  // USC uses exponential decay lerp for smooth roll transitions:
+  //   roll = lerp(roll, target, 1 - pow(decayRate, dt))
+  // A decay rate of ~0.1 gives fast but smooth response (reaches ~90% in 1s)
+  const DECAY_RATE = 0.02; // Lower = snappier
+  const lerpFactor = 1 - Math.pow(DECAY_RATE, dt);
   
-  let currentRoll = rollState.currentRoll;
-  const diff = targetRoll - currentRoll;
-  if (Math.abs(diff) < maxChange) {
+  let currentRoll = rollState.currentRoll + (targetRoll - rollState.currentRoll) * lerpFactor;
+
+  // Snap when very close to prevent float drift
+  if (Math.abs(targetRoll - currentRoll) < 0.001) {
     currentRoll = targetRoll;
-  } else {
-    currentRoll += Math.sign(diff) * maxChange;
   }
 
   return { currentRoll, targetRoll };
