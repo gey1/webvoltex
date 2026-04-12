@@ -202,12 +202,6 @@ export function parseKSH(content: string): Chart {
         const c = laserPart[side];
         if (c === '-') {
           if (activeLasers[side]) {
-            // Extend laser to current tick if last point is earlier (continuation marks don't add points)
-            const pts = activeLasers[side]!.points;
-            const lastPt = pts[pts.length - 1];
-            if (lastPt && lastPt.time < tickTime) {
-              pts.push({ time: tickTime, value: lastPt.value });
-            }
             lasers.push(activeLasers[side]!);
             activeLasers[side] = null;
           }
