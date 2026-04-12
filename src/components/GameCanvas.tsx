@@ -56,14 +56,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const audioCtxRef = useRef<AudioContext | null>(null);
   const lastMetronomeBeatRef = useRef<number>(-1);
 
-  // Base design dimensions
-  const HW_W = 320;
+  // Base design dimensions — USC-style 6-column layout
+  // Total track = 6 units: [laser lane][4 BT lanes][laser lane]
+  const HW_W = 380;
   const HW_H = 1400; // Tall highway for deep perspective
-  const HIGHWAY_X = 20;
-  const HIGHWAY_W = 280;
+  const TRACK_X = 10; // Left edge of full track (including laser lanes)
+  const TRACK_W = 360; // Full track width (6 columns)
+  const LANE_W = TRACK_W / 6; // Width of one column (1/6 of track)
+  const HIGHWAY_X = TRACK_X + LANE_W; // Left edge of BT area (inside laser lanes)
+  const HIGHWAY_W = LANE_W * 4; // BT area width (4 columns)
   const JUDGE_Y = HW_H - 60;
   const HUD_W = 560;
   const HUD_H = 840;
+  // Laser mapping: value 0→1 maps across effectiveWidth (5/6 of track), centered
+  const LASER_EFFECTIVE_W = LANE_W * 5; // 5/6 of track
+  const LASER_EFFECTIVE_X = TRACK_X + LANE_W * 0.5; // offset so 0 and 1 are at laser lane centers
+  const LASER_BODY_HALF_W = LANE_W * 0.5; // Fixed horizontal half-width for laser body (1/6 of track / 2)
 
   // Responsive scaling
   useEffect(() => {
