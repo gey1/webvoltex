@@ -977,7 +977,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                             border: `1px solid ${selectedIdx === i ? '#00BBFF44' : '#222'}`,
                           }}
                         >
-                          <div className="flex justify-between items-start">
+                          <div className="flex items-start gap-3">
+                            {c.jacket_url && (
+                              <img src={c.jacket_url} alt="" className="w-12 h-12 rounded object-cover shrink-0" />
+                            )}
+                            <div className="flex justify-between items-start flex-1 min-w-0">
                             <div className="flex-1 min-w-0">
                               <div className="font-bold text-white text-sm truncate">{c.title}</div>
                               <div className="text-xs mt-1 truncate" style={{ color: '#889' }}>{c.artist}</div>
@@ -1108,6 +1112,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                       selected={selectedIdx === i}
                       onClick={() => setSelectedIdx(i)}
                       getDiffColor={getDiffColor}
+                      jacketUrl={c.jacketUrl}
                     />
                   ))}
                 </div>
