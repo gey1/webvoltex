@@ -1380,7 +1380,8 @@ const ChartCard: React.FC<{
   selected: boolean;
   onClick: () => void;
   getDiffColor: (diff: string) => string;
-}> = ({ title, artist, difficulty, level, bpm, noteCount, hasAudio, selected, onClick, getDiffColor }) => (
+  jacketUrl?: string;
+}> = ({ title, artist, difficulty, level, bpm, noteCount, hasAudio, selected, onClick, getDiffColor, jacketUrl }) => (
   <button
     onClick={onClick}
     className="w-full text-left p-4 rounded-lg transition-all"
@@ -1389,25 +1390,35 @@ const ChartCard: React.FC<{
       border: `1px solid ${selected ? '#00BBFF44' : '#222'}`,
     }}
   >
-    <div className="flex justify-between items-start">
-      <div>
-        <div className="font-bold text-white text-sm">{title}</div>
-        <div className="text-xs mt-1" style={{ color: '#889' }}>{artist}</div>
+    <div className="flex items-start gap-3">
+      {jacketUrl && (
+        <img src={jacketUrl} alt="" className="w-12 h-12 rounded object-cover shrink-0" />
+      )}
+      <div className="flex-1 min-w-0">
+        <div className="flex justify-between items-start">
+          <div className="min-w-0">
+            <div className="font-bold text-white text-sm truncate">{title}</div>
+            <div className="text-xs mt-1 truncate" style={{ color: '#889' }}>{artist}</div>
+          </div>
+          <div className="flex items-center gap-2 ml-2 shrink-0">
+            <span className="text-xs font-bold px-2 py-0.5 rounded"
+              style={{ background: getDiffColor(difficulty) + '22', color: getDiffColor(difficulty) }}>
+              {difficulty || 'NOV'}
+            </span>
+            <span className="text-xs font-bold" style={{ color: getDiffColor(difficulty) }}>
+              Lv.{level}
+            </span>
+          </div>
+        </div>
+        <div className="text-xs mt-2" style={{ color: '#556' }}>
+          {noteCount} notes · {bpm} BPM{hasAudio ? ' · 🎵 Audio' : ''}
+        </div>
       </div>
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-bold px-2 py-0.5 rounded"
-          style={{ background: getDiffColor(difficulty) + '22', color: getDiffColor(difficulty) }}>
-          {difficulty || 'NOV'}
-        </span>
-        <span className="text-xs font-bold" style={{ color: getDiffColor(difficulty) }}>
-          Lv.{level}
-        </span>
-      </div>
-    </div>
-    <div className="text-xs mt-2" style={{ color: '#556' }}>
-      {noteCount} notes · {bpm} BPM{hasAudio ? ' · 🎵 Audio' : ''}
     </div>
   </button>
+);
+
+export default SongSelect;
 );
 
 export default SongSelect;
