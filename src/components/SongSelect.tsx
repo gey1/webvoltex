@@ -5,11 +5,18 @@ import { Button } from '@/components/ui/button';
 import { getAllCachedCharts, cacheChart, deleteCachedChart, CachedChart } from '@/lib/chartCache';
 import SettingsMenu from './SettingsMenu';
 import { GameSettings, loadSettings } from '@/lib/settings';
-import { Settings, Download, Trash2, Search, RefreshCw, HardDrive } from 'lucide-react';
+import { Settings, Download, Trash2, Search, RefreshCw, HardDrive, Cloud, Upload, LogIn, LogOut, ArrowUpDown, ChevronDown } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/hooks/useAuth';
+import {
+  CloudChart, CloudScore, SortField, SortDir,
+  getCloudCharts, getMyScores, saveChartToCloud, deleteCloudChart,
+  parseCloudChart, sortCloudCharts,
+} from '@/lib/cloudCharts';
+import { useNavigate } from 'react-router-dom';
 
 interface SongSelectProps {
-  onStartGame: (chart: Chart, audioFile: File | null) => void;
+  onStartGame: (chart: Chart, audioFile: File | null, cloudChartId?: string) => void;
 }
 
 interface LoadedChart {
@@ -20,7 +27,7 @@ interface LoadedChart {
   id?: string;
 }
 
-type MenuTab = 'local' | 'ksm' | 'cached';
+type MenuTab = 'local' | 'ksm' | 'cached' | 'cloud';
 
 interface KSMChart {
   id: string;
@@ -430,10 +437,12 @@ o=0
 `;
 
 const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
   const [charts, setCharts] = useState<LoadedChart[]>([]);
   const [cachedCharts, setCachedCharts] = useState<CachedChart[]>([]);
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
-  const [activeTab, setActiveTab] = useState<MenuTab>('local');
+  const [activeTab, setActiveTab] = useState<MenuTab>('cloud');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<GameSettings>(loadSettings());
   const [ksmSearch, setKsmSearch] = useState('');
@@ -447,10 +456,48 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
   const [ksmTotal, setKsmTotal] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Cloud state
+  const [cloudCharts, setCloudCharts] = useState<CloudChart[]>([]);
+  const [cloudScores, setCloudScores] = useState<Map<string, CloudScore>>(new Map());
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [cloudSearch, setCloudSearch] = useState('');
+  const [cloudSortField, setCloudSortField] = useState<SortField>('created_at');
+  const [cloudSortDir, setCloudSortDir] = useState<SortDir>('desc');
+  const [cloudSaving, setCloudSaving] = useState(false);
+  const [showSortMenu, setShowSortMenu] = useState(false);
+
   // Load cached charts on mount
   useEffect(() => {
     loadCachedCharts();
   }, []);
+
+  // Load cloud charts when tab is active and user is logged in
+  useEffect(() => {
+    if (activeTab === 'cloud' && user) {
+      loadCloudData();
+    }
+  }, [activeTab, user]);
+
+  const loadCloudData = async () => {
+    setCloudLoading(true);
+    try {
+      const [charts, scores] = await Promise.all([getCloudCharts(), getMyScores()]);
+      setCloudCharts(charts);
+      // Build best score per chart
+      const bestScores = new Map<string, CloudScore>();
+      for (const s of scores) {
+        const existing = bestScores.get(s.chart_id);
+        if (!existing || s.score > existing.score) {
+          bestScores.set(s.chart_id, s);
+        }
+      }
+      setCloudScores(bestScores);
+    } catch (err) {
+      console.error('Failed to load cloud data:', err);
+    } finally {
+      setCloudLoading(false);
+    }
+  };
 
   const loadCachedCharts = async () => {
     try {
@@ -459,6 +506,30 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     } catch (err) {
       console.error('Failed to load cached charts:', err);
     }
+  };
+
+  const handleSaveToCloud = async (cachedChart: CachedChart) => {
+    if (!user) return;
+    setCloudSaving(true);
+    try {
+      await saveChartToCloud(
+        cachedChart.kshContent,
+        cachedChart.chart,
+        cachedChart.sourceUrl,
+        cachedChart.jacketUrl,
+      );
+      await loadCloudData();
+    } catch (err) {
+      console.error('Failed to save to cloud:', err);
+    } finally {
+      setCloudSaving(false);
+    }
+  };
+
+  const handleDeleteCloud = async (id: string) => {
+    await deleteCloudChart(id);
+    await loadCloudData();
+    setSelectedIdx(-1);
   };
 
   const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -478,7 +549,6 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       }
     }
 
-    // Process ZIP files
     for (const zipFile of zipFiles) {
       try {
         const zip = await JSZip.loadAsync(zipFile);
@@ -510,7 +580,6 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       }
     }
 
-    // Process standalone KSH files
     kshFiles.forEach(f => {
       const reader = new FileReader();
       reader.onload = (ev) => {
@@ -546,7 +615,6 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     loadCachedCharts();
   };
 
-  // Fetch charts from Nautica with pagination
   const fetchNauticaPage = async (page: number, append: boolean = false) => {
     setKsmLoading(true);
     try {
@@ -555,7 +623,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       });
       if (error) throw error;
       if (data?.charts) {
-        const newCharts = append 
+        const newCharts = append
           ? [...ksmAllCharts, ...data.charts]
           : data.charts;
         setKsmAllCharts(newCharts);
@@ -586,7 +654,6 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     }
   };
 
-  // Client-side filtering
   const filterCharts = (charts: KSMChart[], query: string) => {
     if (!query.trim()) {
       setKsmResults(charts);
@@ -599,7 +666,6 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     ));
   };
 
-  // Handle search input
   const handleSearch = () => {
     if (!ksmFetched) {
       fetchLatestCharts();
@@ -608,7 +674,6 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     }
   };
 
-  // Update filter as user types (only if already fetched)
   useEffect(() => {
     if (ksmFetched) {
       filterCharts(ksmAllCharts, ksmSearch);
@@ -625,8 +690,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
 
       if (data?.kshContent) {
         const chart = parseKSH(data.kshContent);
-        
-        // Cache the chart
+
         const cached: CachedChart = {
           id: ksmChart.id,
           kshContent: data.kshContent,
@@ -666,14 +730,42 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     }
   };
 
-  const displayCharts = activeTab === 'cached' 
-    ? cachedCharts.map(c => ({ chart: c.chart, audioFile: null, fileName: c.title, source: 'cached' as const, id: c.id }))
-    : charts;
+  const getGradeColor = (grade: string) => {
+    if (grade === 'S') return '#FFD700';
+    if (grade.startsWith('AAA')) return '#FFD700';
+    if (grade.startsWith('AA')) return '#FF8800';
+    if (grade.startsWith('A')) return '#00CC66';
+    if (grade === 'B') return '#4488FF';
+    if (grade === 'C') return '#AA88FF';
+    return '#888';
+  };
+
+  // Cloud charts filtered and sorted
+  const filteredCloudCharts = (() => {
+    let filtered = cloudCharts;
+    if (cloudSearch.trim()) {
+      const q = cloudSearch.toLowerCase();
+      filtered = filtered.filter(c =>
+        c.title.toLowerCase().includes(q) ||
+        c.artist.toLowerCase().includes(q)
+      );
+    }
+    return sortCloudCharts(filtered, cloudScores, cloudSortField, cloudSortDir);
+  })();
+
+  const sortOptions: { field: SortField; label: string }[] = [
+    { field: 'created_at', label: 'Date Added' },
+    { field: 'title', label: 'Title' },
+    { field: 'artist', label: 'Artist' },
+    { field: 'level', label: 'Level' },
+    { field: 'score', label: 'Score' },
+    { field: 'grade', label: 'Grade' },
+  ];
 
   return (
     <div className="min-h-screen flex flex-col items-center p-8"
       style={{ background: 'linear-gradient(135deg, #06060e 0%, #0d0d20 50%, #0a0a18 100%)' }}>
-      
+
       {/* Header */}
       <div className="w-full max-w-2xl flex items-center justify-between mb-8">
         <div>
@@ -689,13 +781,34 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
             SOUND VOLTEX INSPIRED RHYTHM GAME
           </p>
         </div>
-        <button
-          onClick={() => setSettingsOpen(true)}
-          className="p-3 rounded-lg hover:bg-white/5 transition-colors"
-          style={{ border: '1px solid #222' }}
-        >
-          <Settings className="w-5 h-5" style={{ color: '#667' }} />
-        </button>
+        <div className="flex items-center gap-2">
+          {user ? (
+            <button
+              onClick={signOut}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs hover:bg-white/5 transition-colors"
+              style={{ border: '1px solid #222', color: '#667' }}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Sign Out
+            </button>
+          ) : (
+            <button
+              onClick={() => navigate('/auth')}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs hover:bg-white/5 transition-colors"
+              style={{ border: '1px solid #00BBFF33', color: '#00BBFF' }}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              Sign In
+            </button>
+          )}
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className="p-3 rounded-lg hover:bg-white/5 transition-colors"
+            style={{ border: '1px solid #222' }}
+          >
+            <Settings className="w-5 h-5" style={{ color: '#667' }} />
+          </button>
+        </div>
       </div>
 
       {/* Controls info */}
@@ -739,8 +852,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       </div>
 
       {/* Tab navigation */}
-      <div className="w-full max-w-2xl flex gap-1 mb-6">
+      <div className="w-full max-w-2xl flex gap-1 mb-6 overflow-x-auto">
         {[
+          { id: 'cloud' as MenuTab, label: 'Cloud', icon: <Cloud className="w-3.5 h-3.5" /> },
           { id: 'local' as MenuTab, label: 'Local Import', icon: null },
           { id: 'ksm' as MenuTab, label: 'Nautica', icon: <Download className="w-3.5 h-3.5" /> },
           { id: 'cached' as MenuTab, label: `Cached (${cachedCharts.length})`, icon: <HardDrive className="w-3.5 h-3.5" /> },
@@ -748,7 +862,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
           <button
             key={tab.id}
             onClick={() => { setActiveTab(tab.id); setSelectedIdx(-1); }}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold tracking-wider transition-all"
+            className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold tracking-wider transition-all whitespace-nowrap"
             style={{
               background: activeTab === tab.id ? '#00BBFF15' : 'transparent',
               color: activeTab === tab.id ? '#00BBFF' : '#556',
@@ -763,6 +877,166 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
 
       {/* Tab content */}
       <div className="w-full max-w-2xl">
+
+        {/* ===== CLOUD TAB ===== */}
+        {activeTab === 'cloud' && (
+          <>
+            {!user ? (
+              <div className="text-center py-16">
+                <Cloud className="w-10 h-10 mx-auto mb-4" style={{ color: '#334' }} />
+                <p className="text-sm mb-4" style={{ color: '#556' }}>Sign in to save and browse your charts in the cloud.</p>
+                <Button
+                  onClick={() => navigate('/auth')}
+                  className="px-6 py-2.5 font-bold tracking-wider text-sm"
+                  style={{ background: 'linear-gradient(135deg, #00BBFF, #0088CC)', border: 'none', color: '#FFF' }}
+                >
+                  SIGN IN
+                </Button>
+              </div>
+            ) : (
+              <>
+                {/* Search + Sort bar */}
+                <div className="flex gap-2 mb-4">
+                  <input
+                    type="text"
+                    value={cloudSearch}
+                    onChange={e => setCloudSearch(e.target.value)}
+                    placeholder="Search by title or artist..."
+                    className="flex-1 px-4 py-2.5 rounded-lg text-sm"
+                    style={{ background: '#111', border: '1px solid #222', color: '#FFF', outline: 'none' }}
+                  />
+                  <div className="relative">
+                    <button
+                      onClick={() => setShowSortMenu(!showSortMenu)}
+                      className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs"
+                      style={{ background: '#111', border: '1px solid #222', color: '#889' }}
+                    >
+                      <ArrowUpDown className="w-3.5 h-3.5" />
+                      {sortOptions.find(o => o.field === cloudSortField)?.label}
+                      <ChevronDown className="w-3 h-3" />
+                    </button>
+                    {showSortMenu && (
+                      <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[160px]"
+                        style={{ background: '#1a1a2e', border: '1px solid #222' }}>
+                        {sortOptions.map(opt => (
+                          <button
+                            key={opt.field}
+                            onClick={() => {
+                              if (cloudSortField === opt.field) {
+                                setCloudSortDir(d => d === 'asc' ? 'desc' : 'asc');
+                              } else {
+                                setCloudSortField(opt.field);
+                                setCloudSortDir(opt.field === 'created_at' || opt.field === 'score' ? 'desc' : 'asc');
+                              }
+                              setShowSortMenu(false);
+                            }}
+                            className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors flex items-center justify-between"
+                            style={{ color: cloudSortField === opt.field ? '#00BBFF' : '#889' }}
+                          >
+                            {opt.label}
+                            {cloudSortField === opt.field && (
+                              <span className="text-[10px]">{cloudSortDir === 'asc' ? '↑' : '↓'}</span>
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {cloudLoading ? (
+                  <div className="text-center py-12">
+                    <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2" style={{ color: '#00BBFF' }} />
+                    <p className="text-xs" style={{ color: '#556' }}>Loading cloud charts...</p>
+                  </div>
+                ) : filteredCloudCharts.length > 0 ? (
+                  <div className="flex flex-col gap-2">
+                    {filteredCloudCharts.map((c, i) => {
+                      const bestScore = cloudScores.get(c.id);
+                      return (
+                        <button
+                          key={c.id}
+                          onClick={() => setSelectedIdx(i)}
+                          className="w-full text-left p-4 rounded-lg transition-all"
+                          style={{
+                            background: selectedIdx === i ? 'rgba(0, 187, 255, 0.1)' : 'rgba(20, 20, 40, 0.6)',
+                            border: `1px solid ${selectedIdx === i ? '#00BBFF44' : '#222'}`,
+                          }}
+                        >
+                          <div className="flex justify-between items-start">
+                            <div className="flex-1 min-w-0">
+                              <div className="font-bold text-white text-sm truncate">{c.title}</div>
+                              <div className="text-xs mt-1 truncate" style={{ color: '#889' }}>{c.artist}</div>
+                            </div>
+                            <div className="flex items-center gap-2 ml-3 shrink-0">
+                              {bestScore && (
+                                <div className="text-right mr-2">
+                                  <div className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>
+                                    {bestScore.grade}
+                                  </div>
+                                  <div className="text-[10px] font-mono" style={{ color: '#667' }}>
+                                    {bestScore.score.toString().padStart(8, '0')}
+                                  </div>
+                                </div>
+                              )}
+                              <span className="text-xs font-bold px-2 py-0.5 rounded"
+                                style={{ background: getDiffColor(c.difficulty) + '22', color: getDiffColor(c.difficulty) }}>
+                                {c.difficulty || 'NOV'}
+                              </span>
+                              <span className="text-xs font-bold" style={{ color: getDiffColor(c.difficulty) }}>
+                                Lv.{c.level}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="text-xs mt-2 flex items-center gap-2" style={{ color: '#556' }}>
+                            {c.note_count} notes · {c.bpm} BPM
+                            {bestScore?.cleared && <span style={{ color: '#00FF88' }}>✓ CLEAR</span>}
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {selectedIdx >= 0 && selectedIdx < filteredCloudCharts.length && (
+                      <div className="flex gap-2 mt-4">
+                        <Button
+                          onClick={() => {
+                            const cc = filteredCloudCharts[selectedIdx];
+                            const chart = parseCloudChart(cc);
+                            onStartGame(chart, null, cc.id);
+                          }}
+                          className="flex-1 py-3 font-bold tracking-wider"
+                          style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}
+                        >
+                          START GAME
+                        </Button>
+                        {filteredCloudCharts[selectedIdx].user_id === user.id && (
+                          <Button
+                            onClick={() => handleDeleteCloud(filteredCloudCharts[selectedIdx].id)}
+                            className="px-4 py-3"
+                            style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-center py-12">
+                    <Cloud className="w-8 h-8 mx-auto mb-3" style={{ color: '#334' }} />
+                    <p className="text-sm" style={{ color: '#556' }}>
+                      {cloudSearch ? `No charts matching "${cloudSearch}"` : 'No charts saved yet.'}
+                    </p>
+                    <p className="text-xs mt-1" style={{ color: '#334' }}>
+                      Download charts from Nautica and save them to the cloud from the Cached tab.
+                    </p>
+                  </div>
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        {/* ===== LOCAL TAB ===== */}
         {activeTab === 'local' && (
           <>
             <div className="mb-6 flex flex-col items-center gap-4">
@@ -820,6 +1094,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
           </>
         )}
 
+        {/* ===== NAUTICA TAB ===== */}
         {activeTab === 'ksm' && (
           <>
             <div className="flex gap-2 mb-4">
@@ -932,6 +1207,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
           </>
         )}
 
+        {/* ===== CACHED TAB ===== */}
         {activeTab === 'cached' && (
           <>
             {cachedCharts.length > 0 ? (
@@ -952,12 +1228,24 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                         getDiffColor={getDiffColor}
                       />
                     </div>
-                    <button
-                      onClick={() => handleDeleteCached(c.id)}
-                      className="p-2 rounded hover:bg-red-500/10 transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" style={{ color: '#FF4444' }} />
-                    </button>
+                    <div className="flex flex-col gap-1">
+                      {user && (
+                        <button
+                          onClick={() => handleSaveToCloud(c)}
+                          disabled={cloudSaving}
+                          className="p-2 rounded hover:bg-blue-500/10 transition-colors"
+                          title="Save to cloud"
+                        >
+                          <Upload className="w-4 h-4" style={{ color: '#00BBFF' }} />
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleDeleteCached(c.id)}
+                        className="p-2 rounded hover:bg-red-500/10 transition-colors"
+                      >
+                        <Trash2 className="w-4 h-4" style={{ color: '#FF4444' }} />
+                      </button>
+                    </div>
                   </div>
                 ))}
                 {selectedIdx >= 0 && selectedIdx < cachedCharts.length && (
@@ -975,7 +1263,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                 <HardDrive className="w-8 h-8 mx-auto mb-3" style={{ color: '#334' }} />
                 <p className="text-sm" style={{ color: '#556' }}>No cached charts yet.</p>
                 <p className="text-xs mt-1" style={{ color: '#334' }}>
-                  Download charts from KSM.dev or import local files.
+                  Download charts from Nautica or import local files.
                 </p>
               </div>
             )}
