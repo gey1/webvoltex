@@ -16,7 +16,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 interface SongSelectProps {
-  onStartGame: (chart: Chart, audioFile: File | null, cloudChartId?: string) => void;
+  onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string) => void;
 }
 
 interface LoadedChart {
@@ -457,6 +457,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
   const [ksmLastPage, setKsmLastPage] = useState(1);
   const [ksmTotal, setKsmTotal] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   // Cloud state
   const [cloudCharts, setCloudCharts] = useState<CloudChart[]>([]);
@@ -540,6 +541,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
 
     const kshFiles: File[] = [];
     let audioFile: File | null = null;
+    let jacketFile: File | null = null;
     const zipFiles: File[] = [];
 
     for (let i = 0; i < files.length; i++) {
@@ -548,13 +550,19 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       else if (f.name.endsWith('.zip')) zipFiles.push(f);
       else if (f.type.startsWith('audio/') || f.name.match(/\.(ogg|mp3|wav|m4a|flac)$/i)) {
         audioFile = f;
+      } else if (f.type.startsWith('image/') || f.name.match(/\.(png|jpg|jpeg|bmp|gif|webp)$/i)) {
+        jacketFile = f;
       }
     }
+
+    // Create jacket URL from file
+    const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : null;
 
     for (const zipFile of zipFiles) {
       try {
         const zip = await JSZip.loadAsync(zipFile);
         let zipAudio: File | null = null;
+        let zipJacketUrl: string | null = null;
         const zipKshContents: { name: string; content: string }[] = [];
 
         for (const [path, entry] of Object.entries(zip.files)) {
@@ -566,13 +574,16 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
           } else if (name.match(/\.(ogg|mp3|wav|m4a|flac)$/i)) {
             const blob = await entry.async('blob');
             zipAudio = new File([blob], name, { type: `audio/${name.split('.').pop()}` });
+          } else if (name.match(/\.(png|jpg|jpeg|bmp|gif|webp)$/i)) {
+            const blob = await entry.async('blob');
+            zipJacketUrl = URL.createObjectURL(blob);
           }
         }
 
         for (const { name, content } of zipKshContents) {
           try {
             const chart = parseKSH(content);
-            setCharts(prev => [...prev, { chart, audioFile: zipAudio, fileName: name, source: 'local', kshContent: content }]);
+            setCharts(prev => [...prev, { chart, audioFile: zipAudio, fileName: name, source: 'local', kshContent: content, jacketUrl: zipJacketUrl || undefined }]);
           } catch (err) {
             console.error(`Failed to parse KSH from zip: ${name}`, err);
           }
@@ -582,13 +593,14 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       }
     }
 
+    // For folder imports: try to find jacket by name from ksh meta
     kshFiles.forEach(f => {
       const reader = new FileReader();
       reader.onload = (ev) => {
         const content = ev.target?.result as string;
         try {
           const chart = parseKSH(content);
-          setCharts(prev => [...prev, { chart, audioFile, fileName: f.name, source: 'local', kshContent: content }]);
+          setCharts(prev => [...prev, { chart, audioFile, fileName: f.name, source: 'local', kshContent: content, jacketUrl: jacketUrl || undefined }]);
         } catch (err) {
           console.error('Failed to parse KSH:', err);
         }
@@ -1003,7 +1015,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                           onClick={() => {
                             const cc = filteredCloudCharts[selectedIdx];
                             const chart = parseCloudChart(cc);
-                            onStartGame(chart, null, cc.id);
+                            onStartGame(chart, null, cc.id, cc.jacket_url || undefined);
                           }}
                           className="flex-1 py-3 font-bold tracking-wider"
                           style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}
@@ -1045,20 +1057,37 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept=".ksh,.zip,.ogg,.mp3,.wav,.m4a,.flac"
+                accept=".ksh,.zip,.ogg,.mp3,.wav,.m4a,.flac,.png,.jpg,.jpeg,.bmp,.gif,.webp"
                 multiple
                 onChange={handleFileImport}
                 className="hidden"
               />
-              <Button
-                onClick={() => fileInputRef.current?.click()}
-                className="px-8 py-3 rounded-lg font-bold tracking-wider"
-                style={{ background: 'linear-gradient(135deg, #00BBFF, #0088CC)', border: 'none', color: '#FFF' }}
-              >
-                IMPORT .KSH / .ZIP CHART
-              </Button>
+              <input
+                ref={folderInputRef}
+                type="file"
+                /* @ts-ignore */
+                {...{ webkitdirectory: '', directory: '' } as any}
+                onChange={handleFileImport}
+                className="hidden"
+              />
+              <div className="flex gap-3">
+                <Button
+                  onClick={() => fileInputRef.current?.click()}
+                  className="px-6 py-3 rounded-lg font-bold tracking-wider"
+                  style={{ background: 'linear-gradient(135deg, #00BBFF, #0088CC)', border: 'none', color: '#FFF' }}
+                >
+                  IMPORT FILES
+                </Button>
+                <Button
+                  onClick={() => folderInputRef.current?.click()}
+                  className="px-6 py-3 rounded-lg font-bold tracking-wider"
+                  style={{ background: 'linear-gradient(135deg, #8844FF, #6622CC)', border: 'none', color: '#FFF' }}
+                >
+                  IMPORT FOLDER
+                </Button>
+              </div>
               <p className="text-xs" style={{ color: '#445' }}>
-                Select .ksh, .zip chart packages, or audio files
+                Select .ksh, .zip, audio, or import an entire chart folder
               </p>
             </div>
 
@@ -1085,7 +1114,10 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                 {selectedIdx >= 0 && selectedIdx < charts.length && (
                   <div className="flex gap-2 mt-4">
                     <Button
-                      onClick={() => onStartGame(charts[selectedIdx].chart, charts[selectedIdx].audioFile)}
+                      onClick={() => {
+                        const c = charts[selectedIdx];
+                        onStartGame(c.chart, c.audioFile, undefined, c.jacketUrl);
+                      }}
                       className="flex-1 py-3 font-bold tracking-wider"
                       style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}
                     >
