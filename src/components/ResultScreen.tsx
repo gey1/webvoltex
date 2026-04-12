@@ -1,16 +1,23 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { GameState, calculateScore, calculateExScore, getGrade, getTotalObjects, CategoryJudgments } from '@/lib/gameEngine';
 import { Chart } from '@/lib/kshParser';
 import { Button } from '@/components/ui/button';
+import { saveScore } from '@/lib/cloudCharts';
+import { useAuth } from '@/hooks/useAuth';
 
 interface ResultScreenProps {
   state: GameState;
   chart: Chart;
+  cloudChartId?: string | null;
   onReplay: () => void;
   onBack: () => void;
 }
 
-const ResultScreen: React.FC<ResultScreenProps> = ({ state, chart, onReplay, onBack }) => {
+const ResultScreen: React.FC<ResultScreenProps> = ({ state, chart, cloudChartId, onReplay, onBack }) => {
+  const { user } = useAuth();
+  const [scoreSaved, setScoreSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
   const totalObjects = getTotalObjects(state);
   const score = calculateScore(state, totalObjects);
   const grade = getGrade(score);
@@ -22,6 +29,17 @@ const ResultScreen: React.FC<ResultScreenProps> = ({ state, chart, onReplay, onB
   const meanDeviation = state.timingDeviations.length > 0
     ? state.timingDeviations.reduce((a, b) => a + b, 0) / state.timingDeviations.length
     : 0;
+
+  // Auto-save score to cloud
+  useEffect(() => {
+    if (user && cloudChartId && !scoreSaved && !saving) {
+      setSaving(true);
+      saveScore(cloudChartId, state, chart).then(ok => {
+        setScoreSaved(ok);
+        setSaving(false);
+      });
+    }
+  }, [user, cloudChartId]);
 
   const gradeColors: Record<string, string> = {
     'S': '#FFD700', 'AAA+': '#FFD700', 'AAA': '#FFD700',
@@ -45,6 +63,8 @@ const ResultScreen: React.FC<ResultScreenProps> = ({ state, chart, onReplay, onB
         <div className="text-sm" style={{ color: '#667' }}>
           {chart.meta.title} — {chart.meta.artist}
         </div>
+        {saving && <div className="text-xs mt-1" style={{ color: '#00BBFF' }}>Saving score...</div>}
+        {scoreSaved && <div className="text-xs mt-1" style={{ color: '#00FF88' }}>Score saved to cloud ✓</div>}
       </div>
 
       {/* Grade + Score row */}
@@ -66,7 +86,7 @@ const ResultScreen: React.FC<ResultScreenProps> = ({ state, chart, onReplay, onB
         </div>
       </div>
 
-      {/* Accuracy Table: CHIP / LONG / TSUMAMI */}
+      {/* Accuracy Table */}
       <div className="mb-6 w-full max-w-lg">
         <table className="w-full text-sm font-mono" style={{ borderCollapse: 'collapse' }}>
           <thead>
@@ -94,7 +114,6 @@ const ResultScreen: React.FC<ResultScreenProps> = ({ state, chart, onReplay, onB
                 <td className="text-right py-2 px-2" style={{ color: '#889' }}>{catTotal(row.data)}</td>
               </tr>
             ))}
-            {/* Totals row */}
             <tr style={{ borderTop: '2px solid #334' }}>
               <td className="py-2 px-3 font-bold" style={{ color: '#AAB' }}>TOTAL</td>
               <td className="text-right py-2 px-2 font-bold" style={{ color: '#FFFF00' }}>{state.judgments['S-CRITICAL']}</td>
