@@ -740,13 +740,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     // Camera transform
     const camState = getCameraState(cameraEventsRef.current, currentTime, cameraGroupedRef.current || undefined);
     
-    // Update laser-induced roll
+    // Update laser-induced roll using target positions (USC style)
     const laserState = laserStateRef.current;
+    const now = performance.now();
+    const renderDt = lastGameLoopTimeRef.current > 0 ? Math.min((now - lastGameLoopTimeRef.current) / 1000, 0.1) : 1/60;
     laserRollRef.current = updateLaserRoll(
       laserRollRef.current,
       laserState.laserActive,
-      [laserState.cursorPositions[0], laserState.cursorPositions[1]],
-      1 / 60
+      laserState.targetPositions,
+      renderDt
     );
     
     const camTransform = cameraToTransform(camState, laserRollRef.current.currentRoll);
