@@ -165,45 +165,48 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     ctx.fillStyle = '#06060e';
     ctx.fillRect(0, 0, HW_W, HW_H);
 
-    // Highway background
-    const grad = ctx.createLinearGradient(HIGHWAY_X, 0, HIGHWAY_X, HW_H);
-    grad.addColorStop(0, 'rgba(8, 8, 20, 0.7)');
-    grad.addColorStop(0.5, 'rgba(12, 12, 28, 0.9)');
-    grad.addColorStop(1, 'rgba(6, 6, 18, 0.95)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(HIGHWAY_X, 0, HIGHWAY_W, HW_H);
+    // Full track background (including laser lanes)
+    const trackGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X, HW_H);
+    trackGrad.addColorStop(0, 'rgba(8, 8, 20, 0.7)');
+    trackGrad.addColorStop(0.5, 'rgba(12, 12, 28, 0.9)');
+    trackGrad.addColorStop(1, 'rgba(6, 6, 18, 0.95)');
+    ctx.fillStyle = trackGrad;
+    ctx.fillRect(TRACK_X, 0, TRACK_W, HW_H);
+
+    // Laser lane tint (subtle colored gutters)
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = '#00BBFF';
+    ctx.fillRect(TRACK_X, 0, LANE_W, HW_H);
+    ctx.fillStyle = '#FF00AA';
+    ctx.fillRect(TRACK_X + TRACK_W - LANE_W, 0, LANE_W, HW_H);
+    ctx.globalAlpha = 1;
 
     // ─── Barlines (measure lines + beat lines) ───
-    // Barlines should appear at the far end of the highway and scroll towards the judgment line
     if (chart.bpmChanges.length > 0) {
       const bpm = getCurrentBPM(currentTime);
       const beatInterval = 60000 / bpm;
       const firstBeat = Math.floor((currentTime) / beatInterval) * beatInterval;
 
-      // Render barlines across the full visible range (from far end to judgment line)
       for (let t = firstBeat - beatInterval; t <= currentTime + VISIBLE_MS + beatInterval; t += beatInterval) {
         const y = JUDGE_Y - (t - currentTime) * scrollSpeed;
         if (y < -10 || y > HW_H) continue;
 
-        // Check if this is a measure line
         const beatInMeasure = Math.round(t / beatInterval) % 4;
         if (beatInMeasure === 0) {
-          // Measure barline - bright and thick
           ctx.strokeStyle = 'rgba(200, 200, 255, 0.5)';
           ctx.lineWidth = 2;
         } else {
-          // Beat line - subtle
           ctx.strokeStyle = 'rgba(40, 40, 80, 0.35)';
           ctx.lineWidth = 1;
         }
         ctx.beginPath();
-        ctx.moveTo(HIGHWAY_X, y);
-        ctx.lineTo(HIGHWAY_X + HIGHWAY_W, y);
+        ctx.moveTo(TRACK_X, y);
+        ctx.lineTo(TRACK_X + TRACK_W, y);
         ctx.stroke();
       }
     }
 
-    // Lane dividers
+    // Lane dividers — BT lane separators
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
       const x = HIGHWAY_X + i * (HIGHWAY_W / 4);
@@ -211,14 +214,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.beginPath();
       ctx.moveTo(x, 0); ctx.lineTo(x, HW_H); ctx.stroke();
     }
+    // Center divider
     ctx.strokeStyle = 'rgba(255, 102, 0, 0.15)';
     ctx.beginPath();
     ctx.moveTo(HIGHWAY_X + HIGHWAY_W / 2, 0);
     ctx.lineTo(HIGHWAY_X + HIGHWAY_W / 2, HW_H);
     ctx.stroke();
 
-    // Highway border glow
-    for (const side of [HIGHWAY_X, HIGHWAY_X + HIGHWAY_W]) {
+    // Track outer border glow
+    for (const side of [TRACK_X, TRACK_X + TRACK_W]) {
       const borderGrad = ctx.createLinearGradient(0, 0, 0, HW_H);
       borderGrad.addColorStop(0, 'rgba(0, 187, 255, 0.05)');
       borderGrad.addColorStop(0.8, 'rgba(0, 187, 255, 0.3)');
