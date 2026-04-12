@@ -981,34 +981,37 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                             {c.jacket_url && (
                               <img src={c.jacket_url} alt="" className="w-12 h-12 rounded object-cover shrink-0" />
                             )}
-                            <div className="flex justify-between items-start flex-1 min-w-0">
                             <div className="flex-1 min-w-0">
-                              <div className="font-bold text-white text-sm truncate">{c.title}</div>
-                              <div className="text-xs mt-1 truncate" style={{ color: '#889' }}>{c.artist}</div>
-                            </div>
-                            <div className="flex items-center gap-2 ml-3 shrink-0">
-                              {bestScore && (
-                                <div className="text-right mr-2">
-                                  <div className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>
-                                    {bestScore.grade}
-                                  </div>
-                                  <div className="text-[10px] font-mono" style={{ color: '#667' }}>
-                                    {bestScore.score.toString().padStart(8, '0')}
-                                  </div>
+                              <div className="flex justify-between items-start">
+                                <div className="flex-1 min-w-0">
+                                  <div className="font-bold text-white text-sm truncate">{c.title}</div>
+                                  <div className="text-xs mt-1 truncate" style={{ color: '#889' }}>{c.artist}</div>
                                 </div>
-                              )}
-                              <span className="text-xs font-bold px-2 py-0.5 rounded"
-                                style={{ background: getDiffColor(c.difficulty) + '22', color: getDiffColor(c.difficulty) }}>
-                                {c.difficulty || 'NOV'}
-                              </span>
-                              <span className="text-xs font-bold" style={{ color: getDiffColor(c.difficulty) }}>
-                                Lv.{c.level}
-                              </span>
+                                <div className="flex items-center gap-2 ml-3 shrink-0">
+                                  {bestScore && (
+                                    <div className="text-right mr-2">
+                                      <div className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>
+                                        {bestScore.grade}
+                                      </div>
+                                      <div className="text-[10px] font-mono" style={{ color: '#667' }}>
+                                        {bestScore.score.toString().padStart(8, '0')}
+                                      </div>
+                                    </div>
+                                  )}
+                                  <span className="text-xs font-bold px-2 py-0.5 rounded"
+                                    style={{ background: getDiffColor(c.difficulty) + '22', color: getDiffColor(c.difficulty) }}>
+                                    {c.difficulty || 'NOV'}
+                                  </span>
+                                  <span className="text-xs font-bold" style={{ color: getDiffColor(c.difficulty) }}>
+                                    Lv.{c.level}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="text-xs mt-2 flex items-center gap-2" style={{ color: '#556' }}>
+                                {c.note_count} notes · {c.bpm} BPM
+                                {bestScore?.cleared && <span style={{ color: '#00FF88' }}>✓ CLEAR</span>}
+                              </div>
                             </div>
-                          </div>
-                          <div className="text-xs mt-2 flex items-center gap-2" style={{ color: '#556' }}>
-                            {c.note_count} notes · {c.bpm} BPM
-                            {bestScore?.cleared && <span style={{ color: '#00FF88' }}>✓ CLEAR</span>}
                           </div>
                         </button>
                       );
