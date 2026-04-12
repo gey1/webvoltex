@@ -405,9 +405,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.globalAlpha = 1;
     }
 
-    // Notes
+    // Notes - draw FX first, then BT on top so BT remains readable when overlapping
+    // Pass 1: FX notes (lanes 4-5)
     for (let i = 0; i < chart.notes.length; i++) {
       const note = chart.notes[i];
+      if (note.lane < 4) continue;
       if (state.noteStates.has(i)) continue;
       const noteEndTime = note.time + note.duration;
       if (noteEndTime < currentTime - 200) continue;
@@ -417,59 +419,65 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       const w = getLaneW(note.lane);
 
       if (note.duration > 0) {
-        // Hold note
         const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
         const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
         const cTop = Math.max(0, yTop), cBot = Math.min(HW_H, yBot);
 
-        if (note.lane < 4) {
-          // BT hold - white translucent body
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-          ctx.fillRect(x, cTop, w, cBot - cTop);
-          ctx.strokeStyle = 'rgba(200, 220, 255, 0.5)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(x, cTop, w, cBot - cTop);
-          if (yTop > 0) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yTop, w, 5); }
-          if (yBot < HW_H) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yBot - 5, w, 5); }
-        } else {
-          // FX hold - distinct orange fill with glow, wider appearance
-          const fxGrad = ctx.createLinearGradient(x, 0, x + w, 0);
-          fxGrad.addColorStop(0, 'rgba(255, 120, 0, 0.45)');
-          fxGrad.addColorStop(0.5, 'rgba(255, 160, 40, 0.55)');
-          fxGrad.addColorStop(1, 'rgba(255, 120, 0, 0.45)');
-          ctx.fillStyle = fxGrad;
-          ctx.fillRect(x - 1, cTop, w + 2, cBot - cTop);
-
-          // Orange border
-          ctx.strokeStyle = 'rgba(255, 140, 40, 0.8)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(x - 1, cTop, w + 2, cBot - cTop);
-
-          // Bright caps
-          if (yTop > 0) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yTop, w + 2, 6); }
-          if (yBot < HW_H) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yBot - 6, w + 2, 6); }
-
-          // Inner highlight stripe
-          ctx.fillStyle = 'rgba(255, 200, 100, 0.15)';
-          ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
-        }
+        const fxGrad = ctx.createLinearGradient(x, 0, x + w, 0);
+        fxGrad.addColorStop(0, 'rgba(255, 120, 0, 0.45)');
+        fxGrad.addColorStop(0.5, 'rgba(255, 160, 40, 0.55)');
+        fxGrad.addColorStop(1, 'rgba(255, 120, 0, 0.45)');
+        ctx.fillStyle = fxGrad;
+        ctx.fillRect(x - 1, cTop, w + 2, cBot - cTop);
+        ctx.strokeStyle = 'rgba(255, 140, 40, 0.8)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x - 1, cTop, w + 2, cBot - cTop);
+        if (yTop > 0) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yTop, w + 2, 6); }
+        if (yBot < HW_H) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yBot - 6, w + 2, 6); }
+        ctx.fillStyle = 'rgba(255, 200, 100, 0.15)';
+        ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
       } else {
-        // Chip note
         const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
         if (y < -20 || y > HW_H + 20) continue;
-        if (note.lane < 4) {
-          ctx.fillStyle = '#E8F0FF';
-          ctx.shadowColor = '#5588FF';
-          ctx.shadowBlur = 6;
-          ctx.fillRect(x, y - 4, w, 8);
-          ctx.shadowBlur = 0;
-        } else {
-          ctx.fillStyle = '#FF7722';
-          ctx.shadowColor = '#FF9944';
-          ctx.shadowBlur = 8;
-          ctx.fillRect(x, y - 6, w, 12);
-          ctx.shadowBlur = 0;
-        }
+        ctx.fillStyle = '#FF7722';
+        ctx.shadowColor = '#FF9944';
+        ctx.shadowBlur = 8;
+        ctx.fillRect(x, y - 6, w, 12);
+        ctx.shadowBlur = 0;
+      }
+    }
+    // Pass 2: BT notes (lanes 0-3) on top
+    for (let i = 0; i < chart.notes.length; i++) {
+      const note = chart.notes[i];
+      if (note.lane >= 4) continue;
+      if (state.noteStates.has(i)) continue;
+      const noteEndTime = note.time + note.duration;
+      if (noteEndTime < currentTime - 200) continue;
+      if (note.time > currentTime + VISIBLE_MS) continue;
+
+      const x = getLaneX(note.lane);
+      const w = getLaneW(note.lane);
+
+      if (note.duration > 0) {
+        const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
+        const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
+        const cTop = Math.max(0, yTop), cBot = Math.min(HW_H, yBot);
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+        ctx.fillRect(x, cTop, w, cBot - cTop);
+        ctx.strokeStyle = 'rgba(200, 220, 255, 0.5)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, cTop, w, cBot - cTop);
+        if (yTop > 0) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yTop, w, 5); }
+        if (yBot < HW_H) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yBot - 5, w, 5); }
+      } else {
+        const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
+        if (y < -20 || y > HW_H + 20) continue;
+        ctx.fillStyle = '#E8F0FF';
+        ctx.shadowColor = '#5588FF';
+        ctx.shadowBlur = 6;
+        ctx.fillRect(x, y - 4, w, 8);
+        ctx.shadowBlur = 0;
       }
     }
 
