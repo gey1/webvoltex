@@ -445,20 +445,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       }
     }
 
-    // Judgment line
-    const jLineGrad = ctx.createLinearGradient(HIGHWAY_X, 0, HIGHWAY_X + HIGHWAY_W, 0);
+    // Judgment line — spans full track including laser lanes
+    const jLineGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X + TRACK_W, 0);
     jLineGrad.addColorStop(0, '#00BBFF');
     jLineGrad.addColorStop(0.5, '#FF1155');
     jLineGrad.addColorStop(1, '#FF00AA');
     ctx.fillStyle = jLineGrad;
     ctx.shadowColor = '#FF1155';
     ctx.shadowBlur = 12;
-    ctx.fillRect(HIGHWAY_X - 3, JUDGE_Y - 2, HIGHWAY_W + 6, 4);
+    ctx.fillRect(TRACK_X - 3, JUDGE_Y - 2, TRACK_W + 6, 4);
     ctx.shadowBlur = 0;
 
-    // Knob cursors
+    // Knob cursors — use laser coordinate mapping
     for (let side = 0; side < 2; side++) {
-      const knobX = HIGHWAY_X + laserState.cursorPositions[side] * HIGHWAY_W;
+      const knobX = laserToX(laserState.cursorPositions[side]);
       const color = side === 0 ? '#00BBFF' : '#FF00AA';
       const isActive = laserState.laserActive[side];
       const isHit = laserState.laserHit[side];
@@ -466,7 +466,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       if (isActive) {
         const expected = getLaserValueAtTime(chart.lasers, side, currentTime);
         if (expected !== null) {
-          const expX = HIGHWAY_X + expected * HIGHWAY_W;
+          const expX = laserToX(expected);
           ctx.strokeStyle = color; ctx.globalAlpha = 0.3; ctx.lineWidth = 2;
           ctx.setLineDash([4, 4]);
           ctx.beginPath(); ctx.moveTo(expX, JUDGE_Y - 15); ctx.lineTo(expX, JUDGE_Y + 15); ctx.stroke();
