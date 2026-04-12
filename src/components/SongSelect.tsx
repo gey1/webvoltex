@@ -25,6 +25,7 @@ interface LoadedChart {
   fileName: string;
   source: 'local' | 'ksm' | 'cached';
   id?: string;
+  kshContent?: string;
 }
 
 type MenuTab = 'local' | 'ksm' | 'cached' | 'cloud';
@@ -570,7 +571,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
         for (const { name, content } of zipKshContents) {
           try {
             const chart = parseKSH(content);
-            setCharts(prev => [...prev, { chart, audioFile: zipAudio, fileName: name, source: 'local' }]);
+            setCharts(prev => [...prev, { chart, audioFile: zipAudio, fileName: name, source: 'local', kshContent: content }]);
           } catch (err) {
             console.error(`Failed to parse KSH from zip: ${name}`, err);
           }
@@ -586,7 +587,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
         const content = ev.target?.result as string;
         try {
           const chart = parseKSH(content);
-          setCharts(prev => [...prev, { chart, audioFile, fileName: f.name, source: 'local' }]);
+          setCharts(prev => [...prev, { chart, audioFile, fileName: f.name, source: 'local', kshContent: content }]);
         } catch (err) {
           console.error('Failed to parse KSH:', err);
         }
@@ -1081,13 +1082,37 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                   ))}
                 </div>
                 {selectedIdx >= 0 && selectedIdx < charts.length && (
-                  <Button
-                    onClick={() => onStartGame(charts[selectedIdx].chart, charts[selectedIdx].audioFile)}
-                    className="w-full mt-4 py-3 font-bold tracking-wider"
-                    style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}
-                  >
-                    START GAME
-                  </Button>
+                  <div className="flex gap-2 mt-4">
+                    <Button
+                      onClick={() => onStartGame(charts[selectedIdx].chart, charts[selectedIdx].audioFile)}
+                      className="flex-1 py-3 font-bold tracking-wider"
+                      style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}
+                    >
+                      START GAME
+                    </Button>
+                    {user && charts[selectedIdx].kshContent && (
+                      <Button
+                        onClick={async () => {
+                          const c = charts[selectedIdx];
+                          if (!c.kshContent) return;
+                          setCloudSaving(true);
+                          try {
+                            await saveChartToCloud(c.kshContent, c.chart);
+                            await loadCloudData();
+                          } catch (err) {
+                            console.error('Failed to save to cloud:', err);
+                          } finally {
+                            setCloudSaving(false);
+                          }
+                        }}
+                        disabled={cloudSaving}
+                        className="px-4 py-3"
+                        style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}
+                      >
+                        {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
