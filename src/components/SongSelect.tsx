@@ -26,6 +26,7 @@ interface LoadedChart {
   source: 'local' | 'ksm' | 'cached';
   id?: string;
   kshContent?: string;
+  jacketUrl?: string;
 }
 
 type MenuTab = 'local' | 'ksm' | 'cached' | 'cloud';
