@@ -12,10 +12,12 @@ const Index: React.FC = () => {
   const [currentChart, setCurrentChart] = useState<Chart | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [gameResult, setGameResult] = useState<GameState | null>(null);
+  const [cloudChartId, setCloudChartId] = useState<string | null>(null);
 
-  const handleStartGame = useCallback((chart: Chart, audio: File | null) => {
+  const handleStartGame = useCallback((chart: Chart, audio: File | null, chartId?: string) => {
     setCurrentChart(chart);
     setAudioFile(audio);
+    setCloudChartId(chartId || null);
     setScreen('game');
   }, []);
 
@@ -33,6 +35,7 @@ const Index: React.FC = () => {
     setCurrentChart(null);
     setAudioFile(null);
     setGameResult(null);
+    setCloudChartId(null);
   }, []);
 
   if (screen === 'game' && currentChart) {
@@ -51,6 +54,7 @@ const Index: React.FC = () => {
       <ResultScreen
         state={gameResult}
         chart={currentChart}
+        cloudChartId={cloudChartId}
         onReplay={handleReplay}
         onBack={handleBackToSelect}
       />
