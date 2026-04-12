@@ -124,6 +124,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     return 0.8 * settings.scrollSpeed * (bpm / 120);
   }, [getCurrentBPM]);
 
+  // BT lanes (0-3) sit within HIGHWAY area; FX lanes (4-5) span 2 BT lanes each
   const getLaneX = (lane: number): number => {
     if (lane < 4) return HIGHWAY_X + lane * (HIGHWAY_W / 4) + 2;
     return HIGHWAY_X + (lane - 4) * (HIGHWAY_W / 2) + 2;
@@ -131,6 +132,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
   const getLaneW = (lane: number): number => {
     return lane < 4 ? HIGHWAY_W / 4 - 4 : HIGHWAY_W / 2 - 4;
+  };
+
+  // Convert laser value (0-1) to screen X using effective width
+  const laserToX = (value: number): number => {
+    return LASER_EFFECTIVE_X + value * LASER_EFFECTIVE_W;
   };
 
   const getCurrentTime = useCallback((): number => {
