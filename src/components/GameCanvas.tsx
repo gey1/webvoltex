@@ -801,7 +801,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     // Apply laser tick judgments to game state scoring
     for (let side = 0; side < 2; side++) {
       if (newLaserState.laserActive[side]) {
-        stateRef.current = applyLaserJudgment(stateRef.current, newLaserState.laserHit[side]);
+        stateRef.current = applyLaserJudgment(stateRef.current, newLaserState.laserHit[side], dt);
       }
     }
     inputManagerRef.current?.pollGamepad();

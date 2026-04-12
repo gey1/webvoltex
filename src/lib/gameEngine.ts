@@ -373,7 +373,7 @@ export function processMisses(state: GameState, chart: Chart, currentTime: numbe
  * Apply a laser (TSUMAMI) tick judgment to the game state.
  * Called from GameCanvas after processLaserTick determines hit/miss.
  */
-export function applyLaserJudgment(state: GameState, hit: boolean): GameState {
+export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 1/60): GameState {
   const newState = { ...state };
   const judgment: Judgment = hit ? 'S-CRITICAL' : 'ERROR';
 
@@ -390,7 +390,44 @@ export function applyLaserJudgment(state: GameState, hit: boolean): GameState {
     newState.combo = 0;
   }
 
-  newState.gauge = applyGaugeChange(newState, judgment, true);
+  // Scale gauge changes by dt so they're frame-rate independent.
+  // Laser ticks fire every frame (~60fps). In SDVX the gauge is designed so
+  // that hitting everything across the whole chart yields exactly 100%.
+  // A typical chart has ~2000-4000 total objects; laser segments contribute
+  // many ticks. We use a rate-per-second approach:
+  //   EFFECTIVE: ~6%/s gain on hit, ~3%/s loss on miss
+  //   EXCESSIVE: 0 gain, ~13.5%/s loss
+  //   MAXXIVE:   0 gain, ~30%/s loss
+  const rules = getGaugeRules(newState.gaugeType);
+  let gauge = newState.gauge;
+
+  if (judgment === 'ERROR') {
+    let lossRate = rules.errorHoldLoss; // per-tick base → treat as rate/s
+    if (rules.reducedBelow30 && gauge < 30) lossRate *= 0.5;
+    gauge = Math.max(0, gauge - lossRate * dt);
+
+    // ARS fallback
+    if (gauge <= 0 && (newState.gaugeType === 'EXCESSIVE+ARS' || newState.gaugeType === 'MAXXIVE+ARS')) {
+      if (newState.gaugeType === 'MAXXIVE+ARS') {
+        newState.gaugeType = 'EXCESSIVE+ARS';
+        newState.arsFallback = 'EXCESSIVE+ARS';
+        gauge = 100;
+      } else {
+        newState.gaugeType = 'EFFECTIVE';
+        newState.arsFallback = 'EFFECTIVE';
+        const totalJudged = newState.judgments['S-CRITICAL'] + newState.judgments['CRITICAL'] + newState.judgments['NEAR'] + newState.judgments['ERROR'];
+        gauge = Math.min(100, Math.max(0, totalJudged * 0.5));
+      }
+    }
+  } else {
+    // Gain on hit — only for EFFECTIVE gauge
+    const gainRate = rules.chipGain(0);
+    if (gainRate > 0) {
+      gauge = Math.min(100, gauge + gainRate * dt);
+    }
+  }
+
+  newState.gauge = gauge;
   newState.exScore = calculateExScore(newState);
   newState.score = calculateScore(newState, getTotalObjects(newState));
 
