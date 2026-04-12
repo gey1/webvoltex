@@ -505,7 +505,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.fillStyle = JUDGMENT_COLORS[j.judgment] || '#FFF';
       ctx.shadowColor = JUDGMENT_COLORS[j.judgment] || '#FFF';
       ctx.shadowBlur = 8;
-      ctx.fillText(j.judgment, HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y + 35);
+      ctx.fillText(j.judgment, TRACK_X + TRACK_W / 2, JUDGE_Y + 35);
       ctx.shadowBlur = 0;
     }
 
@@ -516,10 +516,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.fillStyle = '#FFFFFF';
       ctx.shadowColor = '#FFD700';
       ctx.shadowBlur = 8;
-      ctx.fillText(`${state.combo}`, HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y - 45);
+      ctx.fillText(`${state.combo}`, TRACK_X + TRACK_W / 2, JUDGE_Y - 45);
       ctx.font = 'bold 11px monospace';
       ctx.fillStyle = '#AABBCC';
-      ctx.fillText('CHAIN', HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y - 25);
+      ctx.fillText('CHAIN', TRACK_X + TRACK_W / 2, JUDGE_Y - 25);
       ctx.shadowBlur = 0;
     }
   }, [chart, getScrollSpeed, getCurrentBPM]);
