@@ -296,12 +296,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
             const len = Math.sqrt(dx * dx + dy * dy);
             let nx: number, ny: number;
             if (len < 0.01) {
-              // Straight/zero-length segment: offset horizontally
               nx = LASER_HALF_W;
               ny = 0;
             } else {
               nx = -dy / len * LASER_HALF_W;
               ny = dx / len * LASER_HALF_W;
+              // Ensure minimum horizontal width for steep sweeps
+              const minHorizW = LASER_HALF_W * 0.7;
+              if (Math.abs(nx) < minHorizW) {
+                const scale = minHorizW / Math.max(Math.abs(nx), 0.001);
+                nx *= scale;
+                ny *= scale;
+              }
             }
             leftEdge.push({ x: pts[p].x + nx, y: pts[p].y + ny });
             rightEdge.push({ x: pts[p].x - nx, y: pts[p].y - ny });
