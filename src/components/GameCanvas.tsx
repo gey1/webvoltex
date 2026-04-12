@@ -264,6 +264,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           const maxX = Math.max(xA, xB);
           ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
         } else {
+          // Check if this segment is adjacent to a slam
+          const prevIsSlam = i > 0 && isSlam(laser.points[i - 1], a);
+          const nextIsSlam = i < laser.points.length - 2 && isSlam(b, laser.points[i + 2]);
           // Use perpendicular offsets so steep angles don't appear thinner
           const pts = getInterpolatedPoints(a, b);
           if (pts.length < 2) continue;
@@ -272,7 +275,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
           const rightEdge: { x: number; y: number }[] = [];
           for (let p = 0; p < pts.length; p++) {
             let dx: number, dy: number;
-            if (p === 0) {
+            if (p === 0 && prevIsSlam) {
+              // At slam boundary: use direction from this segment only, don't smooth
+              dx = pts[1].x - pts[0].x;
+              dy = pts[1].y - pts[0].y;
+            } else if (p === pts.length - 1 && nextIsSlam) {
+              // At slam boundary: use direction from this segment only, don't smooth
+              dx = pts[p].x - pts[p - 1].x;
+              dy = pts[p].y - pts[p - 1].y;
+            } else if (p === 0) {
               dx = pts[1].x - pts[0].x;
               dy = pts[1].y - pts[0].y;
             } else if (p === pts.length - 1) {
