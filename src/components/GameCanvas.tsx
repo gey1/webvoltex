@@ -56,14 +56,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
   const audioCtxRef = useRef<AudioContext | null>(null);
   const lastMetronomeBeatRef = useRef<number>(-1);
 
-  // Base design dimensions
-  const HW_W = 320;
+  // Base design dimensions — USC-style 6-column layout
+  // Total track = 6 units: [laser lane][4 BT lanes][laser lane]
+  const HW_W = 380;
   const HW_H = 1400; // Tall highway for deep perspective
-  const HIGHWAY_X = 20;
-  const HIGHWAY_W = 280;
+  const TRACK_X = 10; // Left edge of full track (including laser lanes)
+  const TRACK_W = 360; // Full track width (6 columns)
+  const LANE_W = TRACK_W / 6; // Width of one column (1/6 of track)
+  const HIGHWAY_X = TRACK_X + LANE_W; // Left edge of BT area (inside laser lanes)
+  const HIGHWAY_W = LANE_W * 4; // BT area width (4 columns)
   const JUDGE_Y = HW_H - 60;
   const HUD_W = 560;
   const HUD_H = 840;
+  // Laser mapping: value 0→1 maps across effectiveWidth (5/6 of track), centered
+  const LASER_EFFECTIVE_W = LANE_W * 5; // 5/6 of track
+  const LASER_EFFECTIVE_X = TRACK_X + LANE_W * 0.5; // offset so 0 and 1 are at laser lane centers
+  const LASER_BODY_HALF_W = LANE_W * 0.5; // Fixed horizontal half-width for laser body (1/6 of track / 2)
 
   // Responsive scaling
   useEffect(() => {
@@ -116,6 +124,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     return 0.8 * settings.scrollSpeed * (bpm / 120);
   }, [getCurrentBPM]);
 
+  // BT lanes (0-3) sit within HIGHWAY area; FX lanes (4-5) span 2 BT lanes each
   const getLaneX = (lane: number): number => {
     if (lane < 4) return HIGHWAY_X + lane * (HIGHWAY_W / 4) + 2;
     return HIGHWAY_X + (lane - 4) * (HIGHWAY_W / 2) + 2;
@@ -123,6 +132,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
 
   const getLaneW = (lane: number): number => {
     return lane < 4 ? HIGHWAY_W / 4 - 4 : HIGHWAY_W / 2 - 4;
+  };
+
+  // Convert laser value (0-1) to screen X using effective width
+  const laserToX = (value: number): number => {
+    return LASER_EFFECTIVE_X + value * LASER_EFFECTIVE_W;
   };
 
   const getCurrentTime = useCallback((): number => {
@@ -151,45 +165,48 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
     ctx.fillStyle = '#06060e';
     ctx.fillRect(0, 0, HW_W, HW_H);
 
-    // Highway background
-    const grad = ctx.createLinearGradient(HIGHWAY_X, 0, HIGHWAY_X, HW_H);
-    grad.addColorStop(0, 'rgba(8, 8, 20, 0.7)');
-    grad.addColorStop(0.5, 'rgba(12, 12, 28, 0.9)');
-    grad.addColorStop(1, 'rgba(6, 6, 18, 0.95)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(HIGHWAY_X, 0, HIGHWAY_W, HW_H);
+    // Full track background (including laser lanes)
+    const trackGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X, HW_H);
+    trackGrad.addColorStop(0, 'rgba(8, 8, 20, 0.7)');
+    trackGrad.addColorStop(0.5, 'rgba(12, 12, 28, 0.9)');
+    trackGrad.addColorStop(1, 'rgba(6, 6, 18, 0.95)');
+    ctx.fillStyle = trackGrad;
+    ctx.fillRect(TRACK_X, 0, TRACK_W, HW_H);
+
+    // Laser lane tint (subtle colored gutters)
+    ctx.globalAlpha = 0.08;
+    ctx.fillStyle = '#00BBFF';
+    ctx.fillRect(TRACK_X, 0, LANE_W, HW_H);
+    ctx.fillStyle = '#FF00AA';
+    ctx.fillRect(TRACK_X + TRACK_W - LANE_W, 0, LANE_W, HW_H);
+    ctx.globalAlpha = 1;
 
     // ─── Barlines (measure lines + beat lines) ───
-    // Barlines should appear at the far end of the highway and scroll towards the judgment line
     if (chart.bpmChanges.length > 0) {
       const bpm = getCurrentBPM(currentTime);
       const beatInterval = 60000 / bpm;
       const firstBeat = Math.floor((currentTime) / beatInterval) * beatInterval;
 
-      // Render barlines across the full visible range (from far end to judgment line)
       for (let t = firstBeat - beatInterval; t <= currentTime + VISIBLE_MS + beatInterval; t += beatInterval) {
         const y = JUDGE_Y - (t - currentTime) * scrollSpeed;
         if (y < -10 || y > HW_H) continue;
 
-        // Check if this is a measure line
         const beatInMeasure = Math.round(t / beatInterval) % 4;
         if (beatInMeasure === 0) {
-          // Measure barline - bright and thick
           ctx.strokeStyle = 'rgba(200, 200, 255, 0.5)';
           ctx.lineWidth = 2;
         } else {
-          // Beat line - subtle
           ctx.strokeStyle = 'rgba(40, 40, 80, 0.35)';
           ctx.lineWidth = 1;
         }
         ctx.beginPath();
-        ctx.moveTo(HIGHWAY_X, y);
-        ctx.lineTo(HIGHWAY_X + HIGHWAY_W, y);
+        ctx.moveTo(TRACK_X, y);
+        ctx.lineTo(TRACK_X + TRACK_W, y);
         ctx.stroke();
       }
     }
 
-    // Lane dividers
+    // Lane dividers — BT lane separators
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
       const x = HIGHWAY_X + i * (HIGHWAY_W / 4);
@@ -197,14 +214,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.beginPath();
       ctx.moveTo(x, 0); ctx.lineTo(x, HW_H); ctx.stroke();
     }
+    // Center divider
     ctx.strokeStyle = 'rgba(255, 102, 0, 0.15)';
     ctx.beginPath();
     ctx.moveTo(HIGHWAY_X + HIGHWAY_W / 2, 0);
     ctx.lineTo(HIGHWAY_X + HIGHWAY_W / 2, HW_H);
     ctx.stroke();
 
-    // Highway border glow
-    for (const side of [HIGHWAY_X, HIGHWAY_X + HIGHWAY_W]) {
+    // Track outer border glow
+    for (const side of [TRACK_X, TRACK_X + TRACK_W]) {
       const borderGrad = ctx.createLinearGradient(0, 0, 0, HW_H);
       borderGrad.addColorStop(0, 'rgba(0, 187, 255, 0.05)');
       borderGrad.addColorStop(0.8, 'rgba(0, 187, 255, 0.3)');
@@ -215,12 +233,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Laser tracks
+    // Laser tracks — USC-style fixed horizontal width rendering
     for (const laser of chart.lasers) {
       if (laser.points.length < 2) continue;
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
       const isHit = laserState.laserHit[laser.side];
-      const LASER_HALF_W = HIGHWAY_W / 8; // ~35px, about one lane width
+      const HW = LASER_BODY_HALF_W; // Fixed horizontal half-width
 
       // Helper: detect slam segments
       const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
@@ -229,24 +247,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         return timeDiff <= 130 && valueDiff > 0.1;
       };
 
-      // Interpolation helper for smooth curves
-      const getInterpolatedPoints = (a: { time: number; value: number }, b: { time: number; value: number }) => {
-        const pixelDist = Math.abs((b.value - a.value) * HIGHWAY_W);
-        const numSteps = Math.max(1, Math.ceil(pixelDist / 8));
-        const points: { x: number; y: number }[] = [];
-        for (let s = 0; s <= numSteps; s++) {
-          const t = s / numSteps;
-          const time = a.time + (b.time - a.time) * t;
-          const value = a.value + (b.value - a.value) * t;
-          points.push({ x: HIGHWAY_X + value * HIGHWAY_W, y: JUDGE_Y - (time - currentTime) * scrollSpeed });
-        }
-        return points;
-      };
+      const SLAM_BODY_H = 6;
+      const SLAM_OVERLAY_H = 8;
 
-      const SLAM_BODY_H = 6; // Thin horizontal slam body
-      const SLAM_OVERLAY_H = 8; // Slim slam overlay
-
-      // --- Body fill (including slam connections) ---
+      // --- Body fill: USC uses simple quads with fixed horizontal width ---
       ctx.globalAlpha = isHit ? 0.45 : 0.25;
       ctx.fillStyle = color;
       for (let i = 0; i < laser.points.length - 1; i++) {
@@ -257,95 +261,53 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         if (yA > HW_H + 100 && yB > HW_H + 100) continue;
 
         if (isSlam(a, b)) {
-          // Slam body: perfectly horizontal, no extra x-padding beyond the endpoints
-          const xA = HIGHWAY_X + a.value * HIGHWAY_W;
-          const xB = HIGHWAY_X + b.value * HIGHWAY_W;
-          const minX = Math.min(xA, xB);
-          const maxX = Math.max(xA, xB);
+          // Slam body: horizontal bar between endpoints
+          const xA = laserToX(a.value);
+          const xB = laserToX(b.value);
+          const minX = Math.min(xA, xB) - HW;
+          const maxX = Math.max(xA, xB) + HW;
           ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
         } else {
-          // Check if this segment is adjacent to a slam
-          const prevIsSlam = i > 0 && isSlam(laser.points[i - 1], a);
-          const nextIsSlam = i < laser.points.length - 2 && isSlam(b, laser.points[i + 2]);
-          // Use perpendicular offsets so steep angles don't appear thinner
-          const pts = getInterpolatedPoints(a, b);
-          if (pts.length < 2) continue;
+          // Normal segment: quad with fixed horizontal offset (like USC)
+          // Bottom = point a (closer to judge), Top = point b (further)
+          const xA = laserToX(a.value);
+          const xB = laserToX(b.value);
           ctx.beginPath();
-          const leftEdge: { x: number; y: number }[] = [];
-          const rightEdge: { x: number; y: number }[] = [];
-          for (let p = 0; p < pts.length; p++) {
-            let dx: number, dy: number;
-            if (p === 0 && prevIsSlam) {
-              // At slam boundary: use direction from this segment only, don't smooth
-              dx = pts[1].x - pts[0].x;
-              dy = pts[1].y - pts[0].y;
-            } else if (p === pts.length - 1 && nextIsSlam) {
-              // At slam boundary: use direction from this segment only, don't smooth
-              dx = pts[p].x - pts[p - 1].x;
-              dy = pts[p].y - pts[p - 1].y;
-            } else if (p === 0) {
-              dx = pts[1].x - pts[0].x;
-              dy = pts[1].y - pts[0].y;
-            } else if (p === pts.length - 1) {
-              dx = pts[p].x - pts[p - 1].x;
-              dy = pts[p].y - pts[p - 1].y;
-            } else {
-              dx = pts[p + 1].x - pts[p - 1].x;
-              dy = pts[p + 1].y - pts[p - 1].y;
-            }
-            const len = Math.sqrt(dx * dx + dy * dy);
-            let nx: number, ny: number;
-            if (len < 0.01) {
-              nx = LASER_HALF_W;
-              ny = 0;
-            } else {
-              nx = -dy / len * LASER_HALF_W;
-              ny = dx / len * LASER_HALF_W;
-              // Ensure minimum horizontal width for steep sweeps
-              const minHorizW = LASER_HALF_W * 0.7;
-              if (Math.abs(nx) < minHorizW) {
-                const scale = minHorizW / Math.max(Math.abs(nx), 0.001);
-                nx *= scale;
-                ny *= scale;
-              }
-            }
-            leftEdge.push({ x: pts[p].x + nx, y: pts[p].y + ny });
-            rightEdge.push({ x: pts[p].x - nx, y: pts[p].y - ny });
-          }
-          ctx.moveTo(leftEdge[0].x, leftEdge[0].y);
-          for (let p = 1; p < leftEdge.length; p++) ctx.lineTo(leftEdge[p].x, leftEdge[p].y);
-          for (let p = rightEdge.length - 1; p >= 0; p--) ctx.lineTo(rightEdge[p].x, rightEdge[p].y);
+          ctx.moveTo(xA - HW, yA); // bottom-left
+          ctx.lineTo(xA + HW, yA); // bottom-right
+          ctx.lineTo(xB + HW, yB); // top-right
+          ctx.lineTo(xB - HW, yB); // top-left
           ctx.closePath();
           ctx.fill();
         }
       }
-      // End cap: draw a small rectangle at the last point if it doesn't end in a slam
+
+      // End/start caps
       {
         const lastPt = laser.points[laser.points.length - 1];
         const prevPt = laser.points[laser.points.length - 2];
         if (!isSlam(prevPt, lastPt)) {
           const yEnd = JUDGE_Y - (lastPt.time - currentTime) * scrollSpeed;
           if (yEnd > -100 && yEnd < HW_H + 100) {
-            const xEnd = HIGHWAY_X + lastPt.value * HIGHWAY_W;
-            ctx.fillRect(xEnd - LASER_HALF_W, yEnd - 4, LASER_HALF_W * 2, 8);
+            const xEnd = laserToX(lastPt.value);
+            ctx.fillRect(xEnd - HW, yEnd - 4, HW * 2, 8);
           }
         }
-        // Also draw start cap
         const firstPt = laser.points[0];
         const nextPt = laser.points[1];
         if (!isSlam(firstPt, nextPt)) {
           const yStart = JUDGE_Y - (firstPt.time - currentTime) * scrollSpeed;
           if (yStart > -100 && yStart < HW_H + 100) {
-            const xStart = HIGHWAY_X + firstPt.value * HIGHWAY_W;
-            ctx.fillRect(xStart - LASER_HALF_W, yStart - 4, LASER_HALF_W * 2, 8);
+            const xStart = laserToX(firstPt.value);
+            ctx.fillRect(xStart - HW, yStart - 4, HW * 2, 8);
           }
         }
       }
 
-      // --- Center line (continuous through slams) ---
+      // --- Center line ---
       ctx.globalAlpha = isHit ? 0.9 : 0.65;
       ctx.strokeStyle = color;
-      ctx.lineWidth = isHit ? 5 : 4;
+      ctx.lineWidth = isHit ? 3 : 2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -357,32 +319,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
         if (yA < -100 && yB < -100) { started = false; continue; }
         if (yA > HW_H + 100 && yB > HW_H + 100) { started = false; continue; }
 
+        const xA = laserToX(a.value);
+        const xB = laserToX(b.value);
         if (isSlam(a, b)) {
-          // Connect through slam: draw to start of slam, then horizontal to end
-          const xA = HIGHWAY_X + a.value * HIGHWAY_W;
-          const xB = HIGHWAY_X + b.value * HIGHWAY_W;
           if (!started) { ctx.moveTo(xA, yA); started = true; } else ctx.lineTo(xA, yA);
           ctx.lineTo(xB, yB);
         } else {
-          const pts = getInterpolatedPoints(a, b);
-          for (let p = 0; p < pts.length; p++) {
-            if (!started && p === 0) { ctx.moveTo(pts[p].x, pts[p].y); started = true; }
-            else ctx.lineTo(pts[p].x, pts[p].y);
-          }
+          if (!started) { ctx.moveTo(xA, yA); started = true; } else ctx.lineTo(xA, yA);
+          ctx.lineTo(xB, yB);
         }
       }
       ctx.stroke();
 
-      // --- Slam overlays (white bar + arrow on top of the continuous line) ---
+      // --- Slam overlays ---
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
         if (!isSlam(a, b)) continue;
         const y = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
         if (y < -50 || y > HW_H + 50) continue;
-        const xA = HIGHWAY_X + a.value * HIGHWAY_W;
-        const xB = HIGHWAY_X + b.value * HIGHWAY_W;
-        const minX = Math.min(xA, xB);
-        const maxX = Math.max(xA, xB);
+        const xA = laserToX(a.value);
+        const xB = laserToX(b.value);
+        const minX = Math.min(xA, xB) - HW;
+        const maxX = Math.max(xA, xB) + HW;
         const slamW = maxX - minX;
 
         ctx.save();
@@ -487,20 +445,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       }
     }
 
-    // Judgment line
-    const jLineGrad = ctx.createLinearGradient(HIGHWAY_X, 0, HIGHWAY_X + HIGHWAY_W, 0);
+    // Judgment line — spans full track including laser lanes
+    const jLineGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X + TRACK_W, 0);
     jLineGrad.addColorStop(0, '#00BBFF');
     jLineGrad.addColorStop(0.5, '#FF1155');
     jLineGrad.addColorStop(1, '#FF00AA');
     ctx.fillStyle = jLineGrad;
     ctx.shadowColor = '#FF1155';
     ctx.shadowBlur = 12;
-    ctx.fillRect(HIGHWAY_X - 3, JUDGE_Y - 2, HIGHWAY_W + 6, 4);
+    ctx.fillRect(TRACK_X - 3, JUDGE_Y - 2, TRACK_W + 6, 4);
     ctx.shadowBlur = 0;
 
-    // Knob cursors
+    // Knob cursors — use laser coordinate mapping
     for (let side = 0; side < 2; side++) {
-      const knobX = HIGHWAY_X + laserState.cursorPositions[side] * HIGHWAY_W;
+      const knobX = laserToX(laserState.cursorPositions[side]);
       const color = side === 0 ? '#00BBFF' : '#FF00AA';
       const isActive = laserState.laserActive[side];
       const isHit = laserState.laserHit[side];
@@ -508,7 +466,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       if (isActive) {
         const expected = getLaserValueAtTime(chart.lasers, side, currentTime);
         if (expected !== null) {
-          const expX = HIGHWAY_X + expected * HIGHWAY_W;
+          const expX = laserToX(expected);
           ctx.strokeStyle = color; ctx.globalAlpha = 0.3; ctx.lineWidth = 2;
           ctx.setLineDash([4, 4]);
           ctx.beginPath(); ctx.moveTo(expX, JUDGE_Y - 15); ctx.lineTo(expX, JUDGE_Y + 15); ctx.stroke();
@@ -547,7 +505,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.fillStyle = JUDGMENT_COLORS[j.judgment] || '#FFF';
       ctx.shadowColor = JUDGMENT_COLORS[j.judgment] || '#FFF';
       ctx.shadowBlur = 8;
-      ctx.fillText(j.judgment, HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y + 35);
+      ctx.fillText(j.judgment, TRACK_X + TRACK_W / 2, JUDGE_Y + 35);
       ctx.shadowBlur = 0;
     }
 
@@ -558,10 +516,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, on
       ctx.fillStyle = '#FFFFFF';
       ctx.shadowColor = '#FFD700';
       ctx.shadowBlur = 8;
-      ctx.fillText(`${state.combo}`, HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y - 45);
+      ctx.fillText(`${state.combo}`, TRACK_X + TRACK_W / 2, JUDGE_Y - 45);
       ctx.font = 'bold 11px monospace';
       ctx.fillStyle = '#AABBCC';
-      ctx.fillText('CHAIN', HIGHWAY_X + HIGHWAY_W / 2, JUDGE_Y - 25);
+      ctx.fillText('CHAIN', TRACK_X + TRACK_W / 2, JUDGE_Y - 25);
       ctx.shadowBlur = 0;
     }
   }, [chart, getScrollSpeed, getCurrentBPM]);
