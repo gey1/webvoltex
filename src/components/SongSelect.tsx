@@ -587,7 +587,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
         const content = ev.target?.result as string;
         try {
           const chart = parseKSH(content);
-          setCharts(prev => [...prev, { chart, audioFile, fileName: f.name, source: 'local' }]);
+          setCharts(prev => [...prev, { chart, audioFile, fileName: f.name, source: 'local', kshContent: content }]);
         } catch (err) {
           console.error('Failed to parse KSH:', err);
         }
