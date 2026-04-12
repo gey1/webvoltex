@@ -585,15 +585,36 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.fillText(`${Math.round(settings.scrollSpeed * 120)}`, LP + 70, 74);
     }
 
-    // Title + artist (below BPM block)
+    // Jacket art (below BPM block)
+    const jacketSize = 64;
+    const jacketY = 88;
+    if (jacketImgRef.current) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(LP, jacketY, jacketSize, jacketSize, 4);
+      ctx.clip();
+      ctx.drawImage(jacketImgRef.current, LP, jacketY, jacketSize, jacketSize);
+      ctx.restore();
+      ctx.strokeStyle = '#334';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(LP, jacketY, jacketSize, jacketSize, 4);
+      ctx.stroke();
+    }
+
+    // Title + artist (next to jacket or below BPM)
+    const textX = jacketImgRef.current ? LP + jacketSize + 8 : LP;
+    const textY = jacketImgRef.current ? jacketY + 14 : 100;
     ctx.font = 'bold 12px "Segoe UI", Arial, sans-serif';
     ctx.fillStyle = '#FFFFFF';
     const title = chart.meta.title || 'UNKNOWN';
-    ctx.fillText(title.length > 20 ? title.substring(0, 19) + '…' : title, LP, 100);
+    const maxTitleLen = jacketImgRef.current ? 14 : 20;
+    ctx.fillText(title.length > maxTitleLen ? title.substring(0, maxTitleLen - 1) + '…' : title, textX, textY);
     ctx.font = '11px "Segoe UI", Arial, sans-serif';
     ctx.fillStyle = '#8899AA';
     const artist = chart.meta.artist || '';
-    ctx.fillText(artist.length > 22 ? artist.substring(0, 21) + '…' : artist, LP, 116);
+    const maxArtistLen = jacketImgRef.current ? 16 : 22;
+    ctx.fillText(artist.length > maxArtistLen ? artist.substring(0, maxArtistLen - 1) + '…' : artist, textX, textY + 16);
 
     // ─── TOP RIGHT: Score block (SDVX style — SCORE at top, EX SCORE, MAXIMUM CHAIN) ───
     ctx.textAlign = 'right';
