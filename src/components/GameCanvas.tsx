@@ -25,11 +25,12 @@ const GAUGE_COLORS: Record<string, { fill: string; glow: string }> = {
 interface GameCanvasProps {
   chart: Chart;
   audioFile: File | null;
+  jacketUrl?: string | null;
   onGameEnd: (state: GameState) => void;
   onBack: () => void;
 }
 
-const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, onGameEnd, onBack }) => {
+const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, onGameEnd, onBack }) => {
   const highwayCanvasRef = useRef<HTMLCanvasElement>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
