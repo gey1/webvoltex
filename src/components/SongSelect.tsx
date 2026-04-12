@@ -1419,6 +1419,3 @@ const ChartCard: React.FC<{
 );
 
 export default SongSelect;
-);
-
-export default SongSelect;
