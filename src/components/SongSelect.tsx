@@ -571,7 +571,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
         for (const { name, content } of zipKshContents) {
           try {
             const chart = parseKSH(content);
-            setCharts(prev => [...prev, { chart, audioFile: zipAudio, fileName: name, source: 'local' }]);
+            setCharts(prev => [...prev, { chart, audioFile: zipAudio, fileName: name, source: 'local', kshContent: content }]);
           } catch (err) {
             console.error(`Failed to parse KSH from zip: ${name}`, err);
           }
