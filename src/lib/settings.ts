@@ -24,6 +24,7 @@ export interface GamepadBindings {
 export interface GameSettings {
   audioOffset: number;
   inputOffset: number;
+  visualOffset: number; // ms to shift visuals earlier (negative = notes appear earlier)
   scrollSpeed: number; // HI-SPEED multiplier (1.0 - 10.0)
   laneSpeedType: LaneSpeedType;
   gaugeType: GaugeType;
@@ -47,6 +48,7 @@ export interface GameSettings {
 const DEFAULT_SETTINGS: GameSettings = {
   audioOffset: 0,
   inputOffset: 0,
+  visualOffset: -30, // default -30ms to compensate for audio output latency
   scrollSpeed: 1.0, // HI-SPEED default
   laneSpeedType: 'HI-SPEED',
   gaugeType: 'EFFECTIVE',
