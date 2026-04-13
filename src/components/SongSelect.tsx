@@ -811,6 +811,40 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     finally { setKsmDownloading(null); }
   };
 
+  const saveKSMToDevice = async (ksmChart: KSMChart) => {
+    setKsmDownloading(ksmChart.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
+      if (error) throw error;
+      if (data?.kshContent) {
+        const blob = new Blob([data.kshContent], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${ksmChart.title} [${ksmChart.difficulty}].ksh`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) { console.error('KSM download failed:', err); }
+    finally { setKsmDownloading(null); }
+  };
+
+  const saveKSMToCloud = async (ksmChart: KSMChart) => {
+    if (!user) return;
+    setKsmDownloading(ksmChart.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
+      if (error) throw error;
+      if (data?.kshContent) {
+        const chart = parseKSH(data.kshContent);
+        await handleSaveToCloud(data.kshContent, chart, ksmChart.downloadUrl, ksmChart.jacketUrl);
+      }
+    } catch (err) { console.error('KSM cloud save failed:', err); }
+    finally { setKsmDownloading(null); }
+  };
+
   // ─── Grouped data ───
   const localGroups = useMemo(() => {
     const groups = groupLocalCharts(charts);
