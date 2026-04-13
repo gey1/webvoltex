@@ -247,7 +247,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Laser tracks — USC-style fixed horizontal width rendering
+    // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, HW_W, JUDGE_Y);
+    ctx.clip();
     for (const laser of chart.lasers) {
       if (laser.points.length < 2) continue;
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
