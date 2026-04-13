@@ -832,6 +832,12 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{settings.inputOffset}ms</span>
               </div>
               <Slider value={[settings.inputOffset]} min={-100} max={100} step={1} onValueChange={([v]) => updateSetting('inputOffset', v)} />
+              <div className="flex items-center justify-between mb-2 mt-6">
+                <span className="text-sm" style={{ color: '#AAB' }}>Visual Offset</span>
+                <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{settings.visualOffset}ms</span>
+              </div>
+              <Slider value={[settings.visualOffset]} min={-100} max={100} step={1} onValueChange={([v]) => updateSetting('visualOffset', v)} />
+              <p className="text-[10px] mt-1" style={{ color: '#445' }}>Negative = notes appear earlier (compensates audio latency)</p>
               <div className="mt-6 p-4 rounded-lg" style={{ background: '#111', border: '1px solid #222' }}>
                 <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>TAP CALIBRATION</div>
                 <p className="text-xs mb-3" style={{ color: '#778' }}>Tap in sync with the metronome, then apply.</p>
