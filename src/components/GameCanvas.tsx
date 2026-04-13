@@ -779,6 +779,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   // ─── MAIN RENDER ───
   const render = useCallback(() => {
     const currentTime = getCurrentTime();
+    // Apply visual offset so notes render slightly ahead of audio to compensate for output latency
+    const visualTime = currentTime + (settingsRef.current.visualOffset || 0);
 
     // Metronome tick (only when no audio file)
     if (!audioFile && gameActiveRef.current) {
@@ -792,7 +794,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     }
 
     // Camera transform
-    const camState = getCameraState(cameraEventsRef.current, currentTime, cameraGroupedRef.current || undefined);
+    const camState = getCameraState(cameraEventsRef.current, visualTime, cameraGroupedRef.current || undefined);
     
     // Update laser-induced roll using target positions (USC style)
     const laserState = laserStateRef.current;
@@ -817,7 +819,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     }
 
     const hwCtx = highwayCanvasRef.current?.getContext('2d');
-    if (hwCtx) renderHighway(hwCtx, currentTime);
+    if (hwCtx) renderHighway(hwCtx, visualTime);
 
     const hudCtx = hudCanvasRef.current?.getContext('2d');
     if (hudCtx) renderHUD(hudCtx, currentTime);
