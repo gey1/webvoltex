@@ -811,6 +811,40 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     finally { setKsmDownloading(null); }
   };
 
+  const saveKSMToDevice = async (ksmChart: KSMChart) => {
+    setKsmDownloading(ksmChart.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
+      if (error) throw error;
+      if (data?.kshContent) {
+        const blob = new Blob([data.kshContent], { type: 'text/plain' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${ksmChart.title} [${ksmChart.difficulty}].ksh`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) { console.error('KSM download failed:', err); }
+    finally { setKsmDownloading(null); }
+  };
+
+  const saveKSMToCloud = async (ksmChart: KSMChart) => {
+    if (!user) return;
+    setKsmDownloading(ksmChart.id);
+    try {
+      const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
+      if (error) throw error;
+      if (data?.kshContent) {
+        const chart = parseKSH(data.kshContent);
+        await handleSaveToCloud(data.kshContent, chart, ksmChart.downloadUrl, ksmChart.jacketUrl);
+      }
+    } catch (err) { console.error('KSM cloud save failed:', err); }
+    finally { setKsmDownloading(null); }
+  };
+
   // ─── Grouped data ───
   const localGroups = useMemo(() => {
     const groups = groupLocalCharts(charts);
@@ -1263,16 +1297,39 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
               <div className="flex flex-col gap-2">
                 {ksmResults.map(chart => (
                   <div key={chart.id} className="flex items-center justify-between p-4 rounded-lg" style={{ background: 'rgba(20, 20, 40, 0.6)', border: '1px solid #222' }}>
-                    <div>
-                      <div className="font-bold text-white text-sm">{chart.title}</div>
-                      <div className="text-xs mt-1" style={{ color: '#889' }}>{chart.artist}</div>
-                      <div className="text-xs mt-1" style={{ color: '#556' }}>
-                        {chart.bpm ? `${chart.bpm} BPM · ` : ''}{Array.isArray(chart.difficulty) ? chart.difficulty.map((d: any) => `Lv.${d.level}`).join(', ') : `${chart.difficulty} Lv.${chart.level}`}
+                    <div className="flex items-start gap-3 flex-1 min-w-0">
+                      {chart.jacketUrl ? (
+                        <img src={chart.jacketUrl} alt="" className="w-12 h-12 rounded object-cover shrink-0" />
+                      ) : (
+                        <div className="w-12 h-12 rounded shrink-0 flex items-center justify-center" style={{ background: '#151528' }}>
+                          <span className="text-lg" style={{ color: '#334' }}>♪</span>
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-white text-sm truncate">{chart.title}</div>
+                        <div className="text-xs mt-1 truncate" style={{ color: '#889' }}>{chart.artist}</div>
+                        <div className="text-xs mt-1" style={{ color: '#556' }}>
+                          {chart.bpm ? `${chart.bpm} BPM · ` : ''}{Array.isArray(chart.difficulty) ? chart.difficulty.map((d: any) => `Lv.${d.level}`).join(', ') : `${chart.difficulty} Lv.${chart.level}`}
+                        </div>
                       </div>
                     </div>
-                    <Button onClick={() => downloadKSMChart(chart)} disabled={ksmDownloading === chart.id} className="px-4 py-2 text-xs" style={{ background: '#00FF8822', color: '#00FF88', border: '1px solid #00FF8833' }}>
-                      {ksmDownloading === chart.id ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-                    </Button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button onClick={() => saveKSMToDevice(chart)} disabled={ksmDownloading === chart.id}
+                        className="p-2 rounded hover:bg-white/5 transition-colors" title="Save to device">
+                        <Download className="w-3.5 h-3.5" style={{ color: '#00FF88' }} />
+                      </button>
+                      <button onClick={() => downloadKSMChart(chart)} disabled={ksmDownloading === chart.id}
+                        className="p-2 rounded hover:bg-white/5 transition-colors" title="Save to cache">
+                        <HardDrive className="w-3.5 h-3.5" style={{ color: '#FFAA00' }} />
+                      </button>
+                      {user && (
+                        <button onClick={() => saveKSMToCloud(chart)} disabled={ksmDownloading === chart.id || cloudSaving}
+                          className="p-2 rounded hover:bg-white/5 transition-colors" title="Save to cloud">
+                          <Cloud className="w-3.5 h-3.5" style={{ color: '#00BBFF' }} />
+                        </button>
+                      )}
+                      {ksmDownloading === chart.id && <RefreshCw className="w-3.5 h-3.5 animate-spin ml-1" style={{ color: '#556' }} />}
+                    </div>
                   </div>
                 ))}
                 {ksmCurrentPage < ksmLastPage && !ksmSearch && (

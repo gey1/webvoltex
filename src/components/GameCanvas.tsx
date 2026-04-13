@@ -247,7 +247,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Laser tracks — USC-style fixed horizontal width rendering
+    // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, HW_W, JUDGE_Y);
+    ctx.clip();
     for (const laser of chart.lasers) {
       if (laser.points.length < 2) continue;
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
@@ -382,8 +386,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       }
       ctx.globalAlpha = 1;
     }
+    ctx.restore(); // End laser clipping region
 
     // Notes - draw FX first, then BT on top so BT remains readable when overlapping
+    // Check which FX longs are currently held
+    const fxHeld = [false, false]; // FX-L (lane 4), FX-R (lane 5)
+    for (let i = 0; i < chart.notes.length; i++) {
+      const note = chart.notes[i];
+      if (note.lane < 4 || note.duration <= 0) continue;
+      if (currentTime >= note.time && currentTime <= note.time + note.duration) {
+        if (state.activeHolds.has(note.lane)) {
+          fxHeld[note.lane - 4] = true;
+        }
+      }
+    }
+
     // Pass 1: FX notes (lanes 4-5)
     for (let i = 0; i < chart.notes.length; i++) {
       const note = chart.notes[i];
@@ -399,24 +416,43 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       if (note.duration > 0) {
         const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
         const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        const cTop = Math.max(0, yTop), cBot = Math.min(HW_H, yBot);
+        // Clip at judgement line (don't render below it)
+        const cTop = Math.max(0, yTop), cBot = Math.min(JUDGE_Y, yBot);
+        if (cBot <= cTop) continue;
+
+        const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
 
         const fxGrad = ctx.createLinearGradient(x, 0, x + w, 0);
-        fxGrad.addColorStop(0, 'rgba(255, 120, 0, 0.45)');
-        fxGrad.addColorStop(0.5, 'rgba(255, 160, 40, 0.55)');
-        fxGrad.addColorStop(1, 'rgba(255, 120, 0, 0.45)');
+        if (isHeld) {
+          fxGrad.addColorStop(0, 'rgba(255, 160, 40, 0.7)');
+          fxGrad.addColorStop(0.5, 'rgba(255, 200, 80, 0.85)');
+          fxGrad.addColorStop(1, 'rgba(255, 160, 40, 0.7)');
+        } else {
+          fxGrad.addColorStop(0, 'rgba(255, 120, 0, 0.45)');
+          fxGrad.addColorStop(0.5, 'rgba(255, 160, 40, 0.55)');
+          fxGrad.addColorStop(1, 'rgba(255, 120, 0, 0.45)');
+        }
         ctx.fillStyle = fxGrad;
         ctx.fillRect(x - 1, cTop, w + 2, cBot - cTop);
-        ctx.strokeStyle = 'rgba(255, 140, 40, 0.8)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = isHeld ? 'rgba(255, 200, 80, 1.0)' : 'rgba(255, 140, 40, 0.8)';
+        ctx.lineWidth = isHeld ? 3 : 2;
         ctx.strokeRect(x - 1, cTop, w + 2, cBot - cTop);
-        if (yTop > 0) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yTop, w + 2, 6); }
-        if (yBot < HW_H) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yBot - 6, w + 2, 6); }
-        ctx.fillStyle = 'rgba(255, 200, 100, 0.15)';
-        ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
+        if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yTop, w + 2, 6); }
+        // Glow when held
+        if (isHeld) {
+          ctx.save();
+          ctx.shadowColor = '#FFAA44';
+          ctx.shadowBlur = 16;
+          ctx.fillStyle = 'rgba(255, 180, 60, 0.3)';
+          ctx.fillRect(x - 1, cTop, w + 2, cBot - cTop);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = 'rgba(255, 200, 100, 0.15)';
+          ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
+        }
       } else {
         const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        if (y < -20 || y > HW_H + 20) continue;
+        if (y < -20 || y > JUDGE_Y) continue;
         ctx.fillStyle = '#FF7722';
         ctx.shadowColor = '#FF9944';
         ctx.shadowBlur = 8;
@@ -439,23 +475,41 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       if (note.duration > 0) {
         const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
         const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        const cTop = Math.max(0, yTop), cBot = Math.min(HW_H, yBot);
+        // Clip at judgement line
+        const cTop = Math.max(0, yTop), cBot = Math.min(JUDGE_Y, yBot);
+        if (cBot <= cTop) continue;
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+        const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
+        ctx.fillStyle = isHeld ? 'rgba(200, 220, 255, 0.4)' : 'rgba(255, 255, 255, 0.2)';
         ctx.fillRect(x, cTop, w, cBot - cTop);
-        ctx.strokeStyle = 'rgba(200, 220, 255, 0.5)';
+        ctx.strokeStyle = isHeld ? 'rgba(150, 200, 255, 0.8)' : 'rgba(200, 220, 255, 0.5)';
         ctx.lineWidth = 2;
         ctx.strokeRect(x, cTop, w, cBot - cTop);
-        if (yTop > 0) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yTop, w, 5); }
-        if (yBot < HW_H) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yBot - 5, w, 5); }
+        if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = '#CCE0FF'; ctx.fillRect(x, yTop, w, 5); }
       } else {
         const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        if (y < -20 || y > HW_H + 20) continue;
+        if (y < -20 || y > JUDGE_Y) continue;
         ctx.fillStyle = '#E8F0FF';
         ctx.shadowColor = '#5588FF';
         ctx.shadowBlur = 6;
         ctx.fillRect(x, y - 4, w, 8);
         ctx.shadowBlur = 0;
+      }
+    }
+
+    // FX hold indicators at judgement line
+    for (let fxIdx = 0; fxIdx < 2; fxIdx++) {
+      if (fxHeld[fxIdx]) {
+        const lane = fxIdx + 4;
+        const lx = getLaneX(lane), lw = getLaneW(lane);
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 140, 30, 0.12)';
+        ctx.fillRect(lx, 0, lw, JUDGE_Y);
+        ctx.shadowColor = '#FFAA44';
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = '#FF8833';
+        ctx.fillRect(lx, JUDGE_Y - 6, lw, 12);
+        ctx.restore();
       }
     }
 
@@ -725,6 +779,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   // ─── MAIN RENDER ───
   const render = useCallback(() => {
     const currentTime = getCurrentTime();
+    // Apply visual offset so notes render slightly ahead of audio to compensate for output latency
+    const visualTime = currentTime + (settingsRef.current.visualOffset || 0);
 
     // Metronome tick (only when no audio file)
     if (!audioFile && gameActiveRef.current) {
@@ -738,7 +794,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     }
 
     // Camera transform
-    const camState = getCameraState(cameraEventsRef.current, currentTime, cameraGroupedRef.current || undefined);
+    const camState = getCameraState(cameraEventsRef.current, visualTime, cameraGroupedRef.current || undefined);
     
     // Update laser-induced roll using target positions (USC style)
     const laserState = laserStateRef.current;
@@ -763,7 +819,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     }
 
     const hwCtx = highwayCanvasRef.current?.getContext('2d');
-    if (hwCtx) renderHighway(hwCtx, currentTime);
+    if (hwCtx) renderHighway(hwCtx, visualTime);
 
     const hudCtx = hudCanvasRef.current?.getContext('2d');
     if (hudCtx) renderHUD(hudCtx, currentTime);

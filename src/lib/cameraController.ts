@@ -265,10 +265,15 @@ export function cameraToTransform(
   const laserRollDegrees = laserRoll * MAX_ROLL_ANGLE * 360;
   const totalRollDegrees = tiltDegrees + laserRollDegrees + state.rotation * 2;
 
+  // Clamp values so the highway stays visible
+  const clampedRotateX = Math.max(30, Math.min(70, baseRotateX + pitchFromZoomTop));
+  const clampedRotateZ = Math.max(-25, Math.min(25, totalRollDegrees));
+  const clampedPerspective = Math.max(350, Math.min(1200, basePerspective + zoomFactor));
+
   return {
-    perspective: basePerspective + zoomFactor,
-    rotateX: baseRotateX + pitchFromZoomTop,
-    rotateZ: totalRollDegrees,
+    perspective: clampedPerspective,
+    rotateX: clampedRotateX,
+    rotateZ: clampedRotateZ,
     scaleY: 1,
     translateY: 0,
   };
