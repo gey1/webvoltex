@@ -386,6 +386,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       }
       ctx.globalAlpha = 1;
     }
+    ctx.restore(); // End laser clipping region
 
     // Notes - draw FX first, then BT on top so BT remains readable when overlapping
     // Check which FX longs are currently held
