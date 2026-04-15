@@ -131,12 +131,27 @@ export function parseKSH(content: string): Chart {
               duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
             });
           } else if (key === 'tilt') {
+            // KSH tilt can be a named mode or a numeric value
+            const tiltModes: Record<string, number> = {
+              'zero': 0, 'normal': 1, 'bigger': 2, 'biggest': 3,
+              'keep_normal': 1, 'keep_bigger': 2, 'keep_biggest': 3,
+            };
             const parts = value.split(';');
-            cameraEvents.push({
-              time: cmdTime, type: 'tilt',
-              value: parseFloat(parts[0]) || 0,
-              duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
-            });
+            const modeVal = tiltModes[parts[0]];
+            if (modeVal !== undefined) {
+              // Tilt mode controls laser roll intensity, store as special event
+              cameraEvents.push({
+                time: cmdTime, type: 'tilt',
+                value: modeVal,
+                duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
+              });
+            } else {
+              cameraEvents.push({
+                time: cmdTime, type: 'tilt',
+                value: parseFloat(parts[0]) || 0,
+                duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
+              });
+            }
           } else if (key === 'spin_type' || key === 'rotation_speed') {
             cameraEvents.push({
               time: cmdTime, type: 'rotation_speed',
@@ -166,7 +181,9 @@ export function parseKSH(content: string): Chart {
         if (c === '1') {
           notes.push({ time: tickTime, lane, duration: 0 });
         } else if (c === '2') {
-          activeHolds.set(lane, tickTime);
+          if (!activeHolds.has(lane)) {
+            activeHolds.set(lane, tickTime);
+          }
         } else if (c === '0') {
           if (activeHolds.has(lane)) {
             const start = activeHolds.get(lane)!;
