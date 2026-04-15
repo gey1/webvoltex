@@ -814,7 +814,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     
     const camTransform = cameraToTransform(camState, laserRollRef.current.currentRoll);
     if (containerRef.current) {
-      containerRef.current.style.perspective = `${camTransform.perspective}px`;
+      // Scale perspective with viewport scale to maintain consistent 3D appearance
+      const scaledPerspective = camTransform.perspective / Math.max(scale, 0.5);
+      containerRef.current.style.perspective = `${scaledPerspective}px`;
       containerRef.current.style.perspectiveOrigin = '50% 85%';
     }
     if (highwayCanvasRef.current) {
