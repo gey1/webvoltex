@@ -11,7 +11,7 @@ export interface CameraEvent {
 export interface CameraState {
   zoomTop: number;
   zoomBottom: number;
-  tilt: number;
+  tilt: number; // tilt mode: 0=zero, 1=normal, 2=bigger, 3=biggest
   rotation: number;
 }
 
@@ -242,6 +242,8 @@ export function updateLaserRoll(
 }
 
 // Convert camera state + laser roll to CSS transform
+// tiltMode from camera state controls laser roll intensity:
+//   0 = zero (no laser roll), 1 = normal, 2 = bigger, 3 = biggest
 export function cameraToTransform(
   state: CameraState,
   laserRoll: number = 0
@@ -261,14 +263,16 @@ export function cameraToTransform(
     ? (Math.pow(ZOOM_POW, -Math.abs(state.zoomBottom) * 0.5) - 1) * Math.sign(state.zoomBottom) * -60
     : 0;
 
-  const tiltDegrees = state.tilt * MAX_ROLL_ANGLE * 360;
-  const laserRollDegrees = laserRoll * MAX_ROLL_ANGLE * 360;
-  const totalRollDegrees = tiltDegrees + laserRollDegrees + state.rotation * 2;
+  // Tilt mode scales the laser roll contribution
+  // 0=zero (disabled), 1=normal (1x), 2=bigger (1.5x), 3=biggest (2x)
+  const tiltMultiplier = state.tilt === 0 ? 0 : state.tilt === 1 ? 1 : state.tilt === 2 ? 1.5 : 2;
+  const laserRollDegrees = laserRoll * MAX_ROLL_ANGLE * 360 * tiltMultiplier;
+  const totalRollDegrees = laserRollDegrees + state.rotation * 2;
 
   // Clamp values so the highway stays visible
-  const clampedRotateX = Math.max(30, Math.min(70, baseRotateX + pitchFromZoomTop));
-  const clampedRotateZ = Math.max(-25, Math.min(25, totalRollDegrees));
-  const clampedPerspective = Math.max(350, Math.min(1200, basePerspective + zoomFactor));
+  const clampedRotateX = Math.max(35, Math.min(62, baseRotateX + pitchFromZoomTop));
+  const clampedRotateZ = Math.max(-20, Math.min(20, totalRollDegrees));
+  const clampedPerspective = Math.max(400, Math.min(1000, basePerspective + zoomFactor));
 
   return {
     perspective: clampedPerspective,
