@@ -177,7 +177,9 @@ export function getCameraState(events: CameraEvent[], time: number, grouped?: Ev
 
   state.zoomTop = interpolateChannel(grouped.zoom_top, time);
   state.zoomBottom = interpolateChannel(grouped.zoom_bottom, time);
-  state.tilt = interpolateChannel(grouped.tilt, time);
+  
+  // Tilt uses step interpolation (hold last value) since values are discrete modes
+  state.tilt = stepChannel(grouped.tilt, time);
 
   // Rotation is accumulated, not interpolated
   for (const event of grouped.rotation_speed) {
@@ -186,6 +188,18 @@ export function getCameraState(events: CameraEvent[], time: number, grouped?: Ev
   }
 
   return state;
+}
+
+// Step interpolation: hold the most recent event's value (no lerp)
+function stepChannel(channelEvents: CameraEvent[], time: number): number {
+  if (channelEvents.length === 0) return 0;
+  if (time < channelEvents[0].time) return 0;
+  let val = 0;
+  for (const e of channelEvents) {
+    if (e.time > time) break;
+    val = e.value;
+  }
+  return val;
 }
 
 function lerp(a: number, b: number, t: number): number {
