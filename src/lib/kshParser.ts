@@ -166,7 +166,9 @@ export function parseKSH(content: string): Chart {
         if (c === '1') {
           notes.push({ time: tickTime, lane, duration: 0 });
         } else if (c === '2') {
-          activeHolds.set(lane, tickTime);
+          if (!activeHolds.has(lane)) {
+            activeHolds.set(lane, tickTime);
+          }
         } else if (c === '0') {
           if (activeHolds.has(lane)) {
             const start = activeHolds.get(lane)!;
