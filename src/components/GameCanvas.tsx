@@ -95,7 +95,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const availH = vh - 48;
       const scaleX = vw / HUD_W;
       const scaleY = availH / HUD_H;
-      setScale(Math.min(scaleX, scaleY, 2));
+      setScale(Math.max(0.5, Math.min(scaleX, scaleY, 2)));
     };
     updateScale();
     window.addEventListener('resize', updateScale);
