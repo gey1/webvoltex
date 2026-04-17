@@ -121,6 +121,7 @@ const DEFAULT_MENU_BINDINGS: MenuBindings = {
 const DEFAULT_SETTINGS: GameSettings = {
   audioOffset: 0,
   inputOffset: 0,
+  laserOffset: 0,
   visualOffset: -30,
   scrollSpeed: 1.0,
   laneSpeedType: 'HI-SPEED',
@@ -138,6 +139,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   },
   gamepadEnabled: false,
   gamepadDeadzone: 0.15,
+  laserSensitivity: 1.0,
   mouseSensitivity: 9.0,
   mouseKnobMapping: 'axis',
   mouseVerticalKnob: 1,
