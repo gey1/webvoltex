@@ -129,13 +129,25 @@ export function cloudAudioToFile(audio_data: string | null | undefined, name = '
 }
 
 export async function getCloudCharts(): Promise<CloudChart[]> {
+  // Exclude heavy `audio_data` from list query.
   const { data, error } = await supabase
     .from('charts')
-    .select('*')
+    .select('id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,source_url,note_count,created_at,updated_at')
     .order('created_at', { ascending: false });
 
   if (error) { console.error('Fetch charts error:', error); return []; }
   return (data as any[]) || [];
+}
+
+/** Fetch the bytea audio for a single cloud chart (lazy loaded). */
+export async function getCloudChartAudio(id: string): Promise<File | null> {
+  const { data, error } = await supabase
+    .from('charts')
+    .select('audio_data')
+    .eq('id', id)
+    .maybeSingle();
+  if (error) { console.warn('audio fetch failed', error); return null; }
+  return cloudAudioToFile((data as any)?.audio_data, `${id}.ogg`);
 }
 
 export async function getMyScores(): Promise<CloudScore[]> {
