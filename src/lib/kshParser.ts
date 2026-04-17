@@ -298,10 +298,15 @@ export function parseKSH(content: string): Chart {
           case 'illustrator': meta.illustrator = value; break;
           case 'difficulty': meta.difficulty = normalizeDifficulty(value); break;
           case 'level': meta.level = parseInt(value) || 1; break;
-          case 't': 
-            meta.bpm = value; 
-            currentBPM = parseFloat(value) || 120;
+          case 't': {
+            // KSH `t=` may be a single value, a range (e.g. "165-188"), or a
+            // semicolon list. Use the LAST numeric token as the canonical
+            // starting BPM (inline t= commands inside measures will override).
+            meta.bpm = value;
+            const nums = value.split(/[-;]/).map(s => parseFloat(s)).filter(n => !isNaN(n) && n > 0);
+            if (nums.length > 0) currentBPM = nums[nums.length - 1];
             break;
+          }
           case 'm': meta.musicFile = value.split(';')[0]; break;
           case 'mvol': break;
           case 'o': meta.offset = parseInt(value) || 0; break;
