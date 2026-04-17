@@ -27,7 +27,9 @@ const RadarChart: React.FC<Props> = ({
 }) => {
   const cx = size / 2;
   const cy = size / 2;
-  const r = size * (noLabels ? 0.46 : 0.36);
+  // r sized so that values up to 1.0 (= 1.33× r after the 0.75 scale) still
+  // fit inside the viewBox, leaving room for axis labels.
+  const r = size * (noLabels ? 0.34 : 0.28);
 
   // 6 axis angles starting at top, going clockwise
   const angles = AXES.map((_, i) => -Math.PI / 2 + (i * Math.PI * 2) / 6);
