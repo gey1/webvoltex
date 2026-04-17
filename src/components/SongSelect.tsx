@@ -1434,6 +1434,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
                         onSelectDiff={i => setSelectedDiffIdx(i)}
                         actions={actions}
+                        chart={isSelected ? sel.chart : undefined}
                       />
                     ) : (
                       <SongListItem
@@ -1444,6 +1445,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         onSelectDiff={i => setSelectedDiffIdx(i)}
                         extra={g.hasAudio ? <span className="text-[10px]" style={{ color: '#556' }}>🎵 Audio</span> : undefined}
                         actions={actions}
+                        chart={isSelected ? sel.chart : undefined}
                       />
                     );
                   })}
