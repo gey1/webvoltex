@@ -616,21 +616,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.restore();
       }
 
-      // --- Detached lead-in indicator below laser start (before grab time) ---
-      // Points LEFT or RIGHT to show which way the knob must turn at grab.
-      // Direction: from slam (sign of value delta), else from sweep direction,
-      // else fall back to laser side (L→left, R→right).
+      // --- Detached lead-in indicator below laser start (always points up) ---
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
       if (headY > 0 && headY < HW_H && headPt.time > currentTime) {
-        const secondPt = laser.points[1];
-        let dir = 0;
-        if (secondPt) {
-          const dv = secondPt.value - headPt.value;
-          if (Math.abs(dv) > 0.001) dir = dv > 0 ? 1 : -1;
-        }
-        if (dir === 0) dir = laser.side === 0 ? -1 : 1;
-
         ctx.save();
         ctx.globalAlpha = 0.95;
         ctx.fillStyle = color;
@@ -640,31 +629,26 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const anchorX = laserToX(headPt.value);
         const anchorY = headY;
 
-        // Horizontal arrow placed BELOW the laser start, tip pointing L/R
-        const gap = 14;          // vertical distance below laser
-        const arrW = 28;         // arrowhead length (along x)
-        const arrH = 32;         // arrowhead height (across y)
-        const shaftH = 10;
+        const gap = 14;
+        const arrH = 28;
+        const arrW = 32;
+        const shaftW = 10;
         const shaftLen = 18;
-        const cy = anchorY + gap + arrH / 2; // center y of arrow
-        const tipX = anchorX + dir * (arrW / 2 + shaftLen / 2 + shaftLen / 2);
-        // Simpler: build from tail outward
-        const tailX = anchorX - dir * (shaftLen + arrW / 2);
-        const headBaseX = anchorX + dir * (arrW / 2);
-        const tipXFinal = anchorX + dir * (arrW / 2 + arrW / 2);
+        const tipY = anchorY + gap;
+        const baseY = tipY + arrH;
+        const shaftBottomY = baseY + shaftLen;
 
         ctx.beginPath();
-        ctx.moveTo(tipXFinal, cy);
-        ctx.lineTo(headBaseX, cy - arrH / 2);
-        ctx.lineTo(headBaseX, cy - shaftH / 2);
-        ctx.lineTo(tailX, cy - shaftH / 2);
-        ctx.lineTo(tailX, cy + shaftH / 2);
-        ctx.lineTo(headBaseX, cy + shaftH / 2);
-        ctx.lineTo(headBaseX, cy + arrH / 2);
+        ctx.moveTo(anchorX, tipY);
+        ctx.lineTo(anchorX - arrW / 2, baseY);
+        ctx.lineTo(anchorX - shaftW / 2, baseY);
+        ctx.lineTo(anchorX - shaftW / 2, shaftBottomY);
+        ctx.lineTo(anchorX + shaftW / 2, shaftBottomY);
+        ctx.lineTo(anchorX + shaftW / 2, baseY);
+        ctx.lineTo(anchorX + arrW / 2, baseY);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
-        void tipX;
       }
 
       ctx.globalAlpha = 1;
