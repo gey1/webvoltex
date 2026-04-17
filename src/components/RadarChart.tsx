@@ -53,7 +53,8 @@ const RadarChart: React.FC<Props> = ({
     .map((ax, i) => point(i, profile[ax.key]).join(','))
     .join(' ');
 
-  const labelOffset = r + 12;
+  // Push labels past the protrusion zone (~1.33× r)
+  const labelOffset = r * 1.45 + 8;
 
   return (
     <svg
