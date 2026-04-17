@@ -536,7 +536,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.stroke();
 
         const next = laser.points[i + 2];
-        if (next && !isSlam(b, next) && Math.abs(next.value - b.value) < 0.001) {
+        const isLastTail = next && (i + 2 === laser.points.length - 1);
+        if (isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001) {
           ctx.beginPath();
           ctx.moveTo(xB, yB);
           ctx.lineTo(xB, yB - SLAM_TAIL_PX);
