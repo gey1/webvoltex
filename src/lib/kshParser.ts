@@ -25,6 +25,7 @@ export interface Note {
 export interface LaserPoint {
   time: number;
   value: number; // 0-1 position
+  continuedBefore?: boolean; // true when one or more ':' ticks occurred since previous value point
 }
 
 export interface LaserSegment {
@@ -79,6 +80,7 @@ export function parseKSH(content: string): Chart {
   // Time of last value-char tick per side (null if last was `:`, `-`, or none).
   // Used to detect slams: two value chars on adjacent ticks with no `:` between.
   const lastValueTickTime: (number | null)[] = [null, null];
+  const hadContinuationSinceLastValue: boolean[] = [false, false];
 
   function processMeasure(allLines: string[]) {
     if (allLines.length === 0) return;
@@ -230,9 +232,11 @@ export function parseKSH(content: string): Chart {
           }
           activeLaserValues[side] = null;
           lastValueTickTime[side] = null;
+          hadContinuationSinceLastValue[side] = false;
         } else if (c === ':') {
           // KSH continuation tick — laser still active but no new sample point.
-          // The `:` breaks the "adjacent value chars" slam detection below.
+          // Preserve this fact so renderer knows next value point continues a smooth sweep.
+          hadContinuationSinceLastValue[side] = true;
           lastValueTickTime[side] = null;
         } else {
           const val = laserCharToValue(c);
@@ -240,16 +244,17 @@ export function parseKSH(content: string): Chart {
             if (!activeLasers[side]) {
               activeLasers[side] = { points: [], side: side as 0 | 1 };
             }
-            // USC slam rule: two value chars on adjacent ticks (no `:` between)
-            // form a zero-duration slam. Emit the new point at the SAME time as
-            // the previous point so renderer sees duration=0 → perpendicular bar.
             const prevTime = lastValueTickTime[side];
-            const isSlam = prevTime !== null && activeLaserValues[side] !== null
+            const continuedBefore = hadContinuationSinceLastValue[side];
+            const isAdjacentTickSlam = !continuedBefore
+              && prevTime !== null
+              && activeLaserValues[side] !== null
               && val !== activeLaserValues[side];
-            const pointTime = isSlam ? prevTime! : tickTime;
-            activeLasers[side]!.points.push({ time: pointTime, value: val });
+            const pointTime = isAdjacentTickSlam ? prevTime : tickTime;
+            activeLasers[side]!.points.push({ time: pointTime, value: val, continuedBefore });
             activeLaserValues[side] = val;
             lastValueTickTime[side] = tickTime;
+            hadContinuationSinceLastValue[side] = false;
           }
         }
       }
