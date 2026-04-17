@@ -348,9 +348,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     // Local helper so all per-object Y math goes through BPM-aware mapping
     const yFor = (t: number) => timeToY(t, currentTime);
 
-    // Background
-    ctx.fillStyle = '#06060e';
-    ctx.fillRect(0, 0, HW_W, HW_H);
+    // Clear full canvas — side margins (outside the track) stay transparent
+    // so the SongBackground shows through behind the highway.
+    ctx.clearRect(0, 0, HW_W, HW_H);
 
     // Full track background (including laser lanes)
     const trackGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X, HW_H);
@@ -1549,7 +1549,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
-      <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} />
+      <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} dim={settingsRef.current.bgDim} />
 
       {/* Highway layer — independently scaled (USC-style zoom in landscape).
           In landscape we shift the highway upward so the judge line sits at
