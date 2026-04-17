@@ -130,14 +130,61 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     return bpm;
   }, [chart.bpmChanges]);
 
-  const getScrollSpeed = useCallback((currentTime: number) => {
+  // Precomputed cumulative beats at each BPM-change boundary so we can convert
+  // any chart time → "absolute beats" in O(log N). Used for BPM-aware lane
+  // speed: distance between two times in pixels = (beats(b) - beats(a)) * pxPerBeat.
+  const bpmTimeline = useMemo(() => {
+    const sorted = [...chart.bpmChanges].sort((a, b) => a.time - b.time);
+    if (sorted.length === 0 || sorted[0].time > 0) {
+      sorted.unshift({ time: 0, bpm: parseFloat(chart.meta.bpm) || 120 });
+    }
+    const beatsAt: number[] = [0];
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const dtMs = sorted[i].time - prev.time;
+      beatsAt.push(beatsAt[i - 1] + (dtMs * prev.bpm) / 60000);
+    }
+    return { changes: sorted, beatsAt };
+  }, [chart.bpmChanges, chart.meta.bpm]);
+
+  const beatsAt = useCallback((time: number): number => {
+    const { changes, beatsAt: cumul } = bpmTimeline;
+    // binary search for last change with time <= t
+    let lo = 0, hi = changes.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (changes[mid].time <= time) lo = mid; else hi = mid - 1;
+    }
+    const c = changes[lo];
+    return cumul[lo] + ((time - c.time) * c.bpm) / 60000;
+  }, [bpmTimeline]);
+
+  // Pixels per beat (constant regardless of BPM — that's the whole point of
+  // BPM-aware scrolling). At ss=1, 120 BPM, this matches the legacy 0.8 px/ms.
+  const getPxPerBeat = useCallback((): number => {
+    return 400 * settingsRef.current.scrollSpeed;
+  }, []);
+
+  // Returns the y-coordinate on the highway for a given chart time, relative
+  // to the current playback time. BPM-aware: zones with higher BPM render
+  // notes farther apart in pixels, so visual density tracks musical density
+  // and BPM changes don't desync notes from audio.
+  const timeToY = useCallback((noteTime: number, currentTime: number): number => {
     const settings = settingsRef.current;
     if (settings.laneSpeedType === 'CONSTANT') {
-      return 0.8 * settings.scrollSpeed;
+      // Constant pixels/ms — ignores BPM entirely
+      return JUDGE_Y - (noteTime - currentTime) * 0.8 * settings.scrollSpeed;
     }
+    return JUDGE_Y - (beatsAt(noteTime) - beatsAt(currentTime)) * getPxPerBeat();
+  }, [beatsAt, getPxPerBeat]);
+
+  // Approximate pixels/ms at currentTime (used to compute VISIBLE_MS bound).
+  const getApproxPxPerMs = useCallback((currentTime: number): number => {
+    const settings = settingsRef.current;
+    if (settings.laneSpeedType === 'CONSTANT') return 0.8 * settings.scrollSpeed;
     const bpm = getCurrentBPM(currentTime);
-    return 0.8 * settings.scrollSpeed * (bpm / 120);
-  }, [getCurrentBPM]);
+    return (getPxPerBeat() * bpm) / 60000;
+  }, [getCurrentBPM, getPxPerBeat]);
 
   // BT lanes (0-3) sit within HIGHWAY area; FX lanes (4-5) span 2 BT lanes each
   const getLaneX = (lane: number): number => {
