@@ -346,28 +346,6 @@ export function parseKSH(content: string): Chart {
     }
   }
 
-  // Post-process slams: shorten stationary tails after a slam to a consistent
-  // short visual length. This ONLY runs when the stationary tail is the laser
-  // terminator (last point). Mid-laser stationary segments and sweeps are left
-  // intact so gameplay timing/scoring is unaffected.
-  // USC visual: post-slam tails are ~1/32 beat long; 60ms is BPM-agnostic cap.
-  const SLAM_TAIL_MS = 60;
-  const SLAM_DT_THRESHOLD = 16;
-  for (const laser of lasers) {
-    const pts = laser.points;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const a = pts[i], b = pts[i + 1];
-      const isSlam = (b.time - a.time) <= SLAM_DT_THRESHOLD && a.value !== b.value;
-      if (!isSlam) continue;
-      const next = pts[i + 2];
-      if (!next) continue;
-      // Only shorten when the tail is stationary AND terminates the laser
-      const isTerminator = i + 2 === pts.length - 1;
-      if (isTerminator && next.value === b.value && next.time - b.time > SLAM_TAIL_MS) {
-        next.time = b.time + SLAM_TAIL_MS;
-      }
-    }
-  }
 
   // Close remaining holds
   for (const [lane, startTime] of activeHolds) {
