@@ -1098,15 +1098,64 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     inputManagerRef.current?.pollGamepad();
     render();
 
-    const lastNoteTime = chart.notes.length > 0 ? Math.max(...chart.notes.map(n => n.time + n.duration)) : 0;
-    const lastLaserTime = chart.lasers.length > 0 ? Math.max(...chart.lasers.map(l => l.points[l.points.length - 1]?.time || 0)) : 0;
-    if (currentTime > Math.max(lastNoteTime, lastLaserTime) + 3000) {
-      gameActiveRef.current = false;
-      onGameEnd(stateRef.current);
-      return;
+    // Practice mode: section end / loop / evaluate
+    const ps = practiceSettingsRef.current;
+    if (ps.enabled) {
+      const endT = getEndTime(chart, ps);
+      if (currentTime >= endT) {
+        const succeeded = evaluateSuccess(stateRef.current, ps);
+        const updatedRun = applyResult(practiceRunRef.current, succeeded, ps);
+        practiceRunRef.current = updatedRun;
+        const newSpeed = updatedRun.currentSpeed;
+        if (newSpeed !== ps.speed) {
+          const next = { ...ps, speed: newSpeed };
+          practiceSettingsRef.current = next;
+          setPracticeSettings(next);
+        }
+        if (ps.loop) {
+          jumpToPracticeStart(newSpeed);
+          forcePracticeUI((n) => n + 1);
+          animFrameRef.current = requestAnimationFrame(gameLoop);
+          return;
+        } else {
+          gameActiveRef.current = false;
+          onGameEnd(stateRef.current);
+          return;
+        }
+      }
+    } else {
+      const lastNoteTime = chart.notes.length > 0 ? Math.max(...chart.notes.map(n => n.time + n.duration)) : 0;
+      const lastLaserTime = chart.lasers.length > 0 ? Math.max(...chart.lasers.map(l => l.points[l.points.length - 1]?.time || 0)) : 0;
+      if (currentTime > Math.max(lastNoteTime, lastLaserTime) + 3000) {
+        gameActiveRef.current = false;
+        onGameEnd(stateRef.current);
+        return;
+      }
     }
     animFrameRef.current = requestAnimationFrame(gameLoop);
   }, [chart, getCurrentTime, render, onGameEnd]);
+
+  /** Reset run state and seek to (startBar - leadIn). */
+  const jumpToPracticeStart = useCallback((speedOverride?: number) => {
+    const ps = practiceSettingsRef.current;
+    const speed = speedOverride ?? ps.speed;
+    const startT = getStartTime(chart, ps);
+    const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
+    const seekMs = Math.max(0, startT - leadIn);
+    stateRef.current = createInitialState(settingsRef.current.gaugeType);
+    laserStateRef.current = createLaserState();
+    laserRollRef.current = createLaserRollState();
+    knobDeltasRef.current = [0, 0];
+    lastGameLoopTimeRef.current = 0;
+    lastMetronomeBeatRef.current = -1;
+    if (audioRef.current) {
+      audioRef.current.playbackRate = speed;
+      audioRef.current.currentTime = seekMs / 1000;
+    } else {
+      // non-audio path: shift virtual start so getCurrentTime() returns seekMs now
+      startTimeRef.current = performance.now() - seekMs;
+    }
+  }, [chart]);
 
   // Pause handling
   const togglePause = useCallback(() => {
