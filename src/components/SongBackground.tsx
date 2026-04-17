@@ -229,7 +229,7 @@ function drawParticles(
       const v = (p.baseSpeed * (1 + p.z * 4)) * speed;
       p.x += (dx / len) * v * dt;
       p.y += (dy / len) * v * dt;
-      const off = Math.max(Math.abs(p.x - cx) > w / 2 + 40, Math.abs(p.y - cy) > h / 2 + 40);
+      const off = Math.abs(p.x - cx) > w / 2 + 40 || Math.abs(p.y - cy) > h / 2 + 40;
       if (off) {
         // respawn near center
         const a = Math.random() * Math.PI * 2;
