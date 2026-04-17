@@ -13,6 +13,7 @@ export interface ChartMeta {
   musicFile: string;
   musicPreview: string;
   offset: number;
+  bg: string; // background scene name (forest|tunnel|sea|stadium|...)
 }
 
 export interface Note {
@@ -54,7 +55,7 @@ export function parseKSH(content: string): Chart {
   const meta: ChartMeta = {
     title: '', artist: '', effect: '', jacket: '', illustrator: '',
     difficulty: 'NOV', level: 1, bpm: '120', musicFile: '',
-    musicPreview: '', offset: 0,
+    musicPreview: '', offset: 0, bg: '',
   };
 
   const notes: Note[] = [];
@@ -271,6 +272,8 @@ export function parseKSH(content: string): Chart {
           case 'm': meta.musicFile = value.split(';')[0]; break;
           case 'mvol': break;
           case 'o': meta.offset = parseInt(value) || 0; break;
+          case 'bg': meta.bg = value.toLowerCase().trim(); break;
+          case 'layer': if (!meta.bg) meta.bg = value.split(';')[0].toLowerCase().trim(); break;
           case 'beat':
             const beatParts = value.split('/');
             if (beatParts.length === 2) {
