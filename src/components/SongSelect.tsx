@@ -18,6 +18,7 @@ import { useNavigate } from 'react-router-dom';
 
 interface SongSelectProps {
   onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
+  onBack?: () => void;
 }
 
 // A single loaded difficulty
@@ -596,7 +597,7 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
   return Array.from(map.values());
 }
 
-const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
+const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const [charts, setCharts] = useState<LoadedChart[]>([]);
