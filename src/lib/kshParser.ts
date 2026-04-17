@@ -39,6 +39,8 @@ export interface Chart {
   lasers: LaserSegment[];
   bpmChanges: { time: number; bpm: number }[];
   cameraEvents: CameraEvent[];
+  /** Start time (ms) of each measure/bar, in order. bars[0] = 0. */
+  bars: number[];
 }
 
 const LASER_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop';
