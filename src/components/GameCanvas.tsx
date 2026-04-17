@@ -304,8 +304,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const valueDiff = Math.abs(b.value - a.value);
       if (valueDiff < 0.001) return false;
       // Find local BPM
-      let bpm = chart.bpm[0]?.bpm ?? 120;
-      for (const bp of chart.bpm) {
+      let bpm = chart.bpmChanges[0]?.bpm ?? 120;
+      for (const bp of chart.bpmChanges) {
         if (bp.time <= a.time) bpm = bp.bpm; else break;
       }
       const beatMs = 60000 / bpm;
