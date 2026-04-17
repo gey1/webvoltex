@@ -10,6 +10,11 @@ import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } f
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
 import SongBackground, { pickTheme } from './SongBackground';
+import PracticeMenu from './PracticeMenu';
+import {
+  PracticeSettings, PracticeRun, DEFAULT_PRACTICE, makeInitialRun,
+  evaluateSuccess, applyResult, getStartTime, getEndTime, getLeadInMs,
+} from '@/lib/practiceMode';
 
 const JUDGMENT_COLORS: Record<string, string> = {
   'S-CRITICAL': '#FFFF00', 'CRITICAL': '#FFD700', 'NEAR': '#AA88FF', 'ERROR': '#FF2222',
@@ -27,11 +32,12 @@ interface GameCanvasProps {
   chart: Chart;
   audioFile: File | null;
   jacketUrl?: string | null;
+  practice?: boolean;
   onGameEnd: (state: GameState) => void;
   onBack: () => void;
 }
 
-const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, onGameEnd, onBack }) => {
+const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, practice = false, onGameEnd, onBack }) => {
   const highwayCanvasRef = useRef<HTMLCanvasElement>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
