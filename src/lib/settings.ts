@@ -43,6 +43,8 @@ export interface GameSettings {
   effectVolume: number;
   bgDim: number;
   autoPlayLasers: boolean;
+  framerateCap: number; // 0 = uncapped, else target FPS (60/120/144/240)
+  landscapeZoom: number; // highway scale boost in landscape orientation (1.0 - 1.5)
 }
 
 const DEFAULT_SETTINGS: GameSettings = {
@@ -78,6 +80,8 @@ const DEFAULT_SETTINGS: GameSettings = {
   effectVolume: 80,
   bgDim: 80,
   autoPlayLasers: false,
+  framerateCap: 0,
+  landscapeZoom: 1.3,
 };
 
 const STORAGE_KEY = 'sdvx-web-settings';

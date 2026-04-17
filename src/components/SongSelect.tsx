@@ -11,8 +11,9 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   CloudChart, CloudScore, SortField, SortDir,
   getCloudCharts, getMyScores, saveChartToCloud, deleteCloudChart,
-  parseCloudChart, sortCloudCharts,
+  parseCloudChart, sortCloudCharts, getCloudChartAudio,
 } from '@/lib/cloudCharts';
+import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
 
 interface SongSelectProps {
@@ -478,7 +479,61 @@ const getGradeColor = (grade: string) => {
   return '#888';
 };
 
-const DIFF_ORDER = ['NOV', 'ADV', 'EXH', 'MXM', 'INF', 'GRV', 'HVN', 'VVD'];
+// Canonical difficulty order. Aliases (VIVID, EXCEED, ULTIMATE...) collapse here.
+const DIFF_ORDER = ['NOV', 'ADV', 'EXH', 'MXM'];
+// Lower-priority "extra" slots (5th-tier, vary by version)
+const DIFF_EXTRA = ['MXM', 'INF', 'GRV', 'HVN', 'VVD', 'XCD', 'ULT'];
+
+const DIFF_ALIAS: Record<string, string> = {
+  NOVICE: 'NOV', NOVI: 'NOV', LIGHT: 'NOV',
+  ADVANCED: 'ADV', CHALLENGE: 'ADV',
+  EXHAUST: 'EXH', EXTENDED: 'EXH',
+  MAXIMUM: 'MXM', MXMUM: 'MXM',
+  INFINITE: 'INF', GRAVITY: 'GRV', HEAVENLY: 'HVN', VIVID: 'VVD',
+  EXCEED: 'XCD', ULTIMATE: 'ULT',
+};
+
+function diffRank(d: string): number {
+  const u = (d || '').toUpperCase();
+  const canon = DIFF_ALIAS[u] ?? u;
+  const i = DIFF_ORDER.indexOf(canon);
+  if (i !== -1) return i;
+  const j = DIFF_EXTRA.indexOf(canon);
+  if (j !== -1) return 4 + j;
+  return 99;
+}
+
+/** Detect difficulty from a KSH filename, e.g. "song_mxm.ksh" → "MXM". */
+function diffFromFilename(fileName: string): string | null {
+  const stem = fileName.replace(/\.ksh$/i, '').toLowerCase();
+  const tokens = stem.split(/[\s_\-\.]+/).filter(Boolean);
+  for (const tok of tokens.reverse()) {
+    const upper = tok.toUpperCase();
+    if (DIFF_ORDER.includes(upper) || DIFF_EXTRA.includes(upper)) return upper;
+    if (DIFF_ALIAS[upper]) return DIFF_ALIAS[upper];
+  }
+  return null;
+}
+
+/** Pick the best jacket for a given difficulty from a list of image files. */
+function pickJacketForDifficulty(images: File[], diff: string): File | null {
+  if (images.length === 0) return null;
+  const target = (DIFF_ALIAS[diff?.toUpperCase()] ?? diff?.toUpperCase() ?? '').toLowerCase();
+  // Prefer file containing diff token + 'jk' or 'jacket'
+  for (const img of images) {
+    const n = img.name.toLowerCase();
+    if (target && n.includes(target) && (n.includes('jk') || n.includes('jacket'))) return img;
+  }
+  for (const img of images) {
+    const n = img.name.toLowerCase();
+    if (target && n.includes(target)) return img;
+  }
+  for (const img of images) {
+    const n = img.name.toLowerCase();
+    if (n.includes('jacket') || n.includes('jk_')) return img;
+  }
+  return images[0];
+}
 
 function groupLocalCharts(charts: LoadedChart[]): SongGroup[] {
   const map = new Map<string, SongGroup>();
@@ -508,11 +563,7 @@ function groupLocalCharts(charts: LoadedChart[]): SongGroup[] {
   }
   // Sort difficulties within each group
   for (const g of map.values()) {
-    g.difficulties.sort((a, b) => {
-      const ia = DIFF_ORDER.indexOf(a.diff.toUpperCase());
-      const ib = DIFF_ORDER.indexOf(b.diff.toUpperCase());
-      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-    });
+    g.difficulties.sort((a, b) => diffRank(a.diff) - diffRank(b.diff));
   }
   return Array.from(map.values());
 }
@@ -540,11 +591,7 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
     });
   }
   for (const g of map.values()) {
-    g.difficulties.sort((a, b) => {
-      const ia = DIFF_ORDER.indexOf(a.diff.toUpperCase());
-      const ib = DIFF_ORDER.indexOf(b.diff.toUpperCase());
-      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-    });
+    g.difficulties.sort((a, b) => diffRank(a.diff) - diffRank(b.diff));
   }
   return Array.from(map.values());
 }
@@ -611,11 +658,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     catch (err) { console.error('Failed to load cached charts:', err); }
   };
 
-  const handleSaveToCloud = async (kshContent: string, chart: Chart, sourceUrl?: string, jacketUrl?: string) => {
+  const handleSaveToCloud = async (kshContent: string, chart: Chart, sourceUrl?: string, jacketUrl?: string, audioFile?: File | null) => {
     if (!user) return;
     setCloudSaving(true);
     try {
-      await saveChartToCloud(kshContent, chart, sourceUrl, jacketUrl);
+      await saveChartToCloud(kshContent, chart, sourceUrl, jacketUrl, audioFile ?? null);
       await loadCloudData();
     } catch (err) { console.error('Failed to save to cloud:', err); }
     finally { setCloudSaving(false); }
@@ -660,21 +707,18 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
 
     // Process each directory group
     for (const [, bucket] of dirMap) {
-      // Pick best jacket: prefer files named "jacket" or the first image
-      let jacketFile: File | null = null;
-      for (const img of bucket.jacketFiles) {
-        if (img.name.toLowerCase().includes('jacket') || img.name.toLowerCase().includes('jk_')) {
-          jacketFile = img;
-          break;
-        }
-      }
-      if (!jacketFile && bucket.jacketFiles.length > 0) jacketFile = bucket.jacketFiles[0];
-      const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
-
+      // Per-difficulty jacket selection happens later, per-ksh.
       for (const kshFile of bucket.kshFiles) {
         const content = await kshFile.text();
         try {
           const chart = parseKSH(content);
+          // Difficulty fallback: if missing in meta, infer from filename.
+          const fileDiff = diffFromFilename(kshFile.name);
+          if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV')) {
+            chart.meta.difficulty = fileDiff;
+          }
+          const jacketFile = pickJacketForDifficulty(bucket.jacketFiles, chart.meta.difficulty);
+          const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
           setCharts(prev => [...prev, {
             chart, audioFile: bucket.audioFile, fileName: kshFile.name,
             source: 'local', kshContent: content, jacketUrl,
@@ -688,14 +732,14 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       try {
         const zip = await JSZip.loadAsync(zipFile);
         // Group zip entries by directory too
-        const zipDirMap = new Map<string, { kshContents: { name: string; content: string }[]; audio: File | null; jacketUrl: string | null }>();
+        const zipDirMap = new Map<string, { kshContents: { name: string; content: string }[]; audio: File | null; jacketImages: File[] }>();
 
         for (const [path, entry] of Object.entries(zip.files)) {
           if (entry.dir) continue;
           const name = path.split('/').pop() || path;
           const dir = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : '__root__';
 
-          if (!zipDirMap.has(dir)) zipDirMap.set(dir, { kshContents: [], audio: null, jacketUrl: null });
+          if (!zipDirMap.has(dir)) zipDirMap.set(dir, { kshContents: [], audio: null, jacketImages: [] });
           const bucket = zipDirMap.get(dir)!;
 
           if (name.endsWith('.ksh')) {
@@ -706,10 +750,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
               bucket.audio = new File([blob], name, { type: `audio/${name.split('.').pop()}` });
             }
           } else if (name.match(/\.(png|jpg|jpeg|bmp|gif|webp)$/i)) {
-            if (!bucket.jacketUrl) {
-              const blob = await entry.async('blob');
-              bucket.jacketUrl = URL.createObjectURL(blob);
-            }
+            const blob = await entry.async('blob');
+            bucket.jacketImages.push(new File([blob], name, { type: `image/${name.split('.').pop()}` }));
           }
         }
 
@@ -717,9 +759,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
           for (const { name, content } of bucket.kshContents) {
             try {
               const chart = parseKSH(content);
+              const fileDiff = diffFromFilename(name);
+              if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV')) {
+                chart.meta.difficulty = fileDiff;
+              }
+              const jacketFile = pickJacketForDifficulty(bucket.jacketImages, chart.meta.difficulty);
+              const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
               setCharts(prev => [...prev, {
                 chart, audioFile: bucket.audio, fileName: name,
-                source: 'local', kshContent: content, jacketUrl: bucket.jacketUrl || undefined,
+                source: 'local', kshContent: content, jacketUrl,
               }]);
             } catch (err) { console.error(`Failed to parse KSH from zip: ${name}`, err); }
           }
@@ -1170,15 +1218,17 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                       const selChart = g.difficulties[dIdx].chart;
                       return (
                         <div className="flex gap-2 mt-4">
-                          <Button onClick={() => {
+                          <Button onClick={async () => {
                             const chart = parseCloudChart(selChart);
-                            onStartGame(chart, null, selChart.id, selChart.jacket_url || undefined);
+                            const audio = await getCloudChartAudio(selChart.id);
+                            onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
                           }} className="flex-1 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
                             START GAME
                           </Button>
-                          <Button onClick={() => {
+                          <Button onClick={async () => {
                             const chart = parseCloudChart(selChart);
-                            onStartGame(chart, null, selChart.id, selChart.jacket_url || undefined, true);
+                            const audio = await getCloudChartAudio(selChart.id);
+                            onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
                           }} className="px-4 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
                             PRACTICE
                           </Button>
@@ -1264,7 +1314,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                         PRACTICE
                       </Button>
                       {user && sel.kshContent && (
-                        <Button onClick={() => handleSaveToCloud(sel.kshContent!, sel.chart, undefined, sel.jacketUrl)}
+                        <Button onClick={() => handleSaveToCloud(sel.kshContent!, sel.chart, undefined, sel.jacketUrl, sel.audioFile)}
                           disabled={cloudSaving} className="px-4 py-3" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
                           {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                         </Button>

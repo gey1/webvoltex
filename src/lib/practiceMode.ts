@@ -126,7 +126,7 @@ export function getEndTime(chart: Chart, s: PracticeSettings): number {
 
 /** Lead-in offset in ms based on BPM at start time. */
 export function getLeadInMs(chart: Chart, startTime: number, beats: number): number {
-  let bpm = chart.bpmChanges[0]?.bpm ?? parseFloat(chart.meta.bpm) || 120;
+  let bpm = chart.bpmChanges[0]?.bpm ?? (parseFloat(chart.meta.bpm) || 120);
   for (const c of chart.bpmChanges) {
     if (c.time <= startTime) bpm = c.bpm; else break;
   }

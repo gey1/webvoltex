@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
+import { pushCloudSettings } from '@/lib/cloudSettings';
 import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse } from 'lucide-react';
 
 interface SettingsMenuProps {
@@ -113,6 +114,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     setSettings(prev => {
       const next = { ...prev, [key]: value };
       saveSettings(next);
+      pushCloudSettings(next);
       onSettingsChange(next);
       return next;
     });
