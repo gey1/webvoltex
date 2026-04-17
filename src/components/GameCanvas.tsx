@@ -497,7 +497,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       // USC behavior: post-slam tail is a small fixed visual nub when the laser
       // is stationary after the slam; if the next segment is a sweep it connects
       // directly with no vertical tail.
-      const SLAM_TAIL_PX = 18; // short consistent post-slam visual length
+      const SLAM_TAIL_PX = 36; // post-slam visual nub (USC-like prominent tail)
       for (const { i } of slamSegs) {
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
