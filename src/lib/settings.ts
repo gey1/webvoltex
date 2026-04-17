@@ -2,7 +2,7 @@
 
 export type GaugeType = 'EFFECTIVE' | 'EXCESSIVE' | 'EXCESSIVE+ARS' | 'MAXXIVE' | 'MAXXIVE+ARS';
 
-export type LaneSpeedType = 'HI-SPEED' | 'CONSTANT';
+export type LaneSpeedType = 'HI-SPEED' | 'CONSTANT' | 'MMOD';
 
 export type InputMode = 'keyboard' | 'mouse+keyboard' | 'mouse+keyboard-poll' | 'gamepad';
 
@@ -25,8 +25,9 @@ export interface GameSettings {
   audioOffset: number;
   inputOffset: number;
   visualOffset: number; // ms to shift visuals earlier (negative = notes appear earlier)
-  scrollSpeed: number; // HI-SPEED multiplier (1.0 - 10.0)
+  scrollSpeed: number; // HI-SPEED multiplier (1.0 - 10.0); for CONSTANT it scales fixed speed; for MMOD it's the target peak px/beat
   laneSpeedType: LaneSpeedType;
+  mmodTarget: number; // MMOD target effective scroll multiplier at the chart's PEAK BPM (e.g. 4.0 = like ×4 hi-speed at peak BPM)
   gaugeType: GaugeType;
   inputMode: InputMode;
   keyBindings: KeyBindings;
@@ -53,6 +54,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   visualOffset: -30, // default -30ms to compensate for audio output latency
   scrollSpeed: 1.0, // HI-SPEED default
   laneSpeedType: 'HI-SPEED',
+  mmodTarget: 4.0,
   gaugeType: 'EFFECTIVE',
   inputMode: 'keyboard',
   keyBindings: {

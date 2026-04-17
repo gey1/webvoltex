@@ -522,7 +522,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
               <div className="p-4 rounded-lg" style={{ background: '#111', border: '1px solid #222' }}>
                 <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>LANE SPEED</div>
                 <div className="flex gap-2 mb-3">
-                  {(['HI-SPEED', 'CONSTANT'] as LaneSpeedType[]).map(type => (
+                  {(['HI-SPEED', 'CONSTANT', 'MMOD'] as LaneSpeedType[]).map(type => (
                     <button key={type} onClick={() => updateSetting('laneSpeedType', type)}
                       className="px-3 py-1.5 rounded text-xs font-bold tracking-wider"
                       style={{ background: settings.laneSpeedType === type ? '#00BBFF22' : '#0a0a15', color: settings.laneSpeedType === type ? '#00BBFF' : '#556', border: `1px solid ${settings.laneSpeedType === type ? '#00BBFF44' : '#222'}` }}>
@@ -530,28 +530,47 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-sm" style={{ color: '#AAB' }}>
-                    {settings.laneSpeedType === 'HI-SPEED' ? 'HI-SPEED' : 'Constant BPM'}
-                  </span>
-                  <span className="text-sm font-mono font-bold" style={{ color: '#FFD700' }}>
-                    {settings.laneSpeedType === 'HI-SPEED' 
-                      ? `×${settings.scrollSpeed.toFixed(1)}`
-                      : `${Math.round(settings.scrollSpeed * 120)}`
-                    }
-                  </span>
-                </div>
-                <Slider
-                  value={[settings.scrollSpeed]}
-                  min={0.5} max={10.0} step={0.1}
-                  onValueChange={([v]) => updateSetting('scrollSpeed', v)}
-                />
-                <p className="text-xs mt-2" style={{ color: '#445' }}>
-                  {settings.laneSpeedType === 'HI-SPEED'
-                    ? 'Multiplied by current BPM to determine scroll speed'
-                    : 'Notes scroll at a fixed speed regardless of BPM'
-                  }
-                </p>
+                {settings.laneSpeedType === 'MMOD' ? (
+                  <>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-sm" style={{ color: '#AAB' }}>MMOD target (× at peak BPM)</span>
+                      <span className="text-sm font-mono font-bold" style={{ color: '#FFD700' }}>×{settings.mmodTarget.toFixed(1)}</span>
+                    </div>
+                    <Slider
+                      value={[settings.mmodTarget]}
+                      min={1.0} max={10.0} step={0.1}
+                      onValueChange={([v]) => updateSetting('mmodTarget', v)}
+                    />
+                    <p className="text-xs mt-2" style={{ color: '#445' }}>
+                      Fixed ceiling at peak BPM — slower sections scroll proportionally slower (BPM-aware, capped at peak).
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-sm" style={{ color: '#AAB' }}>
+                        {settings.laneSpeedType === 'HI-SPEED' ? 'HI-SPEED' : 'Constant BPM'}
+                      </span>
+                      <span className="text-sm font-mono font-bold" style={{ color: '#FFD700' }}>
+                        {settings.laneSpeedType === 'HI-SPEED'
+                          ? `×${settings.scrollSpeed.toFixed(1)}`
+                          : `${Math.round(settings.scrollSpeed * 120)}`
+                        }
+                      </span>
+                    </div>
+                    <Slider
+                      value={[settings.scrollSpeed]}
+                      min={0.5} max={10.0} step={0.1}
+                      onValueChange={([v]) => updateSetting('scrollSpeed', v)}
+                    />
+                    <p className="text-xs mt-2" style={{ color: '#445' }}>
+                      {settings.laneSpeedType === 'HI-SPEED'
+                        ? 'Multiplied by current BPM to determine scroll speed'
+                        : 'Notes scroll at a fixed speed regardless of BPM'
+                      }
+                    </p>
+                  </>
+                )}
               </div>
 
               {/* Gauge Type */}
