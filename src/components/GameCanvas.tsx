@@ -1178,8 +1178,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     };
   }, [audioFile, gameLoop]);
 
+  // Background theme picked from KSH `bg` field, falling back to deterministic random
+  const bgTheme = useMemo(() => {
+    // Lazy import-friendly call — pickTheme is a pure helper
+    const seed = `${chart.meta.title}|${chart.meta.artist}|${chart.meta.difficulty}`;
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { pickTheme } = require('./SongBackground');
+    return pickTheme(chart.meta.bg, seed);
+  }, [chart.meta.bg, chart.meta.title, chart.meta.artist, chart.meta.difficulty]);
+
+  const getBgSpeed = useCallback(() => {
+    // Speed factor proportional to current scroll rate (BPM × hispeed).
+    const ct = getCurrentTime();
+    const bpm = getCurrentBPM(ct);
+    return (bpm / 120) * (settingsRef.current.scrollSpeed || 1);
+  }, [getCurrentBPM, getCurrentTime]);
+
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden" style={{ background: '#06060e' }}>
+    <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
+      <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} />
       <div
         ref={wrapperRef}
         className="relative"
@@ -1188,6 +1205,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
           height: HUD_H,
           transform: `scale(${scale})`,
           transformOrigin: 'center center',
+          zIndex: 1,
         }}
       >
         {/* Highway layer — 3D transformed */}
