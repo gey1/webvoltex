@@ -606,6 +606,46 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                   </button>
                 </div>
               </div>
+
+              {/* Framerate Cap */}
+              <div className="p-4 rounded-lg mt-4" style={{ background: '#111', border: '1px solid #222' }}>
+                <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>FRAMERATE CAP</div>
+                <div className="flex gap-2 flex-wrap">
+                  {[
+                    { v: 0, label: 'Uncapped' },
+                    { v: 60, label: '60' },
+                    { v: 120, label: '120' },
+                    { v: 144, label: '144' },
+                    { v: 240, label: '240' },
+                  ].map(opt => (
+                    <button key={opt.v} onClick={() => updateSetting('framerateCap', opt.v)}
+                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider"
+                      style={{
+                        background: settings.framerateCap === opt.v ? '#00BBFF22' : '#0a0a15',
+                        color: settings.framerateCap === opt.v ? '#00BBFF' : '#556',
+                        border: `1px solid ${settings.framerateCap === opt.v ? '#00BBFF44' : '#222'}`,
+                      }}>
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs mt-2" style={{ color: '#445' }}>
+                  Limits render rate. Logic still runs every frame for accurate scoring/input.
+                </p>
+              </div>
+
+              {/* Landscape Highway Zoom */}
+              <div className="p-4 rounded-lg mt-4" style={{ background: '#111', border: '1px solid #222' }}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-sm" style={{ color: '#AAB' }}>Landscape Highway Zoom</span>
+                  <span className="text-sm font-mono" style={{ color: '#FFD700' }}>×{settings.landscapeZoom.toFixed(2)}</span>
+                </div>
+                <Slider value={[settings.landscapeZoom]} min={1.0} max={1.5} step={0.05}
+                  onValueChange={([v]) => updateSetting('landscapeZoom', v)} />
+                <p className="text-xs mt-2" style={{ color: '#445' }}>
+                  USC-style: zooms the highway in landscape orientation. HUD stays snapped to viewport edges.
+                </p>
+              </div>
             </>
           )}
 
