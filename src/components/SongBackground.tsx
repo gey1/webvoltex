@@ -137,6 +137,10 @@ const SongBackground: React.FC<Props> = ({ theme, getSpeed, paused, dim = 0 }) =
     }
   }, [theme]);
 
+  // Keep latest dim in a ref so we don't restart the loop on slider change
+  const dimRef = useRef(dim);
+  useEffect(() => { dimRef.current = dim; }, [dim]);
+
   // Animation loop
   useEffect(() => {
     const c = canvasRef.current;
@@ -158,6 +162,13 @@ const SongBackground: React.FC<Props> = ({ theme, getSpeed, paused, dim = 0 }) =
         case 'sea': drawSeaJetskis(ctx, w, h, t, dt, speed, jetskisRef.current, wakeRef.current); break;
         case 'stadium': drawStadium(ctx, w, h, t, speed, seatRowsRef.current, penlightsRef.current); break;
         case 'horizon': drawHorizonEmbers(ctx, w, h, dt, speed, bubblesRef.current); break;
+      }
+
+      // Background dim overlay (settings.bgDim 0-100 → black opacity)
+      const d = Math.max(0, Math.min(100, dimRef.current)) / 100;
+      if (d > 0) {
+        ctx.fillStyle = `rgba(0, 0, 0, ${d})`;
+        ctx.fillRect(0, 0, w, h);
       }
 
       rafRef.current = requestAnimationFrame(loop);
