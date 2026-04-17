@@ -16,7 +16,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 interface SongSelectProps {
-  onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string) => void;
+  onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
 }
 
 // A single loaded difficulty
@@ -1252,6 +1252,10 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                       <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl)}
                         className="flex-1 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
                         START GAME
+                      </Button>
+                      <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true)}
+                        className="px-4 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                        PRACTICE
                       </Button>
                       {user && sel.kshContent && (
                         <Button onClick={() => handleSaveToCloud(sel.kshContent!, sel.chart, undefined, sel.jacketUrl)}
