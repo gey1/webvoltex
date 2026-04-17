@@ -33,6 +33,8 @@ interface Props {
   getSpeed: () => number;
   /** Whether the game is paused (freezes animation). */
   paused?: boolean;
+  /** Background dim 0-100 (% of black overlay opacity). */
+  dim?: number;
 }
 
 // ---------- per-theme entity types ----------
