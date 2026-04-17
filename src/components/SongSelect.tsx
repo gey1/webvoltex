@@ -1125,7 +1125,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
             {renderDiffPills(difficulties, selectedDiff, onSelectDiff)}
           </div>
           {isSelected && actions && (
-            <div className="mt-2 pt-2 border-t border-white/5" onClick={e => e.stopPropagation()}>
+            <div className="mt-2 pt-2 border-t border-white/5 [&_>div]:flex-wrap [&_button]:min-w-0 [&_button]:px-2 [&_button]:text-xs" onClick={e => e.stopPropagation()}>
               {actions}
             </div>
           )}
