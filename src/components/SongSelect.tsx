@@ -731,14 +731,14 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
       try {
         const zip = await JSZip.loadAsync(zipFile);
         // Group zip entries by directory too
-        const zipDirMap = new Map<string, { kshContents: { name: string; content: string }[]; audio: File | null; jacketUrl: string | null }>();
+        const zipDirMap = new Map<string, { kshContents: { name: string; content: string }[]; audio: File | null; jacketImages: File[] }>();
 
         for (const [path, entry] of Object.entries(zip.files)) {
           if (entry.dir) continue;
           const name = path.split('/').pop() || path;
           const dir = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : '__root__';
 
-          if (!zipDirMap.has(dir)) zipDirMap.set(dir, { kshContents: [], audio: null, jacketUrl: null });
+          if (!zipDirMap.has(dir)) zipDirMap.set(dir, { kshContents: [], audio: null, jacketImages: [] });
           const bucket = zipDirMap.get(dir)!;
 
           if (name.endsWith('.ksh')) {
@@ -749,10 +749,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
               bucket.audio = new File([blob], name, { type: `audio/${name.split('.').pop()}` });
             }
           } else if (name.match(/\.(png|jpg|jpeg|bmp|gif|webp)$/i)) {
-            if (!bucket.jacketUrl) {
-              const blob = await entry.async('blob');
-              bucket.jacketUrl = URL.createObjectURL(blob);
-            }
+            const blob = await entry.async('blob');
+            bucket.jacketImages.push(new File([blob], name, { type: `image/${name.split('.').pop()}` }));
           }
         }
 
@@ -760,9 +758,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
           for (const { name, content } of bucket.kshContents) {
             try {
               const chart = parseKSH(content);
+              const fileDiff = diffFromFilename(name);
+              if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV')) {
+                chart.meta.difficulty = fileDiff;
+              }
+              const jacketFile = pickJacketForDifficulty(bucket.jacketImages, chart.meta.difficulty);
+              const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
               setCharts(prev => [...prev, {
                 chart, audioFile: bucket.audio, fileName: name,
-                source: 'local', kshContent: content, jacketUrl: bucket.jacketUrl || undefined,
+                source: 'local', kshContent: content, jacketUrl,
               }]);
             } catch (err) { console.error(`Failed to parse KSH from zip: ${name}`, err); }
           }
