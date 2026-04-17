@@ -323,7 +323,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
       const isHit = laserState.laserHit[laser.side];
       const HW = LASER_BODY_HALF_W;
-      const SLAM_BODY_H = 8;
+      const SLAM_BODY_H = LASER_BODY_HALF_W * 2 + 6; // thick perpendicular bar like USC
 
       // --- Body fill ---
       // Slams render as flat perpendicular bars at the slam's start time.
