@@ -117,19 +117,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const LASER_EFFECTIVE_X = TRACK_X + LANE_W * 0.5; // offset so 0 and 1 are at laser lane centers
   const LASER_BODY_HALF_W = LANE_W * 0.5; // Fixed horizontal half-width for laser body (1/6 of track / 2)
 
-  // Responsive scaling
+  // Responsive scaling — HUD always fits viewport. In landscape, highway gets
+  // an extra zoom (USC-style) and HUD effectively snaps to viewport edges
+  // because it's rendered as a separate scaled layer.
   useEffect(() => {
     const updateScale = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const availH = vh - 48;
-      const scaleX = vw / HUD_W;
-      const scaleY = availH / HUD_H;
-      setScale(Math.max(0.5, Math.min(scaleX, scaleY, 2)));
+      const baseScale = Math.max(0.5, Math.min(vw / HUD_W, availH / HUD_H, 2));
+      setScale(baseScale);
+      const landscape = vw > vh;
+      setIsLandscape(landscape);
+      const zoom = landscape ? (settingsRef.current.landscapeZoom || 1) : 1;
+      setHwScale(baseScale * zoom);
     };
     updateScale();
     window.addEventListener('resize', updateScale);
-    return () => window.removeEventListener('resize', updateScale);
+    window.addEventListener('orientationchange', updateScale);
+    return () => {
+      window.removeEventListener('resize', updateScale);
+      window.removeEventListener('orientationchange', updateScale);
+    };
   }, []);
 
   // Metronome click
