@@ -1379,18 +1379,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   return (
     <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
       <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} />
+
+      {/* Highway layer — independently scaled (USC-style zoom in landscape) */}
       <div
-        ref={wrapperRef}
-        className="relative"
+        className="absolute left-1/2 top-1/2"
         style={{
           width: HUD_W,
           height: HUD_H,
-          transform: `scale(${scale})`,
+          transform: `translate(-50%, -50%) scale(${hwScale})`,
           transformOrigin: 'center center',
           zIndex: 1,
+          pointerEvents: 'none',
         }}
       >
-        {/* Highway layer — 3D transformed */}
         <div
           ref={containerRef}
           className="absolute"
@@ -1415,7 +1416,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             }}
           />
         </div>
+      </div>
 
+      {/* HUD layer — snaps to viewport edges in landscape (independent scale) */}
+      <div
+        ref={wrapperRef}
+        className="relative"
+        style={{
+          width: HUD_W,
+          height: HUD_H,
+          transform: `scale(${scale})`,
+          transformOrigin: 'center center',
+          zIndex: 2,
+        }}
+      >
         {/* HUD overlay */}
         <canvas
           ref={hudCanvasRef}
