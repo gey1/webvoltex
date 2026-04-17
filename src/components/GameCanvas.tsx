@@ -304,11 +304,14 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
   const getCurrentTime = useCallback((): number => {
     const settings = settingsRef.current;
+    // KSH spec: `o=` is the audio offset in ms — larger o makes notes judged
+    // LATER. So chartTime = audioTime - o (NOT plus). Previous code had the
+    // sign inverted, causing N-bar desync on charts with non-zero offsets.
     if (audioRef.current && !audioRef.current.paused) {
-      return audioRef.current.currentTime * 1000 + (chart.meta.offset || 0) + settings.audioOffset;
+      return audioRef.current.currentTime * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
     }
     if (!gameActiveRef.current) return 0;
-    return performance.now() - startTimeRef.current + (chart.meta.offset || 0) + settings.audioOffset;
+    return performance.now() - startTimeRef.current - (chart.meta.offset || 0) + settings.audioOffset;
   }, [chart.meta.offset]);
 
   useEffect(() => {
