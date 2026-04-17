@@ -17,6 +17,9 @@ import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
 import RadarChart from './RadarChart';
 import { computeRadar } from '@/lib/chartRadar';
+import MenuShell from './menu/MenuShell';
+import HexButton from './menu/HexButton';
+import NeonPanel from './menu/NeonPanel';
 
 interface SongSelectProps {
   onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
@@ -944,21 +947,28 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     selectedDiff: number,
     onSelect: (idx: number) => void
   ) => (
-    <div className="flex gap-1 flex-wrap">
-      {difficulties.map((d, i) => (
-        <button
-          key={i}
-          onClick={(e) => { e.stopPropagation(); onSelect(i); }}
-          className="px-2 py-0.5 rounded text-[10px] font-bold transition-all"
-          style={{
-            background: selectedDiff === i ? getDiffColor(d.diff) : getDiffColor(d.diff) + '22',
-            color: selectedDiff === i ? '#FFF' : getDiffColor(d.diff),
-            border: `1px solid ${selectedDiff === i ? getDiffColor(d.diff) : 'transparent'}`,
-          }}
-        >
-          {d.diff.toUpperCase()} Lv.{d.level}
-        </button>
-      ))}
+    <div className="flex gap-1.5 flex-wrap">
+      {difficulties.map((d, i) => {
+        const col = getDiffColor(d.diff);
+        const sel = selectedDiff === i;
+        return (
+          <button
+            key={i}
+            onClick={(e) => { e.stopPropagation(); onSelect(i); }}
+            className="clip-hex-sm px-2.5 py-1 text-[10px] font-black tracking-[0.2em] transition-all"
+            style={{
+              background: sel
+                ? `linear-gradient(135deg, ${col}, ${col}aa)`
+                : `${col}1a`,
+              color: sel ? '#FFF' : col,
+              boxShadow: sel ? `0 0 14px ${col}88, inset 0 0 8px ${col}44` : 'none',
+              textShadow: sel ? `0 0 8px ${col}` : 'none',
+            }}
+          >
+            {d.diff.toUpperCase()} <span className="opacity-80">·</span> {d.level}
+          </button>
+        );
+      })}
     </div>
   );
 
@@ -1140,116 +1150,138 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     : null;
 
   return (
-    <div className="min-h-screen flex flex-col items-center p-8"
-      style={{ background: 'linear-gradient(135deg, #06060e 0%, #0d0d20 50%, #0a0a18 100%)' }}>
+    <MenuShell systemLabel="WEBVOLTEX // SONG SELECT" systemValue="MUSIC SELECT 01">
 
       {/* Loading overlay during chart downloads — without it the app looks frozen */}
       {ksmDownloading && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center backdrop-blur-md"
           style={{ background: 'rgba(4, 4, 12, 0.78)' }}>
-          <div className="flex flex-col items-center gap-5 px-10 py-8 rounded-2xl"
-            style={{ background: 'rgba(15, 15, 32, 0.95)', border: '1px solid rgba(0, 187, 255, 0.35)', boxShadow: '0 0 60px rgba(0, 187, 255, 0.25)' }}>
-            <div className="relative w-16 h-16">
-              <div className="absolute inset-0 rounded-full border-4 border-transparent animate-spin"
-                style={{ borderTopColor: '#00BBFF', borderRightColor: '#FF00AA', animationDuration: '1s' }} />
-              <div className="absolute inset-2 rounded-full border-2 border-transparent animate-spin"
-                style={{ borderBottomColor: '#FF00AA', animationDuration: '1.4s', animationDirection: 'reverse' }} />
+          <NeonPanel size="md" background="rgba(15, 15, 32, 0.95)">
+            <div className="flex flex-col items-center gap-5 px-10 py-8">
+              <div className="relative w-16 h-16">
+                <div className="absolute inset-0 rounded-full border-4 border-transparent animate-spin"
+                  style={{ borderTopColor: '#00BBFF', borderRightColor: '#FF00AA', animationDuration: '1s' }} />
+                <div className="absolute inset-2 rounded-full border-2 border-transparent animate-spin"
+                  style={{ borderBottomColor: '#FF00AA', animationDuration: '1.4s', animationDirection: 'reverse' }} />
+              </div>
+              <div className="text-center">
+                <div className="text-xs tracking-[0.4em] font-bold mb-2" style={{ color: '#00BBFF' }}>DOWNLOADING</div>
+                {downloadingChart && (
+                  <>
+                    <div className="text-base font-bold text-white truncate max-w-[320px]">{downloadingChart.title}</div>
+                    <div className="text-xs mt-1 truncate max-w-[320px]" style={{ color: '#778' }}>{downloadingChart.artist}</div>
+                  </>
+                )}
+              </div>
             </div>
-            <div className="text-center">
-              <div className="text-xs tracking-[0.4em] font-bold mb-2" style={{ color: '#00BBFF' }}>DOWNLOADING</div>
-              {downloadingChart && (
-                <>
-                  <div className="text-base font-bold text-white truncate max-w-[320px]">{downloadingChart.title}</div>
-                  <div className="text-xs mt-1 truncate max-w-[320px]" style={{ color: '#778' }}>{downloadingChart.artist}</div>
-                </>
-              )}
-            </div>
-          </div>
+          </NeonPanel>
         </div>
       )}
 
-      {/* Header */}
-      <div className="w-full max-w-3xl flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-4xl font-black tracking-widest"
-            style={{ background: 'linear-gradient(90deg, #00BBFF, #FF00AA)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-            SDVX WEB
-          </h1>
-          <p className="text-xs tracking-[0.3em] mt-1" style={{ color: '#445' }}>SOUND VOLTEX INSPIRED RHYTHM GAME</p>
+      <div className="w-full flex flex-col items-center px-6 py-12">
+        {/* Header */}
+        <div className="w-full max-w-3xl flex items-center justify-between mb-6">
+          <div>
+            <h1 className="font-black tracking-[0.18em] animate-arcade-flicker"
+              style={{
+                fontSize: 'clamp(1.75rem, 4vw, 2.75rem)',
+                lineHeight: 1,
+                background: 'linear-gradient(180deg, #FFFFFF 0%, #00BBFF 55%, #FF00AA 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                filter: 'drop-shadow(0 0 14px rgba(0, 187, 255, 0.4))',
+              }}>
+              SONG SELECT
+            </h1>
+            <p className="text-[10px] tracking-[0.4em] mt-1 font-mono" style={{ color: '#556' }}>
+              MUSIC LIBRARY · CHOOSE YOUR TARGET
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {onBack && (
+              <HexButton size="sm" accent="#778" onClick={onBack}>← MENU</HexButton>
+            )}
+            {user ? (
+              <HexButton size="sm" accent="#FF5577" onClick={signOut} icon={<LogOut className="w-3.5 h-3.5" />}>
+                SIGN OUT
+              </HexButton>
+            ) : (
+              <HexButton size="sm" accent="#00BBFF" onClick={() => navigate('/auth')} icon={<LogIn className="w-3.5 h-3.5" />}>
+                SIGN IN
+              </HexButton>
+            )}
+            <HexButton size="sm" accent="#AA88FF" onClick={() => setSettingsOpen(true)} icon={<Settings className="w-3.5 h-3.5" />}>
+              SYS
+            </HexButton>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {onBack && (
-            <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs hover:bg-white/5 transition-colors" style={{ border: '1px solid #222', color: '#667' }}>
-              ← Menu
-            </button>
-          )}
-          {user ? (
-            <button onClick={signOut} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs hover:bg-white/5 transition-colors" style={{ border: '1px solid #222', color: '#667' }}>
-              <LogOut className="w-3.5 h-3.5" /> Sign Out
-            </button>
-          ) : (
-            <button onClick={() => navigate('/auth')} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs hover:bg-white/5 transition-colors" style={{ border: '1px solid #00BBFF33', color: '#00BBFF' }}>
-              <LogIn className="w-3.5 h-3.5" /> Sign In
-            </button>
-          )}
-          <button onClick={() => setSettingsOpen(true)} className="p-3 rounded-lg hover:bg-white/5 transition-colors" style={{ border: '1px solid #222' }}>
-            <Settings className="w-5 h-5" style={{ color: '#667' }} />
-          </button>
-        </div>
-      </div>
 
-      {/* Controls info */}
-      <div className="mb-6 flex gap-3 items-center flex-wrap justify-center">
-        <div className="flex gap-1">
-          {settings.keyBindings.knobLeft.map((k, i) => (
-            <div key={`kl-${i}`} className="w-7 h-7 rounded border flex items-center justify-center text-xs font-bold" style={{ borderColor: '#004466', color: '#00BBFF', background: '#001122' }}>{k.toUpperCase()}</div>
-          ))}
+        {/* Controls info */}
+        <div className="mb-6 flex gap-3 items-center flex-wrap justify-center">
+          <div className="flex gap-1">
+            {settings.keyBindings.knobLeft.map((k, i) => (
+              <div key={`kl-${i}`} className="clip-hex-sm w-7 h-7 flex items-center justify-center text-xs font-bold" style={{ color: '#00BBFF', background: 'linear-gradient(135deg, #001a2e, #002844)', boxShadow: 'inset 0 0 6px #00BBFF44' }}>{k.toUpperCase()}</div>
+            ))}
+          </div>
+          <span className="text-[10px] font-mono tracking-[0.3em]" style={{ color: '#00BBFF' }}>L-KNOB</span>
+          <div className="flex gap-1">
+            {settings.keyBindings.bt.map((k, i) => (
+              <div key={`bt-${i}`} className="clip-hex-sm w-7 h-7 flex items-center justify-center text-xs font-bold" style={{ color: '#AAB', background: '#181828', boxShadow: 'inset 0 0 6px rgba(255,255,255,0.05)' }}>{k.toUpperCase()}</div>
+            ))}
+          </div>
+          <span className="text-[10px] font-mono tracking-[0.3em]" style={{ color: '#778' }}>BT</span>
+          <div className="flex gap-1">
+            {settings.keyBindings.fx.map((k, i) => (
+              <div key={`fx-${i}`} className="clip-hex-sm w-7 h-7 flex items-center justify-center text-xs font-bold" style={{ color: '#FA4', background: 'linear-gradient(135deg, #2a1100, #3a1a00)', boxShadow: 'inset 0 0 6px #FFAA0044' }}>{k.toUpperCase()}</div>
+            ))}
+          </div>
+          <span className="text-[10px] font-mono tracking-[0.3em]" style={{ color: '#FA4' }}>FX</span>
+          <div className="flex gap-1">
+            {settings.keyBindings.knobRight.map((k, i) => (
+              <div key={`kr-${i}`} className="clip-hex-sm w-7 h-7 flex items-center justify-center text-xs font-bold" style={{ color: '#FF00AA', background: 'linear-gradient(135deg, #1a0014, #2a001f)', boxShadow: 'inset 0 0 6px #FF00AA44' }}>{k.toUpperCase()}</div>
+            ))}
+          </div>
+          <span className="text-[10px] font-mono tracking-[0.3em]" style={{ color: '#FF00AA' }}>R-KNOB</span>
         </div>
-        <span className="text-[10px]" style={{ color: '#00BBFF' }}>L-KNOB</span>
-        <div className="flex gap-1">
-          {settings.keyBindings.bt.map((k, i) => (
-            <div key={`bt-${i}`} className="w-7 h-7 rounded border flex items-center justify-center text-xs font-bold" style={{ borderColor: '#334', color: '#AAB', background: '#111' }}>{k.toUpperCase()}</div>
-          ))}
-        </div>
-        <span className="text-[10px]" style={{ color: '#556' }}>BT</span>
-        <div className="flex gap-1">
-          {settings.keyBindings.fx.map((k, i) => (
-            <div key={`fx-${i}`} className="w-7 h-7 rounded border flex items-center justify-center text-xs font-bold" style={{ borderColor: '#643', color: '#FA4', background: '#211' }}>{k.toUpperCase()}</div>
-          ))}
-        </div>
-        <span className="text-[10px]" style={{ color: '#556' }}>FX</span>
-        <div className="flex gap-1">
-          {settings.keyBindings.knobRight.map((k, i) => (
-            <div key={`kr-${i}`} className="w-7 h-7 rounded border flex items-center justify-center text-xs font-bold" style={{ borderColor: '#440044', color: '#FF00AA', background: '#110011' }}>{k.toUpperCase()}</div>
-          ))}
-        </div>
-        <span className="text-[10px]" style={{ color: '#FF00AA' }}>R-KNOB</span>
-      </div>
 
-      {/* Tab navigation */}
-      <div className="w-full max-w-3xl flex gap-1 mb-6 overflow-x-auto">
-        {([
-          { id: 'cloud' as MenuTab, label: 'Cloud', icon: <Cloud className="w-3.5 h-3.5" /> },
-          { id: 'local' as MenuTab, label: 'Local Import', icon: <FolderOpen className="w-3.5 h-3.5" /> },
-          { id: 'ksm' as MenuTab, label: 'Nautica', icon: <Download className="w-3.5 h-3.5" /> },
-          { id: 'cached' as MenuTab, label: `Cached (${cachedCharts.length})`, icon: <HardDrive className="w-3.5 h-3.5" /> },
-        ]).map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => { setActiveTab(tab.id); setSelectedSongKey(null); setSelectedDiffIdx(0); }}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold tracking-wider transition-all whitespace-nowrap"
-            style={{
-              background: activeTab === tab.id ? '#00BBFF15' : 'transparent',
-              color: activeTab === tab.id ? '#00BBFF' : '#556',
-              border: `1px solid ${activeTab === tab.id ? '#00BBFF22' : '#1a1a1a'}`,
-            }}
-          >
-            {tab.icon} {tab.label}
-          </button>
-        ))}
-      </div>
+        {/* Hex tab navigation with sliding underline */}
+        <div className="w-full max-w-3xl mb-6">
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {([
+              { id: 'cloud' as MenuTab, label: 'CLOUD', icon: <Cloud className="w-3.5 h-3.5" /> },
+              { id: 'local' as MenuTab, label: 'LOCAL', icon: <FolderOpen className="w-3.5 h-3.5" /> },
+              { id: 'ksm' as MenuTab, label: 'NAUTICA', icon: <Download className="w-3.5 h-3.5" /> },
+              { id: 'cached' as MenuTab, label: `CACHED · ${cachedCharts.length}`, icon: <HardDrive className="w-3.5 h-3.5" /> },
+            ]).map((tab, i) => {
+              const sel = activeTab === tab.id;
+              return (
+                <div key={tab.id} className="relative">
+                  <HexButton
+                    size="sm"
+                    accent={sel ? '#00BBFF' : '#445'}
+                    focused={sel}
+                    icon={tab.icon}
+                    topLabel={`TAB 0${i + 1}`}
+                    onClick={() => { setActiveTab(tab.id); setSelectedSongKey(null); setSelectedDiffIdx(0); }}
+                  >
+                    {tab.label}
+                  </HexButton>
+                  {sel && (
+                    <span
+                      className="absolute -bottom-1 left-3 right-3 h-[2px] origin-center"
+                      style={{
+                        background: 'linear-gradient(90deg, transparent, #00BBFF, #FF00AA, transparent)',
+                        animation: 'arcade-tab-underline 280ms ease-out both',
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
 
-      {/* Tab content */}
+        {/* Tab content */}
       <div className="w-full max-w-3xl">
 
         {/* ===== CLOUD TAB ===== */}
@@ -1603,10 +1635,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
           onMouseOver={(e) => (e.currentTarget.style.color = '#00BBFF')} onMouseOut={(e) => (e.currentTarget.style.color = '#00BBFF55')}>
           Play Laser Debug Chart (no audio)
         </button>
+        </div>
       </div>
 
       <SettingsMenu isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} onSettingsChange={setSettings} />
-    </div>
+    </MenuShell>
   );
 };
 

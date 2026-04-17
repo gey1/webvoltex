@@ -103,3 +103,101 @@ All colors MUST be HSL.
     @apply bg-background text-foreground;
   }
 }
+
+/* ───────── Maximalist arcade menu system ───────── */
+@layer utilities {
+  /* Hex-cut clip path (chamfered corners) */
+  .clip-hex {
+    clip-path: polygon(
+      14px 0, calc(100% - 14px) 0, 100% 14px,
+      100% calc(100% - 14px), calc(100% - 14px) 100%,
+      14px 100%, 0 calc(100% - 14px), 0 14px
+    );
+  }
+  .clip-hex-sm {
+    clip-path: polygon(
+      8px 0, calc(100% - 8px) 0, 100% 8px,
+      100% calc(100% - 8px), calc(100% - 8px) 100%,
+      8px 100%, 0 calc(100% - 8px), 0 8px
+    );
+  }
+  .clip-hex-lg {
+    clip-path: polygon(
+      24px 0, calc(100% - 24px) 0, 100% 24px,
+      100% calc(100% - 24px), calc(100% - 24px) 100%,
+      24px 100%, 0 calc(100% - 24px), 0 24px
+    );
+  }
+  .arcade-scanlines {
+    background-image: repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0) 0,
+      rgba(0, 0, 0, 0) 2px,
+      rgba(255, 255, 255, 0.025) 2px,
+      rgba(255, 255, 255, 0.025) 3px
+    );
+  }
+  .arcade-hex-grid {
+    background-color: #04040c;
+    background-image:
+      radial-gradient(circle at 50% 50%, rgba(0, 187, 255, 0.06) 0, transparent 60%),
+      radial-gradient(circle at 80% 90%, rgba(255, 0, 170, 0.05) 0, transparent 55%),
+      linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+    background-size: auto, auto, 28px 28px, 28px 28px;
+  }
+}
+
+@keyframes arcade-border-sweep {
+  0%   { background-position: 0% 0%; }
+  100% { background-position: 200% 0%; }
+}
+@keyframes arcade-pulse {
+  0%, 100% { box-shadow: 0 0 0 rgba(0, 187, 255, 0.0), inset 0 0 0 rgba(0, 187, 255, 0); }
+  50%      { box-shadow: 0 0 24px rgba(0, 187, 255, 0.35), inset 0 0 14px rgba(0, 187, 255, 0.18); }
+}
+@keyframes arcade-flicker {
+  0%, 100% { opacity: 1; }
+  47%      { opacity: 1; }
+  48%      { opacity: 0.6; }
+  49%      { opacity: 1; }
+  92%      { opacity: 1; }
+  93%      { opacity: 0.78; }
+  94%      { opacity: 1; }
+}
+@keyframes arcade-grid-drift {
+  0%   { background-position: 0 0, 0 0, 0 0, 0 0; }
+  100% { background-position: 0 0, 0 0, 56px 56px, 56px 56px; }
+}
+@keyframes arcade-tab-underline {
+  from { transform: scaleX(0.6); opacity: 0.5; }
+  to   { transform: scaleX(1);   opacity: 1; }
+}
+@keyframes arcade-grade-drop {
+  0%   { transform: scale(2.4) translateY(-12%); opacity: 0; filter: blur(12px); }
+  60%  { transform: scale(0.92) translateY(0);    opacity: 1; filter: blur(0); }
+  100% { transform: scale(1)     translateY(0);    opacity: 1; filter: blur(0); }
+}
+@keyframes arcade-shockwave {
+  0%   { transform: scale(0.4); opacity: 0.8; }
+  100% { transform: scale(2.2); opacity: 0; }
+}
+
+.animate-arcade-border {
+  background: linear-gradient(
+    90deg,
+    #00BBFF 0%, #FF00AA 25%, #00BBFF 50%, #FF00AA 75%, #00BBFF 100%
+  );
+  background-size: 200% 100%;
+  animation: arcade-border-sweep 4s linear infinite;
+}
+.animate-arcade-pulse {
+  animation: arcade-pulse 2.4s ease-in-out infinite;
+}
+.animate-arcade-flicker {
+  animation: arcade-flicker 6s steps(1, end) infinite;
+}
+.animate-arcade-grid {
+  animation: arcade-grid-drift 12s linear infinite;
+}
+
