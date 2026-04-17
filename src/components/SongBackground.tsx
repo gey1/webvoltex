@@ -726,37 +726,99 @@ function drawStadium(
   rows: SeatRow[],
   lights: Penlight[],
 ) {
-  // Football stadium viewed from one end zone — green field at top center,
-  // tiers curve down/around in a U-shape toward the viewer.
-  const fieldTop = h * 0.18;
-  const fieldBot = h * 0.36;
-  const fieldGrad = ctx.createLinearGradient(0, fieldTop, 0, fieldBot);
-  fieldGrad.addColorStop(0, '#0d4a1e');
-  fieldGrad.addColorStop(1, '#1a7a32');
-  ctx.fillStyle = fieldGrad;
+  // Concert stage at the far end of the bowl, viewer in the audience.
+  const stageTop = h * 0.18;
+  const stageBot = h * 0.36;
+  const stageL = (py: number) => w * 0.18 + (w * (0.05 - 0.18)) * py * py;
+  const stageR = (py: number) => w * 0.82 + (w * (0.95 - 0.82)) * py * py;
+
+  // Backdrop / LED wall behind the stage
+  const backH = (stageBot - stageTop) * 0.85;
+  const backTop = stageTop - backH;
+  const backGrad = ctx.createLinearGradient(0, backTop, 0, stageTop);
+  backGrad.addColorStop(0, '#06030f');
+  backGrad.addColorStop(1, '#1a0830');
+  ctx.fillStyle = backGrad;
   ctx.beginPath();
-  ctx.moveTo(w * 0.18, fieldTop);
-  ctx.lineTo(w * 0.82, fieldTop);
-  ctx.lineTo(w * 0.95, fieldBot);
-  ctx.lineTo(w * 0.05, fieldBot);
+  ctx.moveTo(stageL(0), stageTop);
+  ctx.lineTo(stageL(0), backTop);
+  ctx.lineTo(stageR(0), backTop);
+  ctx.lineTo(stageR(0), stageTop);
   ctx.closePath();
   ctx.fill();
-  // Yard stripes
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 1.5;
-  for (let i = 1; i < 6; i++) {
-    const py = i / 6;
-    const yy = fieldTop + py * (fieldBot - fieldTop);
-    const left = w * 0.18 + (w * (0.05 - 0.18)) * py * py;
-    const right = w * 0.82 + (w * (0.95 - 0.82)) * py * py;
+
+  // Pulsing neon panels on backdrop
+  const pulse = 0.55 + 0.45 * Math.sin(t / 320 * speed);
+  const panels = 6;
+  for (let i = 0; i < panels; i++) {
+    const f = i / panels;
+    const px = stageL(0) + (stageR(0) - stageL(0)) * (f + 0.5 / panels);
+    const hue = (i * 47 + t * 0.04 * speed) % 360;
+    const pw = (stageR(0) - stageL(0)) / panels * 0.7;
+    const ph = backH * 0.55;
+    const py = backTop + backH * 0.18;
+    const g = ctx.createLinearGradient(px - pw / 2, py, px - pw / 2, py + ph);
+    g.addColorStop(0, `hsla(${hue}, 100%, 65%, ${0.55 * pulse})`);
+    g.addColorStop(1, `hsla(${(hue + 60) % 360}, 100%, 45%, ${0.15 * pulse})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(px - pw / 2, py, pw, ph);
+  }
+
+  // Truss bar across top with hanging spotlights
+  ctx.fillStyle = '#1a1a22';
+  ctx.fillRect(stageL(0) - 4, backTop - 6, (stageR(0) - stageL(0)) + 8, 6);
+  const lightCount = 8;
+  for (let i = 0; i < lightCount; i++) {
+    const f = (i + 0.5) / lightCount;
+    const lx = stageL(0) + (stageR(0) - stageL(0)) * f;
+    const ly = backTop;
+    const sway = Math.sin(t / 400 * speed + i) * 0.25;
+    const hue = (i * 60 + t * 0.06 * speed) % 360;
+    // Spot beam
+    const beam = ctx.createLinearGradient(lx, ly, lx + sway * 60, stageBot);
+    beam.addColorStop(0, `hsla(${hue}, 100%, 70%, 0.35)`);
+    beam.addColorStop(1, `hsla(${hue}, 100%, 70%, 0)`);
+    ctx.fillStyle = beam;
     ctx.beginPath();
-    ctx.moveTo(left + (right - left) * 0.05, yy);
-    ctx.lineTo(left + (right - left) * 0.95, yy);
-    ctx.stroke();
+    ctx.moveTo(lx - 2, ly);
+    ctx.lineTo(lx + 2, ly);
+    ctx.lineTo(lx + sway * 80 + 28, stageBot);
+    ctx.lineTo(lx + sway * 80 - 28, stageBot);
+    ctx.closePath();
+    ctx.fill();
+    // Fixture
+    ctx.fillStyle = '#0a0a10';
+    ctx.fillRect(lx - 3, ly - 1, 6, 5);
+  }
+
+  // Stage platform (dark with reflective top edge)
+  const stageGrad = ctx.createLinearGradient(0, stageTop, 0, stageBot);
+  stageGrad.addColorStop(0, '#15101e');
+  stageGrad.addColorStop(0.5, '#0a070f');
+  stageGrad.addColorStop(1, '#050308');
+  ctx.fillStyle = stageGrad;
+  ctx.beginPath();
+  ctx.moveTo(stageL(0), stageTop);
+  ctx.lineTo(stageR(0), stageTop);
+  ctx.lineTo(stageR(1), stageBot);
+  ctx.lineTo(stageL(1), stageBot);
+  ctx.closePath();
+  ctx.fill();
+
+  // Front-edge LED strip (animated chase)
+  const stripY = stageBot - 3;
+  const segs = 40;
+  for (let i = 0; i < segs; i++) {
+    const f = i / segs;
+    const sx1 = stageL(1) + (stageR(1) - stageL(1)) * f;
+    const sx2 = stageL(1) + (stageR(1) - stageL(1)) * (f + 1 / segs);
+    const hue = (f * 360 + t * 0.15 * speed) % 360;
+    ctx.fillStyle = `hsla(${hue}, 100%, 60%, 0.85)`;
+    ctx.fillRect(sx1, stripY, sx2 - sx1 - 1, 3);
   }
 
   // Bowl tiers — concave U arcs curving down toward viewer
-  const tierTop = fieldBot;
+  const tierTop = stageBot;
   const tierBottom = h;
   const tierH = tierBottom - tierTop;
   const numRows = 10;
