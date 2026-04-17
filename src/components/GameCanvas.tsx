@@ -1549,19 +1549,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             overflow: 'hidden',
           }}
         >
-        <div
-          ref={containerRef}
-          className="absolute"
-          style={{
-            left: (HUD_W - HW_W) / 2,
-            bottom: 0,
-            width: HW_W,
-            height: HW_H,
-            perspective: '620px',
-            perspectiveOrigin: '50% 85%',
-            overflow: 'hidden',
-          }}
-        >
           <canvas
             ref={highwayCanvasRef}
             width={HW_W}
