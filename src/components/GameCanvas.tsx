@@ -1410,8 +1410,35 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           </div>
         )}
 
+        {/* Practice menu overlay */}
+        <PracticeMenu
+          open={practiceMenuOpen}
+          settings={practiceSettings}
+          totalBars={chart.bars?.length ?? 0}
+          currentSpeed={practiceRunRef.current.currentSpeed}
+          attempts={practiceRunRef.current.attempts}
+          consecutiveSuccesses={practiceRunRef.current.consecutiveSuccesses}
+          onChange={(s) => setPracticeSettings(s)}
+          onClose={() => {
+            setPracticeMenuOpen(false);
+            practiceMenuOpenRef.current = false;
+            pausedRef.current = false;
+            setPaused(false);
+            if (audioRef.current) audioRef.current.play().catch(() => {});
+          }}
+          onRestartSection={() => {
+            setPracticeMenuOpen(false);
+            practiceMenuOpenRef.current = false;
+            jumpToPracticeStart();
+            practiceRunRef.current = makeInitialRun(practiceSettingsRef.current.speed);
+            pausedRef.current = false;
+            setPaused(false);
+            if (audioRef.current) audioRef.current.play().catch(() => {});
+          }}
+        />
+
         {/* Pause menu overlay */}
-        {paused && (
+        {paused && !practiceMenuOpen && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 rounded-lg" style={{ zIndex: 25 }}>
             <div className="text-3xl font-bold text-white mb-8 tracking-widest">PAUSED</div>
             <div className="flex flex-col gap-3 w-48">
