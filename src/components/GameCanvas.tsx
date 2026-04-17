@@ -297,9 +297,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     return lane < 4 ? HIGHWAY_W / 4 - 4 : HIGHWAY_W / 2 - 4;
   };
 
-  // Convert laser value (0-1) to screen X using effective width
-  const laserToX = (value: number): number => {
-    return LASER_EFFECTIVE_X + value * LASER_EFFECTIVE_W;
+  // Convert laser value (0-1) to screen X using effective width.
+  // `wide` is KSH `laserrange_l/r` multiplier (1 = normal, 2 = wide [-0.5, 1.5]).
+  // Wide lasers center on 0.5 and span (wide×) the normal width — values can
+  // legally fall outside [0,1] when rendered.
+  const laserToX = (value: number, wide: number = 1): number => {
+    const centered = (value - 0.5) * wide + 0.5;
+    return LASER_EFFECTIVE_X + centered * LASER_EFFECTIVE_W;
+  };
+
+  /** Find wide multiplier of the laser segment active for `side` at `time`. */
+  const getLaserWideAtTime = (side: number, time: number): number => {
+    for (const laser of chart.lasers) {
+      if (laser.side !== side) continue;
+      if (laser.points.length < 2) continue;
+      const first = laser.points[0];
+      const last = laser.points[laser.points.length - 1];
+      if (time >= first.time && time <= last.time) return laser.wide ?? 1;
+    }
+    return 1;
   };
 
   const getCurrentTime = useCallback((): number => {
