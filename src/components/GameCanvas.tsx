@@ -1144,8 +1144,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // ─── MAIN RENDER ───
   const render = useCallback(() => {
     const currentTime = getCurrentTime();
-    // Apply visual offset so notes render slightly ahead of audio to compensate for output latency
-    const visualTime = currentTime + (settingsRef.current.visualOffset || 0);
+    // Visual offset semantics (matches Settings UI label):
+    //   negative value → notes appear EARLIER (compensates audio output latency).
+    // A note sits on the judge line when visualTime == note.time, so to render
+    // notes earlier (ahead of audio) we must INCREASE visualTime relative to
+    // currentTime. With a negative stored value that means subtracting it.
+    const visualTime = currentTime - (settingsRef.current.visualOffset || 0);
 
     // Metronome tick (only when no audio file)
     if (!audioFile && gameActiveRef.current) {
