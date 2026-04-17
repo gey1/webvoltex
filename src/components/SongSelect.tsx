@@ -669,6 +669,21 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     finally { setCloudSaving(false); }
   };
 
+  /** Upload every difficulty in a song group together (shares audio + jacket). */
+  const handleSaveGroupToCloud = async (
+    items: { kshContent: string; chart: Chart; sourceUrl?: string; jacketUrl?: string; audioFile?: File | null }[],
+  ) => {
+    if (!user || items.length === 0) return;
+    setCloudSaving(true);
+    try {
+      for (const it of items) {
+        await saveChartToCloud(it.kshContent, it.chart, it.sourceUrl, it.jacketUrl, it.audioFile ?? null);
+      }
+      await loadCloudData();
+    } catch (err) { console.error('Failed to save group to cloud:', err); }
+    finally { setCloudSaving(false); }
+  };
+
   const handleDeleteCloud = async (id: string) => {
     await deleteCloudChart(id);
     await loadCloudData();
