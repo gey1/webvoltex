@@ -103,15 +103,27 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // Base design dimensions — USC-style 6-column layout
   // Total track = 6 units: [laser lane][4 BT lanes][laser lane]
   const HW_W = 380;
-  const HW_H = 1400; // Tall highway for deep perspective
+  const HW_H = 1750; // Tall highway — longer = more notes visible ahead
   const TRACK_X = 10; // Left edge of full track (including laser lanes)
   const TRACK_W = 360; // Full track width (6 columns)
   const LANE_W = TRACK_W / 6; // Width of one column (1/6 of track)
   const HIGHWAY_X = TRACK_X + LANE_W; // Left edge of BT area (inside laser lanes)
   const HIGHWAY_W = LANE_W * 4; // BT area width (4 columns)
   const JUDGE_Y = HW_H - 60;
-  const HUD_W = 560;
   const HUD_H = 840;
+  // HUD width flexes with viewport aspect so right-anchored text (score, gauge)
+  // tracks the actual screen edge instead of letterboxing into empty space.
+  const HUD_W = useMemo(() => {
+    if (typeof window === 'undefined') return 560;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    if (vw <= vh) return 560; // portrait — base width
+    // landscape: extend HUD to match viewport aspect, capped at 1.6× base
+    const target = HUD_H * (vw / vh);
+    return Math.min(Math.max(560, target), 560 * 1.6);
+  }, [
+    // recompute on resize via the resize listener which calls forceUpdate via setScale
+    scale,
+  ]);
   // Laser mapping: value 0→1 maps across effectiveWidth (5/6 of track), centered
   const LASER_EFFECTIVE_W = LANE_W * 5; // 5/6 of track
   const LASER_EFFECTIVE_X = TRACK_X + LANE_W * 0.5; // offset so 0 and 1 are at laser lane centers
@@ -125,11 +137,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const availH = vh - 48;
-      const baseScale = Math.max(0.5, Math.min(vw / HUD_W, availH / HUD_H, 2));
-      setScale(baseScale);
       const landscape = vw > vh;
+      // In landscape we widen HUD_W to match the viewport aspect, so use
+      // height-driven scale so the HUD fills the screen vertically and its
+      // (now wider) right-anchored elements naturally hit the screen edge.
+      // In portrait keep both-axis fitting to avoid horizontal overflow.
+      const hudWForScale = landscape ? Math.min(Math.max(560, 840 * (vw / vh)), 560 * 1.6) : 560;
+      const baseScale = landscape
+        ? Math.max(0.5, Math.min(availH / HUD_H, vw / hudWForScale, 2))
+        : Math.max(0.5, Math.min(vw / hudWForScale, availH / HUD_H, 2));
+      setScale(baseScale);
       setIsLandscape(landscape);
-      const zoom = landscape ? (settingsRef.current.landscapeZoom || 1) : 1;
+      // Landscape gets extra zoom on the highway (USC-style); default bumped
+      // so highway feels closer / more "in your face" when there's screen real estate.
+      const zoom = landscape ? (settingsRef.current.landscapeZoom || 1.45) : 1;
       setHwScale(baseScale * zoom);
     };
     updateScale();
@@ -148,9 +169,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         settingsRef.current = loadSettings();
         const vw = window.innerWidth, vh = window.innerHeight;
         const availH = vh - 48;
-        const baseScale = Math.max(0.5, Math.min(vw / HUD_W, availH / HUD_H, 2));
         const landscape = vw > vh;
-        setHwScale(baseScale * (landscape ? (settingsRef.current.landscapeZoom || 1) : 1));
+        const hudWForScale = landscape ? Math.min(Math.max(560, 840 * (vw / vh)), 560 * 1.6) : 560;
+        const baseScale = landscape
+          ? Math.max(0.5, Math.min(availH / HUD_H, vw / hudWForScale, 2))
+          : Math.max(0.5, Math.min(vw / hudWForScale, availH / HUD_H, 2));
+        setHwScale(baseScale * (landscape ? (settingsRef.current.landscapeZoom || 1.45) : 1));
       }
     };
     window.addEventListener('storage', onStorage);
@@ -1107,7 +1131,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     }
 
     ctx.restore();
-  }, [chart, getCurrentBPM]);
+  }, [chart, getCurrentBPM, HUD_W]);
 
   // ─── MAIN RENDER ───
   const render = useCallback(() => {
@@ -1509,12 +1533,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
       <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} />
 
-      {/* Highway layer — independently scaled (USC-style zoom in landscape) */}
+      {/* Highway layer — independently scaled (USC-style zoom in landscape).
+          In landscape we shift the highway upward so the judge line sits at
+          ~70% of viewport, leaving the area below visible (BT/FX hit zone, chain). */}
       <div
-        className="absolute left-1/2 top-1/2"
+        className="absolute left-1/2"
         style={{
           width: HUD_W,
           height: HUD_H,
+          top: isLandscape ? '46%' : '50%',
           transform: `translate(-50%, -50%) scale(${hwScale})`,
           transformOrigin: 'center center',
           zIndex: 1,
