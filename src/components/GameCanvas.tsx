@@ -1112,7 +1112,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     stateRef.current = processHoldTicks(stateRef.current, chart, currentTime, dt);
 
     inputManagerRef.current?.pollGamepad();
-    render();
+    // Framerate cap — when set, throttle render() to target FPS while keeping
+    // logic running every animation frame so input/scoring stay accurate.
+    const cap = settings.framerateCap || 0;
+    if (cap > 0) {
+      const minFrameMs = 1000 / cap;
+      if (now - lastRenderTimeRef.current >= minFrameMs - 0.5) {
+        lastRenderTimeRef.current = now;
+        render();
+      }
+    } else {
+      render();
+    }
 
     // Practice mode: section end / loop / evaluate
     const ps = practiceSettingsRef.current;
