@@ -488,10 +488,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       }
     }
 
-    // Pass 1: FX notes (lanes 4-5)
+    // Pass 1: FX LONGS only (lanes 4-5, duration > 0) — under BT longs
     for (let i = 0; i < chart.notes.length; i++) {
       const note = chart.notes[i];
       if (note.lane < 4) continue;
+      if (note.duration <= 0) continue;
       if (state.noteStates.has(i)) continue;
       const noteEndTime = note.time + note.duration;
       if (noteEndTime < currentTime - 200) continue;
@@ -500,7 +501,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const x = getLaneX(note.lane);
       const w = getLaneW(note.lane);
 
-      if (note.duration > 0) {
+      {
         const yTop = yFor(noteEndTime);
         const yBot = yFor(note.time);
         const cTop = Math.max(0, yTop), cBot = Math.min(JUDGE_Y, yBot);
