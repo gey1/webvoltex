@@ -141,6 +141,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     };
   }, []);
 
+  // Re-apply highway zoom when settings change (e.g. user tweaks landscapeZoom)
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'sdvx-web-settings' || e.key === null) {
+        settingsRef.current = loadSettings();
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const availH = vh - 48;
+        const baseScale = Math.max(0.5, Math.min(vw / HUD_W, availH / HUD_H, 2));
+        const landscape = vw > vh;
+        setHwScale(baseScale * (landscape ? (settingsRef.current.landscapeZoom || 1) : 1));
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+
   // Metronome click
   const playMetronomeClick = useCallback((isDownbeat: boolean) => {
     if (!audioCtxRef.current) {
