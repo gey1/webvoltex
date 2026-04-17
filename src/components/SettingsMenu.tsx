@@ -723,8 +723,26 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 </div>
               </div>
 
+              {/* Chain Position */}
+              <div className="p-4 rounded-lg mt-4" style={{ background: '#111', border: '1px solid #222' }}>
+                <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>CHAIN DISPLAY POSITION</div>
+                <div className="flex gap-2 flex-wrap">
+                  {(['center', 'left', 'right', 'judge-line'] as const).map(pos => (
+                    <button key={pos} onClick={() => updateSetting('chainPosition', pos)}
+                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider capitalize"
+                      style={{
+                        background: settings.chainPosition === pos ? '#00BBFF22' : '#0a0a15',
+                        color: settings.chainPosition === pos ? '#00BBFF' : '#556',
+                        border: `1px solid ${settings.chainPosition === pos ? '#00BBFF44' : '#222'}`,
+                      }}>
+                      {pos.replace('-', ' ')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* BG Dim */}
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between mb-2 mt-4">
                 <span className="text-sm" style={{ color: '#AAB' }}>Background Dim</span>
                 <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{settings.bgDim}%</span>
               </div>
@@ -808,7 +826,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
             </>
           )}
 
-          {activeTab === 'input' && (
+          {activeTab === 'input' && settings.inputMode === 'gamepad' && (
             <>
               {/* Detected gamepad */}
               <div className="p-3 rounded-lg mb-4" style={{ background: gpDetectedName ? '#00FF8808' : '#FF222208', border: `1px solid ${gpDetectedName ? '#00FF8822' : '#FF222222'}` }}>
