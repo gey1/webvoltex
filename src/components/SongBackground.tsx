@@ -670,7 +670,7 @@ function drawSeaJetskis(
   }
 }
 
-// ============== STADIUM: rows of seats with glowing penlights ==============
+// ============== STADIUM: football-bowl tiered seats with penlights ==============
 function drawStadium(
   ctx: CanvasRenderingContext2D,
   w: number, h: number,
@@ -678,52 +678,97 @@ function drawStadium(
   rows: SeatRow[],
   lights: Penlight[],
 ) {
-  // Stadium spans bottom 60% — perspective tiers going UP toward stage at top
-  const tierTop = h * 0.35;
-  const tierBottom = h;
-  const tierH = tierBottom - tierTop;
-  const numRows = 8;
-
-  // Draw seat tier bands (darker in distance)
-  for (let i = numRows - 1; i >= 0; i--) {
-    const p = i / (numRows - 1); // 0=front (bottom), 1=back (top)
-    // Quadratic perspective — back rows compressed near top
-    const y0 = tierTop + (1 - (1 - p) * (1 - p)) * tierH;
-    const y1 = tierTop + (1 - (1 - (p + 1 / numRows)) * (1 - (p + 1 / numRows))) * tierH;
-    const bandH = Math.max(8, y1 - y0);
-    // Seat row dark band
-    const shade = 10 + (1 - p) * 18;
-    ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade + 8})`;
-    ctx.fillRect(0, y0, w, bandH);
-    // Front edge highlight (railing)
-    ctx.fillStyle = `rgba(60, 30, 80, ${0.3 + (1 - p) * 0.3})`;
-    ctx.fillRect(0, y0, w, 1.5);
+  // Football stadium viewed from one end zone — green field at top center,
+  // tiers curve down/around in a U-shape toward the viewer.
+  const fieldTop = h * 0.18;
+  const fieldBot = h * 0.36;
+  const fieldGrad = ctx.createLinearGradient(0, fieldTop, 0, fieldBot);
+  fieldGrad.addColorStop(0, '#0d4a1e');
+  fieldGrad.addColorStop(1, '#1a7a32');
+  ctx.fillStyle = fieldGrad;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.18, fieldTop);
+  ctx.lineTo(w * 0.82, fieldTop);
+  ctx.lineTo(w * 0.95, fieldBot);
+  ctx.lineTo(w * 0.05, fieldBot);
+  ctx.closePath();
+  ctx.fill();
+  // Yard stripes
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1.5;
+  for (let i = 1; i < 6; i++) {
+    const py = i / 6;
+    const yy = fieldTop + py * (fieldBot - fieldTop);
+    const left = w * 0.18 + (w * (0.05 - 0.18)) * py * py;
+    const right = w * 0.82 + (w * (0.95 - 0.82)) * py * py;
+    ctx.beginPath();
+    ctx.moveTo(left + (right - left) * 0.05, yy);
+    ctx.lineTo(left + (right - left) * 0.95, yy);
+    ctx.stroke();
   }
 
-  // Draw penlights — distribute across rows; each row gets perspective y
+  // Bowl tiers — concave U arcs curving down toward viewer
+  const tierTop = fieldBot;
+  const tierBottom = h;
+  const tierH = tierBottom - tierTop;
+  const numRows = 10;
+  const cx = w / 2;
+
+  for (let i = numRows - 1; i >= 0; i--) {
+    const p = i / (numRows - 1);
+    const baseY = tierTop + p * p * tierH;
+    const bowDepth = 40 + p * 80;
+    const shade = 14 + p * 22;
+    ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade + 10})`;
+    ctx.beginPath();
+    ctx.moveTo(0, baseY);
+    for (let xx = 0; xx <= w; xx += 20) {
+      const dx = (xx - cx) / cx;
+      const y = baseY + bowDepth * (1 - dx * dx);
+      ctx.lineTo(xx, y);
+    }
+    const nextP = (i + 1) / (numRows - 1);
+    const nextBaseY = i === numRows - 1 ? h + 50 : tierTop + nextP * nextP * tierH;
+    const nextBowDepth = i === numRows - 1 ? bowDepth + 100 : 40 + nextP * 80;
+    for (let xx = w; xx >= 0; xx -= 20) {
+      const dx = (xx - cx) / cx;
+      const y = nextBaseY + nextBowDepth * (1 - dx * dx);
+      ctx.lineTo(xx, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = `rgba(80, 40, 110, ${0.4 + p * 0.3})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let xx = 0; xx <= w; xx += 20) {
+      const dx = (xx - cx) / cx;
+      const y = baseY + bowDepth * (1 - dx * dx);
+      if (xx === 0) ctx.moveTo(xx, y); else ctx.lineTo(xx, y);
+    }
+    ctx.stroke();
+  }
+
+  // Penlights along curved tiers
   for (const lp of lights) {
-    const p = lp.row / 7; // 0=front,1=back
-    const yRow = tierTop + (1 - (1 - p) * (1 - p)) * tierH;
-    // Tighter perspective squeeze toward back
-    const margin = p * w * 0.12;
-    const x = margin + lp.x * (w - margin * 2);
-    // Bobbing motion — synced with phase + speed (BPM-like)
-    const bob = Math.sin(t / 200 * speed + lp.phase + lp.col * 0.3) * (4 + (1 - p) * 6);
-    const y = yRow - 6 + bob;
-    const size = 1.5 + (1 - p) * 3;
-    // Glow
-    const glowR = 6 + (1 - p) * 8;
+    const p = lp.row / 7;
+    const baseY = tierTop + (p * p) * tierH;
+    const bowDepth = 40 + p * 80;
+    const dx = (lp.x - 0.5) * 2;
+    const yRow = baseY + bowDepth * (1 - dx * dx);
+    const x = lp.x * w;
+    const bob = Math.sin(t / 200 * speed + lp.phase + lp.col * 0.3) * (4 + p * 6);
+    const y = yRow - 8 + bob;
+    const size = 1.5 + p * 3;
+    const glowR = 6 + p * 8;
     const grad = ctx.createRadialGradient(x, y, 0, x, y, glowR);
-    grad.addColorStop(0, `hsla(${lp.hue}, 100%, 75%, ${0.7 + (1 - p) * 0.2})`);
+    grad.addColorStop(0, `hsla(${lp.hue}, 100%, 75%, ${0.7 + p * 0.2})`);
     grad.addColorStop(1, 'transparent');
     ctx.fillStyle = grad;
     ctx.fillRect(x - glowR, y - glowR, glowR * 2, glowR * 2);
-    // Bright core
-    ctx.fillStyle = `hsla(${lp.hue}, 100%, 90%, ${0.9})`;
+    ctx.fillStyle = `hsla(${lp.hue}, 100%, 90%, 0.9)`;
     ctx.beginPath();
     ctx.arc(x, y, size, 0, Math.PI * 2);
     ctx.fill();
-    // Stick (faint)
     ctx.strokeStyle = `hsla(${lp.hue}, 60%, 40%, 0.3)`;
     ctx.lineWidth = 1;
     ctx.beginPath();
