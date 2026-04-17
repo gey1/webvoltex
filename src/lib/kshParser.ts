@@ -346,6 +346,7 @@ export function parseKSH(content: string): Chart {
     }
   }
 
+
   // Close remaining holds
   for (const [lane, startTime] of activeHolds) {
     notes.push({ time: startTime, lane, duration: currentTime - startTime });
