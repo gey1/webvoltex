@@ -371,16 +371,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         ctx.fill();
       }
 
-      // Slam bodies (perpendicular bars)
+      // Slam bodies (perpendicular bars + vertical post-slam connector into next sweep)
       for (const { i } of slamSegs) {
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
+        const yB = yFor(b.time);
         if (yA < -100 || yA > HW_H + 100) continue;
         const xA = laserToX(a.value);
         const xB = laserToX(b.value);
         const minX = Math.min(xA, xB) - HW;
         const maxX = Math.max(xA, xB) + HW;
         ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
+
+        const next = laser.points[i + 2];
+        if (next && !isSlam(b, next)) {
+          const yNext = yFor(next.time);
+          const top = Math.min(yA, yB, yNext);
+          const bottom = Math.max(yA, yB, yNext);
+          ctx.fillRect(xB - HW, top, HW * 2, bottom - top);
+        }
       }
 
       // Start cap only — USC does not draw end indicator on lasers
@@ -413,10 +422,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         ctx.stroke();
       }
 
-      // Slam centerlines (horizontal perpendicular)
+      // Slam centerlines (horizontal perpendicular + vertical connector into next sweep)
       for (const { i } of slamSegs) {
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
+        const yB = yFor(b.time);
         if (yA < -100 || yA > HW_H + 100) continue;
         const xA = laserToX(a.value);
         const xB = laserToX(b.value);
@@ -424,6 +434,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         ctx.moveTo(xA, yA);
         ctx.lineTo(xB, yA);
         ctx.stroke();
+
+        const next = laser.points[i + 2];
+        if (next && !isSlam(b, next)) {
+          const yNext = yFor(next.time);
+          ctx.beginPath();
+          ctx.moveTo(xB, Math.min(yA, yB, yNext));
+          ctx.lineTo(xB, Math.max(yA, yB, yNext));
+          ctx.stroke();
+        }
       }
 
       // --- Slam direction arrow (no white flash overlay) ---
