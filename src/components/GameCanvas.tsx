@@ -823,7 +823,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     // Knob cursors — use laser coordinate mapping
     for (let side = 0; side < 2; side++) {
-      const knobX = laserToX(laserState.cursorPositions[side], wide);
+      const sideWide = getLaserWideAtTime(side, currentTime);
+      const knobX = laserToX(laserState.cursorPositions[side], sideWide);
       const color = side === 0 ? laserColL : laserColR;
       const isActive = laserState.laserActive[side];
       const isHit = laserState.laserHit[side];
@@ -831,7 +832,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       if (isActive) {
         const expected = getLaserValueAtTime(chart.lasers, side, currentTime);
         if (expected !== null) {
-          const expX = laserToX(expected, wide);
+          const expX = laserToX(expected, sideWide);
           ctx.strokeStyle = color; ctx.globalAlpha = 0.3; ctx.lineWidth = 2;
           ctx.setLineDash([4, 4]);
           ctx.beginPath(); ctx.moveTo(expX, JUDGE_Y - 15); ctx.lineTo(expX, JUDGE_Y + 15); ctx.stroke();
