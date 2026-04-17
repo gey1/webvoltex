@@ -346,6 +346,50 @@ export function parseKSH(content: string): Chart {
     }
   }
 
+  // Post-process slams: shorten stationary tails after a slam to a consistent
+  // short visual length. A "stationary tail" is a segment immediately after a
+  // slam where the value does not change. Long tails before a sweep should be
+  // replaced by the sweep itself (we cap the tail and let the sweep start
+  // from the new earlier time).
+  // USC visual: post-slam tails are ~1/32 beat long. We use 60ms as a
+  // reasonable BPM-agnostic cap (≈1/32 beat at 120bpm).
+  const SLAM_TAIL_MS = 60;
+  const SLAM_DT_THRESHOLD = 16; // matches laserEngine slam definition
+  for (const laser of lasers) {
+    const pts = laser.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const isSlam = (b.time - a.time) <= SLAM_DT_THRESHOLD && a.value !== b.value;
+      if (!isSlam) continue;
+      const next = pts[i + 2];
+      if (!next) continue; // slam terminates the laser — fine
+      const tailLen = next.time - b.time;
+      if (tailLen <= SLAM_TAIL_MS) continue; // already short
+      if (next.value === b.value) {
+        // Stationary tail: cap at SLAM_TAIL_MS, then resume original timing
+        // by inserting a stationary point at the cap and shifting nothing else.
+        // Simpler: just move `next` earlier IF this is the laser's last point
+        // (terminator). Otherwise, the tail is followed by more chart data,
+        // so insert an intermediate cap point and leave the rest untouched.
+        const isTerminator = i + 2 === pts.length - 1;
+        if (isTerminator) {
+          next.time = b.time + SLAM_TAIL_MS;
+        } else {
+          // Insert cap point at SLAM_TAIL_MS, the existing `next` becomes a
+          // continuation of the held value at its original time — but since
+          // value is identical, drop it instead and let segment go from
+          // cap → points[i+3].
+          pts.splice(i + 2, 1, { time: b.time + SLAM_TAIL_MS, value: b.value, continuedBefore: next.continuedBefore });
+        }
+      } else {
+        // Sweep follows the slam — no straight tail should be produced.
+        // Move the next point earlier so the sweep starts immediately after
+        // the slam (visual: slam connects directly into sweep).
+        next.time = b.time + SLAM_TAIL_MS;
+      }
+    }
+  }
+
   // Close remaining holds
   for (const [lane, startTime] of activeHolds) {
     notes.push({ time: startTime, lane, duration: currentTime - startTime });
