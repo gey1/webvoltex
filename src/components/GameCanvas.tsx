@@ -1367,16 +1367,29 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     return () => window.removeEventListener('keydown', handleKey);
   }, [togglePause, countdown]);
 
-  // Countdown + start
+  // Countdown + start. Guarded so React StrictMode / dep-change re-runs cannot
+  // spawn duplicate Audio instances (which caused songs to play multiple times
+  // overlapping for cloud charts where this effect re-ran due to identity changes).
+  const startedRef = useRef(false);
   useEffect(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    let cancelled = false;
+
     const startCountdown = async () => {
       setCountdown(3);
-      await new Promise(r => setTimeout(r, 1000));
+      await new Promise(r => setTimeout(r, 1000)); if (cancelled) return;
       setCountdown(2);
-      await new Promise(r => setTimeout(r, 1000));
+      await new Promise(r => setTimeout(r, 1000)); if (cancelled) return;
       setCountdown(1);
-      await new Promise(r => setTimeout(r, 1000));
+      await new Promise(r => setTimeout(r, 1000)); if (cancelled) return;
       setCountdown(null);
+
+      // Tear down any prior audio defensively before creating a new one.
+      if (audioRef.current) {
+        try { audioRef.current.pause(); } catch {}
+        audioRef.current = null;
+      }
 
       if (audioFile) {
         const url = URL.createObjectURL(audioFile);
@@ -1396,7 +1409,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       knobPositionsRef.current = [0.5, 0.5];
       knobDeltasRef.current = [0, 0];
       lastGameLoopTimeRef.current = 0;
-      // Practice: seek to start - leadIn and apply playback rate
       if (ps.enabled && audioRef.current) {
         const startT = getStartTime(chart, ps);
         const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
@@ -1416,11 +1428,14 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     startCountdown();
     return () => {
+      cancelled = true;
       gameActiveRef.current = false;
       cancelAnimationFrame(animFrameRef.current);
-      if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+      if (audioRef.current) { try { audioRef.current.pause(); } catch {}; audioRef.current = null; }
+      startedRef.current = false;
     };
-  }, [audioFile, gameLoop]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Background theme picked from KSH `bg` field, falling back to deterministic random
   const bgTheme = useMemo(() => {
