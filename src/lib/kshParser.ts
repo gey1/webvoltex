@@ -45,6 +45,27 @@ export interface Chart {
 
 const LASER_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop';
 
+/** Normalize KSH `difficulty` field. KSH spec stores either a numeric index (0-3)
+ *  or a name (light/challenge/extended/infinite, or already NOV/ADV/EXH/MXM, etc.). */
+function normalizeDifficulty(raw: string): string {
+  const v = (raw || '').trim();
+  if (!v) return 'NOV';
+  // Numeric KSH index: 0=light, 1=challenge, 2=extended, 3=infinite
+  const numMap: Record<string, string> = { '0': 'NOV', '1': 'ADV', '2': 'EXH', '3': 'MXM', '4': 'MXM' };
+  if (numMap[v]) return numMap[v];
+  const u = v.toUpperCase();
+  const nameMap: Record<string, string> = {
+    LIGHT: 'NOV', NOVICE: 'NOV', NOV: 'NOV',
+    CHALLENGE: 'ADV', ADVANCED: 'ADV', ADV: 'ADV',
+    EXTENDED: 'EXH', EXHAUST: 'EXH', EXH: 'EXH',
+    INFINITE: 'MXM', MAXIMUM: 'MXM', MXM: 'MXM', INF: 'INF',
+    GRAVITY: 'GRV', GRV: 'GRV', HEAVENLY: 'HVN', HVN: 'HVN',
+    VIVID: 'VVD', VVD: 'VVD', EXCEED: 'XCD', XCD: 'XCD',
+    ULTIMATE: 'ULT', ULT: 'ULT',
+  };
+  return nameMap[u] ?? u;
+}
+
 function laserCharToValue(c: string): number | null {
   if (c === '-' || c === ':') return null;
   const idx = LASER_CHARS.indexOf(c);
