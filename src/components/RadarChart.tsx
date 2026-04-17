@@ -32,9 +32,13 @@ const RadarChart: React.FC<Props> = ({
   // 6 axis angles starting at top, going clockwise
   const angles = AXES.map((_, i) => -Math.PI / 2 + (i * Math.PI * 2) / 6);
 
+  // Display scale: anything ≤0.75 stays within the radar ring; values above
+  // 0.75 protrude past the max ring (caps at ~1.33× r when value=1.0).
+  const scale = (v: number) => v / 0.75;
   const point = (i: number, value: number) => {
     const a = angles[i];
-    return [cx + Math.cos(a) * r * value, cy + Math.sin(a) * r * value] as const;
+    const s = scale(value);
+    return [cx + Math.cos(a) * r * s, cy + Math.sin(a) * r * s] as const;
   };
 
   // Background grid rings (25/50/75/100%)
