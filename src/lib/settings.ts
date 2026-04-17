@@ -37,19 +37,23 @@ export interface MenuBindings {
 export interface GameSettings {
   audioOffset: number;
   inputOffset: number;
+  /** Independent offset applied ONLY to laser tick judgement timing (ms). */
+  laserOffset: number;
   visualOffset: number; // ms to shift visuals earlier (negative = notes appear earlier)
   scrollSpeed: number; // HI-SPEED multiplier (1.0 - 10.0); for CONSTANT it scales fixed speed; for MMOD it's the target peak px/beat
   laneSpeedType: LaneSpeedType;
   mmodTarget: number; // MMOD target effective scroll multiplier at the chart's PEAK BPM
   gaugeType: GaugeType;
   inputMode: InputMode;
-  /** Bindings used for the currently-active inputMode. Mirror of perInputModeBindings[inputMode]. */
+  /** Bindings used for the currently-active inputMode. */
   keyBindings: KeyBindings;
   /** Persisted per-mode bindings so switching modes restores that mode's last layout. */
   perInputModeBindings: Record<InputMode, KeyBindings>;
   gamepadBindings: GamepadBindings;
   gamepadEnabled: boolean;
   gamepadDeadzone: number;
+  /** USC-style controller laser sensitivity multiplier (0.1 - 10.0). 1.0 = raw input. */
+  laserSensitivity: number;
   mouseSensitivity: number;
   mouseKnobMapping: 'split-screen' | 'axis';
   mouseVerticalKnob: 0 | 1;
