@@ -66,6 +66,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const lastMetronomeBeatRef = useRef<number>(-1);
   const jacketImgRef = useRef<HTMLImageElement | null>(null);
 
+  // Practice mode state
+  const initialEnd = Math.max(1, Math.min((chart.bars?.length ?? 1) - 1, 8));
+  const [practiceSettings, setPracticeSettings] = useState<PracticeSettings>(() => ({
+    ...DEFAULT_PRACTICE,
+    enabled: practice,
+    endBar: initialEnd,
+  }));
+  const practiceSettingsRef = useRef<PracticeSettings>(practiceSettings);
+  useEffect(() => { practiceSettingsRef.current = practiceSettings; }, [practiceSettings]);
+  const practiceRunRef = useRef<PracticeRun>(makeInitialRun(practiceSettings.speed));
+  const [practiceMenuOpen, setPracticeMenuOpen] = useState(false);
+  const practiceMenuOpenRef = useRef(false);
+  useEffect(() => { practiceMenuOpenRef.current = practiceMenuOpen; }, [practiceMenuOpen]);
+  const [, forcePracticeUI] = useState(0);
+
   // Load jacket image
   useEffect(() => {
     if (jacketUrl) {
