@@ -263,16 +263,17 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
       glare.addColorStop(1, 'transparent');
       ctx.fillStyle = glare;
       ctx.fillRect(0, 0, w, h);
-      // Animated rolling wave bands (perspective rows getting wider toward viewer)
-      for (let i = 0; i < 14; i++) {
-        const p = (i + ((t / 600) % 1)) / 14;
+      // Animated rolling wave bands — INDEPENDENT of BPM, fast constant roll
+      const waveRate = 0.0018; // constant fast roll
+      for (let i = 0; i < 18; i++) {
+        const p = (i + ((t * waveRate) % 1)) / 18;
         const y = horizonY + p * p * (h - horizonY);
-        const alpha = 0.15 + p * 0.25;
-        ctx.strokeStyle = `rgba(200, 230, 255, ${alpha})`;
-        ctx.lineWidth = 1 + p * 2;
+        const alpha = 0.18 + p * 0.32;
+        ctx.strokeStyle = `rgba(210, 235, 255, ${alpha})`;
+        ctx.lineWidth = 1 + p * 2.5;
         ctx.beginPath();
-        for (let x = 0; x <= w; x += 16) {
-          const yy = y + Math.sin(x * 0.015 + t * 0.004 + i) * (3 + p * 6);
+        for (let x = 0; x <= w; x += 14) {
+          const yy = y + Math.sin(x * 0.018 + t * 0.012 + i) * (4 + p * 8);
           if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
         }
         ctx.stroke();
@@ -356,19 +357,33 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
       ctx.beginPath();
       ctx.arc(sunX - sunR * 0.05, sunY - sunR * 0.05, sunR * 0.96, 0, Math.PI * 2);
       ctx.fill();
-      // Corona flares
+      // Corona flares — THICK rays extending across whole screen
+      const screenDiag = Math.hypot(w, h);
       ctx.save();
       ctx.translate(sunX, sunY);
-      ctx.rotate(t / 4000);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        const len = sunR * (1.4 + Math.sin(t / 300 + i) * 0.15);
-        ctx.strokeStyle = `rgba(255, 200, 140, ${0.15 + Math.sin(t / 400 + i) * 0.08})`;
-        ctx.lineWidth = 2;
+      ctx.rotate(t / 6000);
+      const rayCount = 14;
+      for (let i = 0; i < rayCount; i++) {
+        const a = (i / rayCount) * Math.PI * 2;
+        const cosA = Math.cos(a), sinA = Math.sin(a);
+        const len = screenDiag * 1.2;
+        const pulse = 0.5 + 0.5 * Math.sin(t / 600 + i * 0.7);
+        // Tapered ray: wide at sun, narrow at edge
+        const rayGrad = ctx.createLinearGradient(0, 0, cosA * len, sinA * len);
+        rayGrad.addColorStop(0, `rgba(255, 220, 160, ${0.55 + pulse * 0.25})`);
+        rayGrad.addColorStop(0.3, `rgba(255, 180, 100, ${0.28 + pulse * 0.15})`);
+        rayGrad.addColorStop(1, 'rgba(255, 140, 60, 0)');
+        ctx.fillStyle = rayGrad;
+        // Triangle ray — wide base at sun edge
+        const baseHalfW = sunR * 0.55;
+        const px = -sinA * baseHalfW;
+        const py = cosA * baseHalfW;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * sunR, Math.sin(a) * sunR);
-        ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
-        ctx.stroke();
+        ctx.moveTo(px, py);
+        ctx.lineTo(-px, -py);
+        ctx.lineTo(cosA * len, sinA * len);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
       // Distant horizon mountains silhouette
@@ -396,6 +411,28 @@ function drawForest(
 ) {
   const horizonY = h * 0.5;
   const groundH = h - horizonY;
+
+  // Central cloud above horizon — slow drift
+  const cloudT = (Date.now() / 18000) % 1;
+  const cloudCx = w * 0.5 + Math.sin(cloudT * Math.PI * 2) * w * 0.06;
+  const cloudCy = horizonY - h * 0.18;
+  const cloudR = Math.min(w, h) * 0.16;
+  const cloudGrad = ctx.createRadialGradient(cloudCx, cloudCy, cloudR * 0.2, cloudCx, cloudCy, cloudR);
+  cloudGrad.addColorStop(0, 'rgba(240, 245, 250, 0.85)');
+  cloudGrad.addColorStop(0.6, 'rgba(200, 215, 230, 0.45)');
+  cloudGrad.addColorStop(1, 'transparent');
+  ctx.fillStyle = cloudGrad;
+  // Multi-puff cloud
+  for (const [ox, oy, sx, sy] of [[-cloudR * 0.6, 8, 1, 0.7], [cloudR * 0.5, 4, 0.95, 0.75], [0, -cloudR * 0.25, 1.2, 0.85], [-cloudR * 0.2, 12, 0.8, 0.6]] as const) {
+    ctx.save();
+    ctx.translate(cloudCx + ox, cloudCy + oy);
+    ctx.scale(sx, sy);
+    ctx.beginPath();
+    ctx.arc(0, 0, cloudR * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // Advance each row's z toward viewer
   for (const r of rows) {
     r.z += dt * 0.35 * speed;
@@ -408,37 +445,43 @@ function drawForest(
   const sorted = [...rows].sort((a, b) => a.z - b.z);
   for (const r of sorted) {
     const p = r.z; // 0=far, 1=near
-    // Perspective: y from horizon to bottom (quadratic for ground feel)
     const y = horizonY + p * p * groundH;
-    const scale = 0.05 + p * p * 1.3; // tiny in distance, huge near
+    const scale = 0.05 + p * p * 1.3;
     const treeH = scale * 220;
     const treeW = scale * 80;
-    const alpha = 0.35 + p * 0.6;
-    ctx.fillStyle = `rgba(${Math.round(10 + p * 10)}, ${Math.round(30 + p * 50)}, ${Math.round(20 + p * 25)}, ${alpha})`;
-    // Spawn trees across width using deterministic seed
-    const count = Math.max(6, Math.floor(20 - p * 10));
+    const trunkW = Math.max(2, treeW * 0.18);
+    const trunkH = Math.max(2, treeH * 0.22);
+    const alpha = 0.4 + p * 0.55;
+    const foliage = `rgba(${Math.round(10 + p * 12)}, ${Math.round(35 + p * 55)}, ${Math.round(20 + p * 28)}, ${alpha})`;
+    const trunk = `rgba(${Math.round(50 + p * 40)}, ${Math.round(28 + p * 22)}, ${Math.round(12 + p * 10)}, ${alpha})`;
+    // FEWER trees per row (was up to 20, now 4-7)
+    const count = Math.max(3, Math.floor(7 - p * 3));
     for (let i = 0; i < count; i++) {
       const sx = ((Math.sin(r.seed + i * 12.9898) * 43758.5453) % 1 + 1) % 1;
-      // Add lateral spread that grows with proximity (parallax sideways drift)
       const x = sx * w;
-      // Simple triangle/conifer shape
+      // Trunk
+      ctx.fillStyle = trunk;
+      ctx.fillRect(x - trunkW / 2, y - trunkH, trunkW, trunkH);
+      // Foliage triangle
+      ctx.fillStyle = foliage;
       ctx.beginPath();
       ctx.moveTo(x, y - treeH);
-      ctx.lineTo(x - treeW / 2, y);
-      ctx.lineTo(x + treeW / 2, y);
+      ctx.lineTo(x - treeW / 2, y - trunkH + 2);
+      ctx.lineTo(x + treeW / 2, y - trunkH + 2);
       ctx.closePath();
       ctx.fill();
-      // Second tier for fullness
+      // Upper tier for fullness
       if (p > 0.3) {
         ctx.beginPath();
         ctx.moveTo(x, y - treeH * 1.2);
-        ctx.lineTo(x - treeW * 0.4, y - treeH * 0.4);
-        ctx.lineTo(x + treeW * 0.4, y - treeH * 0.4);
+        ctx.lineTo(x - treeW * 0.4, y - treeH * 0.55);
+        ctx.lineTo(x + treeW * 0.4, y - treeH * 0.55);
         ctx.closePath();
         ctx.fill();
       }
     }
   }
+}
 }
 
 // ============== TUNNEL → FIREWORKS ==============
@@ -520,7 +563,7 @@ function drawFireworks(
   ctx.globalCompositeOperation = 'source-over';
 }
 
-// ============== SEA: above waves with jetskis beside you ==============
+// ============== SEA: above waves with jetskis & speedboats beside you ==============
 function drawSeaJetskis(
   ctx: CanvasRenderingContext2D,
   w: number, h: number,
@@ -528,15 +571,15 @@ function drawSeaJetskis(
   skis: JetSki[],
   wakes: { x: number; y: number; r: number; life: number }[],
 ) {
-  // Update jetskis — they ride alongside, oscillating slightly
-  for (const s of skis) {
-    // Move slightly relative — they're "beside us" so mostly stationary in X but bob
-    s.phase += dt * 4 * speed;
+  // Run sea animations on a constant fast clock — independent of song BPM.
+  const seaSpeed = 1.4;
+  // Update jetskis & boats — alternate vehicle by lane index parity
+  for (let idx = 0; idx < skis.length; idx++) {
+    const s = skis[idx];
+    s.phase += dt * 4 * seaSpeed;
     s.y += Math.sin(s.phase) * 0.4;
-    // Drift forward/back slowly
-    s.x += s.lane * 8 * dt * speed * Math.sin(s.phase * 0.3);
-    // Spawn wake bubbles behind ski
-    if (Math.random() < 0.4) {
+    s.x += s.lane * 8 * dt * seaSpeed * Math.sin(s.phase * 0.3);
+    if (Math.random() < 0.5) {
       wakes.push({ x: s.x + (s.lane > 0 ? -30 : 30), y: s.y + 18, r: 4, life: 1 });
     }
   }
@@ -544,8 +587,8 @@ function drawSeaJetskis(
   for (let i = wakes.length - 1; i >= 0; i--) {
     const wk = wakes[i];
     wk.life -= dt * 0.8;
-    wk.r += dt * 30 * speed;
-    wk.y += dt * 40 * speed;
+    wk.r += dt * 30 * seaSpeed;
+    wk.y += dt * 40 * seaSpeed;
     if (wk.life <= 0) wakes.splice(i, 1);
   }
   // Draw wakes
@@ -556,49 +599,78 @@ function drawSeaJetskis(
     ctx.ellipse(wk.x, wk.y, wk.r * 1.4, wk.r * 0.5, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  // Draw jetskis — simple silhouette
-  for (const s of skis) {
+  // Draw vehicles — even idx = jetski, odd idx = speedboat
+  for (let idx = 0; idx < skis.length; idx++) {
+    const s = skis[idx];
+    const isBoat = idx % 2 === 1;
     ctx.save();
     ctx.translate(s.x, s.y);
     // Spray plume
-    ctx.fillStyle = 'rgba(220, 240, 255, 0.5)';
-    for (let k = 0; k < 6; k++) {
-      const px = s.lane > 0 ? -20 - k * 4 : 20 + k * 4;
+    ctx.fillStyle = 'rgba(220, 240, 255, 0.55)';
+    for (let k = 0; k < 7; k++) {
+      const px = s.lane > 0 ? -22 - k * 5 : 22 + k * 5;
       const py = -k * 2 + Math.sin(s.phase + k) * 3;
       ctx.beginPath();
-      ctx.arc(px, py, 4 - k * 0.4, 0, Math.PI * 2);
+      ctx.arc(px, py, 5 - k * 0.4, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Body
-    ctx.fillStyle = '#e83a45';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 38, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Hull dark line
-    ctx.fillStyle = '#1a0a14';
-    ctx.fillRect(-32, 6, 64, 4);
-    // Rider
-    ctx.fillStyle = '#1a1a2a';
-    ctx.beginPath();
-    ctx.ellipse(-2, -10, 8, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Helmet
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.arc(-2, -22, 6, 0, Math.PI * 2);
-    ctx.fill();
+    if (isBoat) {
+      // Speedboat — longer hull, windshield, tail wake
+      ctx.fillStyle = '#f5f5f8';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 56, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Hull stripe
+      ctx.fillStyle = '#0e6cb8';
+      ctx.fillRect(-50, 6, 100, 5);
+      // Cockpit windshield
+      ctx.fillStyle = 'rgba(80, 160, 220, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(-12, -4);
+      ctx.lineTo(14, -4);
+      ctx.lineTo(8, -16);
+      ctx.lineTo(-6, -16);
+      ctx.closePath();
+      ctx.fill();
+      // Tail spray
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      for (let k = 0; k < 5; k++) {
+        const tx = (s.lane > 0 ? 50 : -50) + (s.lane > 0 ? k * 6 : -k * 6);
+        ctx.beginPath();
+        ctx.arc(tx, 4 + k, 4 - k * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Jetski body
+      ctx.fillStyle = '#e83a45';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 38, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1a0a14';
+      ctx.fillRect(-32, 6, 64, 4);
+      // Rider
+      ctx.fillStyle = '#1a1a2a';
+      ctx.beginPath();
+      ctx.ellipse(-2, -10, 8, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Helmet
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-2, -22, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // Bow wake
     ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(s.lane > 0 ? 36 : -36, 8);
-    ctx.quadraticCurveTo(s.lane > 0 ? 60 : -60, 18, s.lane > 0 ? 80 : -80, 30);
+    ctx.moveTo(s.lane > 0 ? (isBoat ? 54 : 36) : (isBoat ? -54 : -36), 8);
+    ctx.quadraticCurveTo(s.lane > 0 ? 80 : -80, 20, s.lane > 0 ? 110 : -110, 34);
     ctx.stroke();
     ctx.restore();
   }
 }
 
-// ============== STADIUM: rows of seats with glowing penlights ==============
+// ============== STADIUM: football-bowl tiered seats with penlights ==============
 function drawStadium(
   ctx: CanvasRenderingContext2D,
   w: number, h: number,
@@ -606,52 +678,97 @@ function drawStadium(
   rows: SeatRow[],
   lights: Penlight[],
 ) {
-  // Stadium spans bottom 60% — perspective tiers going UP toward stage at top
-  const tierTop = h * 0.35;
-  const tierBottom = h;
-  const tierH = tierBottom - tierTop;
-  const numRows = 8;
-
-  // Draw seat tier bands (darker in distance)
-  for (let i = numRows - 1; i >= 0; i--) {
-    const p = i / (numRows - 1); // 0=front (bottom), 1=back (top)
-    // Quadratic perspective — back rows compressed near top
-    const y0 = tierTop + (1 - (1 - p) * (1 - p)) * tierH;
-    const y1 = tierTop + (1 - (1 - (p + 1 / numRows)) * (1 - (p + 1 / numRows))) * tierH;
-    const bandH = Math.max(8, y1 - y0);
-    // Seat row dark band
-    const shade = 10 + (1 - p) * 18;
-    ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade + 8})`;
-    ctx.fillRect(0, y0, w, bandH);
-    // Front edge highlight (railing)
-    ctx.fillStyle = `rgba(60, 30, 80, ${0.3 + (1 - p) * 0.3})`;
-    ctx.fillRect(0, y0, w, 1.5);
+  // Football stadium viewed from one end zone — green field at top center,
+  // tiers curve down/around in a U-shape toward the viewer.
+  const fieldTop = h * 0.18;
+  const fieldBot = h * 0.36;
+  const fieldGrad = ctx.createLinearGradient(0, fieldTop, 0, fieldBot);
+  fieldGrad.addColorStop(0, '#0d4a1e');
+  fieldGrad.addColorStop(1, '#1a7a32');
+  ctx.fillStyle = fieldGrad;
+  ctx.beginPath();
+  ctx.moveTo(w * 0.18, fieldTop);
+  ctx.lineTo(w * 0.82, fieldTop);
+  ctx.lineTo(w * 0.95, fieldBot);
+  ctx.lineTo(w * 0.05, fieldBot);
+  ctx.closePath();
+  ctx.fill();
+  // Yard stripes
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1.5;
+  for (let i = 1; i < 6; i++) {
+    const py = i / 6;
+    const yy = fieldTop + py * (fieldBot - fieldTop);
+    const left = w * 0.18 + (w * (0.05 - 0.18)) * py * py;
+    const right = w * 0.82 + (w * (0.95 - 0.82)) * py * py;
+    ctx.beginPath();
+    ctx.moveTo(left + (right - left) * 0.05, yy);
+    ctx.lineTo(left + (right - left) * 0.95, yy);
+    ctx.stroke();
   }
 
-  // Draw penlights — distribute across rows; each row gets perspective y
+  // Bowl tiers — concave U arcs curving down toward viewer
+  const tierTop = fieldBot;
+  const tierBottom = h;
+  const tierH = tierBottom - tierTop;
+  const numRows = 10;
+  const cx = w / 2;
+
+  for (let i = numRows - 1; i >= 0; i--) {
+    const p = i / (numRows - 1);
+    const baseY = tierTop + p * p * tierH;
+    const bowDepth = 40 + p * 80;
+    const shade = 14 + p * 22;
+    ctx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade + 10})`;
+    ctx.beginPath();
+    ctx.moveTo(0, baseY);
+    for (let xx = 0; xx <= w; xx += 20) {
+      const dx = (xx - cx) / cx;
+      const y = baseY + bowDepth * (1 - dx * dx);
+      ctx.lineTo(xx, y);
+    }
+    const nextP = (i + 1) / (numRows - 1);
+    const nextBaseY = i === numRows - 1 ? h + 50 : tierTop + nextP * nextP * tierH;
+    const nextBowDepth = i === numRows - 1 ? bowDepth + 100 : 40 + nextP * 80;
+    for (let xx = w; xx >= 0; xx -= 20) {
+      const dx = (xx - cx) / cx;
+      const y = nextBaseY + nextBowDepth * (1 - dx * dx);
+      ctx.lineTo(xx, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = `rgba(80, 40, 110, ${0.4 + p * 0.3})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let xx = 0; xx <= w; xx += 20) {
+      const dx = (xx - cx) / cx;
+      const y = baseY + bowDepth * (1 - dx * dx);
+      if (xx === 0) ctx.moveTo(xx, y); else ctx.lineTo(xx, y);
+    }
+    ctx.stroke();
+  }
+
+  // Penlights along curved tiers
   for (const lp of lights) {
-    const p = lp.row / 7; // 0=front,1=back
-    const yRow = tierTop + (1 - (1 - p) * (1 - p)) * tierH;
-    // Tighter perspective squeeze toward back
-    const margin = p * w * 0.12;
-    const x = margin + lp.x * (w - margin * 2);
-    // Bobbing motion — synced with phase + speed (BPM-like)
-    const bob = Math.sin(t / 200 * speed + lp.phase + lp.col * 0.3) * (4 + (1 - p) * 6);
-    const y = yRow - 6 + bob;
-    const size = 1.5 + (1 - p) * 3;
-    // Glow
-    const glowR = 6 + (1 - p) * 8;
+    const p = lp.row / 7;
+    const baseY = tierTop + (p * p) * tierH;
+    const bowDepth = 40 + p * 80;
+    const dx = (lp.x - 0.5) * 2;
+    const yRow = baseY + bowDepth * (1 - dx * dx);
+    const x = lp.x * w;
+    const bob = Math.sin(t / 200 * speed + lp.phase + lp.col * 0.3) * (4 + p * 6);
+    const y = yRow - 8 + bob;
+    const size = 1.5 + p * 3;
+    const glowR = 6 + p * 8;
     const grad = ctx.createRadialGradient(x, y, 0, x, y, glowR);
-    grad.addColorStop(0, `hsla(${lp.hue}, 100%, 75%, ${0.7 + (1 - p) * 0.2})`);
+    grad.addColorStop(0, `hsla(${lp.hue}, 100%, 75%, ${0.7 + p * 0.2})`);
     grad.addColorStop(1, 'transparent');
     ctx.fillStyle = grad;
     ctx.fillRect(x - glowR, y - glowR, glowR * 2, glowR * 2);
-    // Bright core
-    ctx.fillStyle = `hsla(${lp.hue}, 100%, 90%, ${0.9})`;
+    ctx.fillStyle = `hsla(${lp.hue}, 100%, 90%, 0.9)`;
     ctx.beginPath();
     ctx.arc(x, y, size, 0, Math.PI * 2);
     ctx.fill();
-    // Stick (faint)
     ctx.strokeStyle = `hsla(${lp.hue}, 60%, 40%, 0.3)`;
     ctx.lineWidth = 1;
     ctx.beginPath();

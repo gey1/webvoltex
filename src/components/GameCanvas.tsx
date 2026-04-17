@@ -297,9 +297,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     return lane < 4 ? HIGHWAY_W / 4 - 4 : HIGHWAY_W / 2 - 4;
   };
 
-  // Convert laser value (0-1) to screen X using effective width
-  const laserToX = (value: number): number => {
-    return LASER_EFFECTIVE_X + value * LASER_EFFECTIVE_W;
+  // Convert laser value (0-1) to screen X using effective width.
+  // `wide` is KSH `laserrange_l/r` multiplier (1 = normal, 2 = wide [-0.5, 1.5]).
+  // Wide lasers center on 0.5 and span (wide×) the normal width — values can
+  // legally fall outside [0,1] when rendered.
+  const laserToX = (value: number, wide: number = 1): number => {
+    const centered = (value - 0.5) * wide + 0.5;
+    return LASER_EFFECTIVE_X + centered * LASER_EFFECTIVE_W;
+  };
+
+  /** Find wide multiplier of the laser segment active for `side` at `time`. */
+  const getLaserWideAtTime = (side: number, time: number): number => {
+    for (const laser of chart.lasers) {
+      if (laser.side !== side) continue;
+      if (laser.points.length < 2) continue;
+      const first = laser.points[0];
+      const last = laser.points[laser.points.length - 1];
+      if (time >= first.time && time <= last.time) return laser.wide ?? 1;
+    }
+    return 1;
   };
 
   const getCurrentTime = useCallback((): number => {
@@ -426,6 +442,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       if (laser.points.length < 2) continue;
       const color = laser.side === 0 ? laserColL : laserColR;
       const isHit = laserState.laserHit[laser.side];
+      const wide = laser.wide ?? 1;
       const HW = LASER_BODY_HALF_W;
       const SLAM_BODY_H = LASER_BODY_HALF_W * 2 + 6; // thick perpendicular bar like USC
 
@@ -454,9 +471,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           currentRun = null;
           continue;
         }
-        const xA = laserToX(a.value);
+        const xA = laserToX(a.value, wide);
         const yA = yFor(a.time);
-        const xB = laserToX(b.value);
+        const xB = laserToX(b.value, wide);
         const yB = yFor(b.time);
         if (!currentRun) {
           currentRun = { pts: [{ x: xA, y: yA }] };
@@ -503,8 +520,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const yA = yFor(a.time);
         const yB = yFor(b.time);
         if (yA < -100 || yA > HW_H + 100) continue;
-        const xA = laserToX(a.value);
-        const xB = laserToX(b.value);
+        const xA = laserToX(a.value, wide);
+        const xB = laserToX(b.value, wide);
         const minX = Math.min(xA, xB) - HW;
         const maxX = Math.max(xA, xB) + HW;
         ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
@@ -538,7 +555,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         if (!isSlam(firstPt, nextPt)) {
           const yStart = yFor(firstPt.time);
           if (yStart > -100 && yStart < HW_H + 100) {
-            const xStart = laserToX(firstPt.value);
+            const xStart = laserToX(firstPt.value, wide);
             ctx.fillRect(xStart - HW, yStart - 4, HW * 2, 8);
           }
         }
@@ -567,8 +584,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const yA = yFor(a.time);
         const yB = yFor(b.time);
         if (yA < -100 || yA > HW_H + 100) continue;
-        const xA = laserToX(a.value);
-        const xB = laserToX(b.value);
+        const xA = laserToX(a.value, wide);
+        const xB = laserToX(b.value, wide);
         ctx.beginPath();
         ctx.moveTo(xA, yA);
         ctx.lineTo(xB, yA);
@@ -598,8 +615,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         if (!isSlam(a, b)) continue;
         const y = yFor(a.time);
         if (y < -50 || y > HW_H + 50) continue;
-        const xA = laserToX(a.value);
-        const xB = laserToX(b.value);
+        const xA = laserToX(a.value, wide);
+        const xB = laserToX(b.value, wide);
         const minX = Math.min(xA, xB) - HW;
         const maxX = Math.max(xA, xB) + HW;
         const dir = b.value > a.value ? 1 : -1;
@@ -626,7 +643,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.shadowColor = color;
         ctx.shadowBlur = 16;
 
-        const anchorX = laserToX(headPt.value);
+        const anchorX = laserToX(headPt.value, wide);
         const anchorY = headY;
 
         const gap = 14;
@@ -806,7 +823,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     // Knob cursors — use laser coordinate mapping
     for (let side = 0; side < 2; side++) {
-      const knobX = laserToX(laserState.cursorPositions[side]);
+      const sideWide = getLaserWideAtTime(side, currentTime);
+      const knobX = laserToX(laserState.cursorPositions[side], sideWide);
       const color = side === 0 ? laserColL : laserColR;
       const isActive = laserState.laserActive[side];
       const isHit = laserState.laserHit[side];
@@ -814,7 +832,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       if (isActive) {
         const expected = getLaserValueAtTime(chart.lasers, side, currentTime);
         if (expected !== null) {
-          const expX = laserToX(expected);
+          const expX = laserToX(expected, sideWide);
           ctx.strokeStyle = color; ctx.globalAlpha = 0.3; ctx.lineWidth = 2;
           ctx.setLineDash([4, 4]);
           ctx.beginPath(); ctx.moveTo(expX, JUDGE_Y - 15); ctx.lineTo(expX, JUDGE_Y + 15); ctx.stroke();

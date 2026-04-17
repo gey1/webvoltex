@@ -1082,9 +1082,39 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     </div>
   );
 
+  // Track which chart is being downloaded for the loading overlay
+  const downloadingChart = ksmDownloading
+    ? ksmAllCharts.find(c => c.id === ksmDownloading)
+    : null;
+
   return (
     <div className="min-h-screen flex flex-col items-center p-8"
       style={{ background: 'linear-gradient(135deg, #06060e 0%, #0d0d20 50%, #0a0a18 100%)' }}>
+
+      {/* Loading overlay during chart downloads — without it the app looks frozen */}
+      {ksmDownloading && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center backdrop-blur-md"
+          style={{ background: 'rgba(4, 4, 12, 0.78)' }}>
+          <div className="flex flex-col items-center gap-5 px-10 py-8 rounded-2xl"
+            style={{ background: 'rgba(15, 15, 32, 0.95)', border: '1px solid rgba(0, 187, 255, 0.35)', boxShadow: '0 0 60px rgba(0, 187, 255, 0.25)' }}>
+            <div className="relative w-16 h-16">
+              <div className="absolute inset-0 rounded-full border-4 border-transparent animate-spin"
+                style={{ borderTopColor: '#00BBFF', borderRightColor: '#FF00AA', animationDuration: '1s' }} />
+              <div className="absolute inset-2 rounded-full border-2 border-transparent animate-spin"
+                style={{ borderBottomColor: '#FF00AA', animationDuration: '1.4s', animationDirection: 'reverse' }} />
+            </div>
+            <div className="text-center">
+              <div className="text-xs tracking-[0.4em] font-bold mb-2" style={{ color: '#00BBFF' }}>DOWNLOADING</div>
+              {downloadingChart && (
+                <>
+                  <div className="text-base font-bold text-white truncate max-w-[320px]">{downloadingChart.title}</div>
+                  <div className="text-xs mt-1 truncate max-w-[320px]" style={{ color: '#778' }}>{downloadingChart.artist}</div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Header */}
       <div className="w-full max-w-3xl flex items-center justify-between mb-8">
