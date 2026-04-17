@@ -40,7 +40,6 @@ const StartMenu: React.FC<StartMenuProps> = ({ onChoose }) => {
 
   const items: MenuItem[] = [
     { id: 'play',     label: 'PLAY',     icon: <Play className="w-5 h-5" />,         onSelect: () => onChoose('play'),     accent: '#00BBFF', topLabel: 'MODE 01' },
-    { id: 'practice', label: 'PRACTICE', icon: <Target className="w-5 h-5" />,       onSelect: () => onChoose('practice'), accent: '#FFAA00', topLabel: 'MODE 02' },
     { id: 'settings', label: 'SETTINGS', icon: <SettingsIcon className="w-5 h-5" />, onSelect: () => setSettingsOpen(true), accent: '#AA88FF', topLabel: 'SYS 01' },
     {
       id: 'auth',
