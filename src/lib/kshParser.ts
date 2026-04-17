@@ -289,7 +289,7 @@ export function parseKSH(content: string): Chart {
           case 'effect': meta.effect = value; break;
           case 'jacket': meta.jacket = value; break;
           case 'illustrator': meta.illustrator = value; break;
-          case 'difficulty': meta.difficulty = value; break;
+          case 'difficulty': meta.difficulty = normalizeDifficulty(value); break;
           case 'level': meta.level = parseInt(value) || 1; break;
           case 't': 
             meta.bpm = value; 
