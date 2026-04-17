@@ -1549,7 +1549,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
-      <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} />
+      <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} dim={settingsRef.current.bgDim} />
 
       {/* Highway layer — independently scaled (USC-style zoom in landscape).
           In landscape we shift the highway upward so the judge line sits at
