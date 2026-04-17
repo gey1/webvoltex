@@ -76,6 +76,9 @@ export function parseKSH(content: string): Chart {
   // KSH ':' means "continue previous laser position for this tick".
   const activeLasers: (LaserSegment | null)[] = [null, null];
   const activeLaserValues: (number | null)[] = [null, null];
+  // Time of last value-char tick per side (null if last was `:`, `-`, or none).
+  // Used to detect slams: two value chars on adjacent ticks with no `:` between.
+  const lastValueTickTime: (number | null)[] = [null, null];
 
   function processMeasure(allLines: string[]) {
     if (allLines.length === 0) return;
