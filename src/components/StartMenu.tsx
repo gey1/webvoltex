@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Play, Target, Settings as SettingsIcon, LogOut, User, LogIn, Cloud } from 'lucide-react';
+import { Play, Settings as SettingsIcon, LogOut, User, LogIn, Cloud } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useNavigate } from 'react-router-dom';
 import { loadSettings } from '@/lib/settings';
