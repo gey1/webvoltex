@@ -174,22 +174,51 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     return () => cancelAnimationFrame(gpPollRef.current);
   }, [gpBindTarget, settings.gamepadBindings, updateSetting]);
 
-  const updateKeyBinding = useCallback((group: 'bt' | 'fx' | 'knobLeft' | 'knobRight' | 'pause', index: number, key: string) => {
+  const updateKeyBinding = useCallback((group: 'bt' | 'fx' | 'knobLeft' | 'knobRight' | 'pause' | 'start', index: number, key: string) => {
     setSettings(prev => {
       const bindings = { ...prev.keyBindings };
       if (group === 'pause') {
         bindings.pause = key;
+      } else if (group === 'start') {
+        bindings.start = key;
       } else {
         const arr = [...bindings[group]] as any;
         arr[index] = key;
         bindings[group] = arr;
       }
-      const next = { ...prev, keyBindings: bindings };
+      // Persist to active mode's per-mode slot too.
+      const next: GameSettings = {
+        ...prev,
+        keyBindings: bindings,
+        perInputModeBindings: { ...prev.perInputModeBindings, [prev.inputMode]: bindings },
+      };
       saveSettings(next);
+      pushCloudSettings(next);
       onSettingsChange(next);
       return next;
     });
     setRebindingKey(null);
+  }, [onSettingsChange]);
+
+  const updateMenuBinding = useCallback((field: keyof MenuBindings, value: string | number) => {
+    setSettings(prev => {
+      const next = { ...prev, menuBindings: { ...prev.menuBindings, [field]: value } };
+      saveSettings(next);
+      pushCloudSettings(next);
+      onSettingsChange(next);
+      return next;
+    });
+    setRebindingKey(null);
+  }, [onSettingsChange]);
+
+  const handleInputModeChange = useCallback((mode: InputMode) => {
+    setSettings(prev => {
+      const next = switchInputMode(prev, mode);
+      saveSettings(next);
+      pushCloudSettings(next);
+      onSettingsChange(next);
+      return next;
+    });
   }, [onSettingsChange]);
 
   const handleRebind = useCallback((bindId: string) => setRebindingKey(bindId), []);
@@ -198,12 +227,20 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     if (!rebindingKey) return;
     const handler = (e: KeyboardEvent) => {
       e.preventDefault();
+      // Menu-nav rebinds use prefix "menu-<field>" and store the raw e.key.
+      if (rebindingKey.startsWith('menu-')) {
+        const field = rebindingKey.slice(5) as keyof MenuBindings;
+        updateMenuBinding(field, e.key);
+        return;
+      }
       const [group, idxStr] = rebindingKey.split('-');
-      updateKeyBinding(group as any, parseInt(idxStr), e.key.toLowerCase());
+      // For 'start' and 'pause' the original e.key (incl. ' ' for Space) is preserved.
+      const keyVal = (group === 'pause' || group === 'start') ? e.key : e.key.toLowerCase();
+      updateKeyBinding(group as any, parseInt(idxStr), keyVal);
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [rebindingKey, updateKeyBinding]);
+  }, [rebindingKey, updateKeyBinding, updateMenuBinding]);
 
   const startCalibration = useCallback(() => {
     setCalibrationBeats([]);
