@@ -231,11 +231,13 @@ export function updateLaserRoll(
   dt: number
 ): LaserRollState {
   let targetRoll = 0;
-  
-  // USC uses the laser *target* position (where the chart expects you to be),
-  // centered at 0.5. Each laser contributes (pos - 0.5) * 2 to get a -1..1 range.
+
+  // USC: both lasers contribute additively in the SAME direction.
+  // A laser at the right (value 1.0) pulls camera roll right (+),
+  // at the left (value 0.0) pulls roll left (-). Slams move targetRoll
+  // sharply because the laser target jumps. Ref: USC Camera.cpp m_targetRollSet.
   if (laserActive[0] && laserTargets[0] !== null) {
-    targetRoll -= (laserTargets[0] - 0.5);
+    targetRoll += (laserTargets[0] - 0.5);
   }
   if (laserActive[1] && laserTargets[1] !== null) {
     targetRoll += (laserTargets[1] - 0.5);
