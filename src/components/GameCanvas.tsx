@@ -108,6 +108,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const TRACK_X = 10 + LASER_OVERFLOW; // Left edge of full track
   const TRACK_W = 360; // Full track width (6 columns)
   const HW_W = 380 + LASER_OVERFLOW * 2;
+  const HW_H = 2400; // Tall highway — longer = more notes visible ahead
   const LANE_W = TRACK_W / 6; // Width of one column (1/6 of track)
   const HIGHWAY_X = TRACK_X + LANE_W; // Left edge of BT area (inside laser lanes)
   const HIGHWAY_W = LANE_W * 4; // BT area width (4 columns)
