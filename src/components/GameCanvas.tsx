@@ -570,9 +570,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
 
       // --- Detached lead-in indicator above start of laser (before grab time) ---
-      // Sweep starts: small up-arrow above the head.
-      // Isolated/leading slams: LARGE horizontal arrow placed well above the slam,
-      // pointing in the slam direction, so players can see it coming.
+      // Both sweep starts and isolated/leading slams get a LARGE arrow placed
+      // well above the laser head so players see it coming. Sweep starts use
+      // an up-arrow (vertical), slams use a horizontal arrow in slam direction.
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
       if (headY > 0 && headY < HW_H && headPt.time > currentTime) {
@@ -584,16 +584,14 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.globalAlpha = 0.95;
         ctx.fillStyle = color;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 14;
+        ctx.shadowBlur = 16;
 
         if (startsWithSlam) {
           const dir = secondPt!.value > headPt.value ? 1 : -1;
-          const gap = 40;       // distance above slam
-          const arrW = 38;      // total width
-          const arrH = 26;      // arrowhead height
-          const shaftH = 10;    // shaft thickness
-          // Anchor arrow centred on the midpoint of the slam horizontally so
-          // it sits visibly off the laser body
+          const gap = 44;
+          const arrW = 44;
+          const arrH = 30;
+          const shaftH = 12;
           const slamMidX = (laserToX(headPt.value) + laserToX(secondPt!.value)) / 2;
           const cx = slamMidX;
           const cy = headY - gap;
@@ -611,14 +609,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           ctx.closePath();
           ctx.fill();
         } else {
-          const gap = 18;
-          const arrH = 16;
-          const arrW = 18;
-          const baseY = headY - gap;
-          const tipY = baseY - arrH;
+          // Sweep start — large up-arrow placed clearly above the head
+          const gap = 32;
+          const arrH = 28;
+          const arrW = 32;
+          const shaftW = 10;
+          const baseY = headY - gap;       // bottom of arrowhead
+          const tipY = baseY - arrH;       // top tip
+          const shaftBottomY = baseY + 14; // shaft extends down a bit toward head
           ctx.beginPath();
+          // arrowhead
           ctx.moveTo(headX, tipY);
           ctx.lineTo(headX - arrW / 2, baseY);
+          ctx.lineTo(headX - shaftW / 2, baseY);
+          ctx.lineTo(headX - shaftW / 2, shaftBottomY);
+          ctx.lineTo(headX + shaftW / 2, shaftBottomY);
+          ctx.lineTo(headX + shaftW / 2, baseY);
           ctx.lineTo(headX + arrW / 2, baseY);
           ctx.closePath();
           ctx.fill();
