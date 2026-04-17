@@ -417,12 +417,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           currentRun = null; // break the sweep run at slams
           continue;
         }
-        // Skip stationary segments that immediately follow a slam — the short
-        // post-slam tail nub renders these instead, so we don't draw a long
-        // vertical bar between the slam and the next chart point.
+        // Suppress only the trailing stationary tail at the very end of a laser
+        // that immediately follows a slam (the short tail nub renders that case).
+        // Mid-laser stationary segments between slams MUST still render.
         const prev = i > 0 ? laser.points[i - 1] : null;
         const prevWasSlam = prev !== null && isSlam(prev, a);
-        if (prevWasSlam && Math.abs(b.value - a.value) < 0.001) {
+        const isLastSeg = i === laser.points.length - 2;
+        if (prevWasSlam && isLastSeg && Math.abs(b.value - a.value) < 0.001) {
           currentRun = null;
           continue;
         }
@@ -482,9 +483,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
 
         const next = laser.points[i + 2];
-        // Only draw post-slam vertical tail when next segment is stationary (hold).
-        // Sweeps connect directly via the sweep run polygon — no tail needed.
-        if (next && !isSlam(b, next) && Math.abs(next.value - b.value) < 0.001) {
+        // Draw the short post-slam nub ONLY when the slam terminates the laser
+        // with a stationary tail. Mid-laser straight segments between slams are
+        // intentional and render via the sweep run.
+        const isLastTail = next && (i + 2 === laser.points.length - 1);
+        if (isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001) {
           ctx.fillRect(xB - HW, yB - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
         }
       }
@@ -533,7 +536,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.stroke();
 
         const next = laser.points[i + 2];
-        if (next && !isSlam(b, next) && Math.abs(next.value - b.value) < 0.001) {
+        const isLastTail = next && (i + 2 === laser.points.length - 1);
+        if (isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001) {
           ctx.beginPath();
           ctx.moveTo(xB, yB);
           ctx.lineTo(xB, yB - SLAM_TAIL_PX);
@@ -565,28 +569,60 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.restore();
       }
 
-      // --- Detached up-arrow above start of laser (separate object, before grab time) ---
+      // --- Detached lead-in indicator above start of laser (before grab time) ---
+      // Sweep starts: small up-arrow above the head.
+      // Isolated/leading slams: LARGE horizontal arrow placed well above the slam,
+      // pointing in the slam direction, so players can see it coming.
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
       if (headY > 0 && headY < HW_H && headPt.time > currentTime) {
         const headX = laserToX(headPt.value);
+        const secondPt = laser.points[1];
+        const startsWithSlam = !!secondPt && isSlam(headPt, secondPt);
+
         ctx.save();
         ctx.globalAlpha = 0.95;
         ctx.fillStyle = color;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 10;
-        // Detached up-arrow — sit ~22px above head with clear gap
-        const gap = 18;
-        const arrH = 16;
-        const arrW = 18;
-        const baseY = headY - gap;
-        const tipY = baseY - arrH;
-        ctx.beginPath();
-        ctx.moveTo(headX, tipY);
-        ctx.lineTo(headX - arrW / 2, baseY);
-        ctx.lineTo(headX + arrW / 2, baseY);
-        ctx.closePath();
-        ctx.fill();
+        ctx.shadowBlur = 14;
+
+        if (startsWithSlam) {
+          const dir = secondPt!.value > headPt.value ? 1 : -1;
+          const gap = 40;       // distance above slam
+          const arrW = 38;      // total width
+          const arrH = 26;      // arrowhead height
+          const shaftH = 10;    // shaft thickness
+          // Anchor arrow centred on the midpoint of the slam horizontally so
+          // it sits visibly off the laser body
+          const slamMidX = (laserToX(headPt.value) + laserToX(secondPt!.value)) / 2;
+          const cx = slamMidX;
+          const cy = headY - gap;
+          const tailX = cx - dir * (arrW / 2);
+          const tipX = cx + dir * (arrW / 2);
+          const shaftEndX = tipX - dir * (arrH * 0.7);
+          ctx.beginPath();
+          ctx.moveTo(tailX, cy - shaftH / 2);
+          ctx.lineTo(shaftEndX, cy - shaftH / 2);
+          ctx.lineTo(shaftEndX, cy - arrH / 2);
+          ctx.lineTo(tipX, cy);
+          ctx.lineTo(shaftEndX, cy + arrH / 2);
+          ctx.lineTo(shaftEndX, cy + shaftH / 2);
+          ctx.lineTo(tailX, cy + shaftH / 2);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          const gap = 18;
+          const arrH = 16;
+          const arrW = 18;
+          const baseY = headY - gap;
+          const tipY = baseY - arrH;
+          ctx.beginPath();
+          ctx.moveTo(headX, tipY);
+          ctx.lineTo(headX - arrW / 2, baseY);
+          ctx.lineTo(headX + arrW / 2, baseY);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.restore();
       }
 
