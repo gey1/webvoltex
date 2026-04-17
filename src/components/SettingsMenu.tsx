@@ -345,7 +345,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                     { mode: 'mouse+keyboard-poll' as InputMode, label: 'Mouse Poll', icon: <Mouse className="w-3.5 h-3.5" /> },
                     { mode: 'gamepad' as InputMode, label: 'Gamepad', icon: <Gamepad2 className="w-3.5 h-3.5" /> },
                   ]).map(({ mode, label, icon }) => (
-                    <button key={mode} onClick={() => updateSetting('inputMode', mode)}
+                    <button key={mode} onClick={() => handleInputModeChange(mode)}
                       className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs font-bold tracking-wider flex-1 justify-center transition-all"
                       style={{
                         background: settings.inputMode === mode ? '#00BBFF22' : '#0a0a15',
@@ -720,7 +720,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
             </>
           )}
 
-          {activeTab === 'gamepad' && (
+          {activeTab === 'input' && (
             <>
               {/* Detected gamepad */}
               <div className="p-3 rounded-lg mb-4" style={{ background: gpDetectedName ? '#00FF8808' : '#FF222208', border: `1px solid ${gpDetectedName ? '#00FF8822' : '#FF222222'}` }}>
