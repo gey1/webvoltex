@@ -569,10 +569,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.restore();
       }
 
-      // --- Detached lead-in indicator above start of laser (before grab time) ---
-      // Both sweep starts and isolated/leading slams get a LARGE arrow placed
-      // well above the laser head so players see it coming. Sweep starts use
-      // an up-arrow (vertical), slams use a horizontal arrow in slam direction.
+      // --- Detached lead-in indicator beside laser start (before grab time) ---
+      // Arrow sits OFF to the side of the laser body, slightly below where the
+      // laser segment begins, pointing horizontally AT the laser start.
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
       if (headY > 0 && headY < HW_H && headPt.time > currentTime) {
@@ -586,49 +585,41 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.shadowColor = color;
         ctx.shadowBlur = 16;
 
+        const arrW = 38;
+        const arrH = 26;
+        const shaftH = 10;
+
+        // Arrow direction: point AT the laser. Slam start → point in slam direction
+        // anchored at slam mid. Sweep start → arrow on the outer side pointing inward
+        // (left laser → arrow on left side pointing right at the head).
+        let dir: number;
+        let anchorX: number;
         if (startsWithSlam) {
-          const dir = secondPt!.value > headPt.value ? 1 : -1;
-          const gap = 44;
-          const arrW = 44;
-          const arrH = 30;
-          const shaftH = 12;
-          const slamMidX = (laserToX(headPt.value) + laserToX(secondPt!.value)) / 2;
-          const cx = slamMidX;
-          const cy = headY - gap;
-          const tailX = cx - dir * (arrW / 2);
-          const tipX = cx + dir * (arrW / 2);
-          const shaftEndX = tipX - dir * (arrH * 0.7);
-          ctx.beginPath();
-          ctx.moveTo(tailX, cy - shaftH / 2);
-          ctx.lineTo(shaftEndX, cy - shaftH / 2);
-          ctx.lineTo(shaftEndX, cy - arrH / 2);
-          ctx.lineTo(tipX, cy);
-          ctx.lineTo(shaftEndX, cy + arrH / 2);
-          ctx.lineTo(shaftEndX, cy + shaftH / 2);
-          ctx.lineTo(tailX, cy + shaftH / 2);
-          ctx.closePath();
-          ctx.fill();
+          dir = secondPt!.value > headPt.value ? 1 : -1;
+          anchorX = (laserToX(headPt.value) + laserToX(secondPt!.value)) / 2;
         } else {
-          // Sweep start — large up-arrow placed clearly above the head
-          const gap = 32;
-          const arrH = 28;
-          const arrW = 32;
-          const shaftW = 10;
-          const baseY = headY - gap;       // bottom of arrowhead
-          const tipY = baseY - arrH;       // top tip
-          const shaftBottomY = baseY + 14; // shaft extends down a bit toward head
-          ctx.beginPath();
-          // arrowhead
-          ctx.moveTo(headX, tipY);
-          ctx.lineTo(headX - arrW / 2, baseY);
-          ctx.lineTo(headX - shaftW / 2, baseY);
-          ctx.lineTo(headX - shaftW / 2, shaftBottomY);
-          ctx.lineTo(headX + shaftW / 2, shaftBottomY);
-          ctx.lineTo(headX + shaftW / 2, baseY);
-          ctx.lineTo(headX + arrW / 2, baseY);
-          ctx.closePath();
-          ctx.fill();
+          dir = laser.side === 0 ? 1 : -1;
+          anchorX = headX;
         }
+
+        // Tip lands just outside the laser body, on the opposite side of `dir`.
+        const sideGap = HW + 6;
+        const tipX = anchorX - dir * sideGap;
+        // Y just below the laser start point (slightly lower on screen).
+        const cy = headY + 8;
+
+        const tailX = tipX - dir * arrW;
+        const shaftEndX = tipX - dir * (arrH * 0.7);
+        ctx.beginPath();
+        ctx.moveTo(tailX, cy - shaftH / 2);
+        ctx.lineTo(shaftEndX, cy - shaftH / 2);
+        ctx.lineTo(shaftEndX, cy - arrH / 2);
+        ctx.lineTo(tipX, cy);
+        ctx.lineTo(shaftEndX, cy + arrH / 2);
+        ctx.lineTo(shaftEndX, cy + shaftH / 2);
+        ctx.lineTo(tailX, cy + shaftH / 2);
+        ctx.closePath();
+        ctx.fill();
         ctx.restore();
       }
 
