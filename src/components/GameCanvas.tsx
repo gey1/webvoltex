@@ -9,7 +9,7 @@ import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform, Lase
 import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
-import SongBackground from './SongBackground';
+import SongBackground, { pickTheme } from './SongBackground';
 
 const JUDGMENT_COLORS: Record<string, string> = {
   'S-CRITICAL': '#FFFF00', 'CRITICAL': '#FFD700', 'NEAR': '#AA88FF', 'ERROR': '#FF2222',
@@ -1180,10 +1180,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
 
   // Background theme picked from KSH `bg` field, falling back to deterministic random
   const bgTheme = useMemo(() => {
-    // Lazy import-friendly call — pickTheme is a pure helper
     const seed = `${chart.meta.title}|${chart.meta.artist}|${chart.meta.difficulty}`;
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { pickTheme } = require('./SongBackground');
     return pickTheme(chart.meta.bg, seed);
   }, [chart.meta.bg, chart.meta.title, chart.meta.artist, chart.meta.difficulty]);
 
