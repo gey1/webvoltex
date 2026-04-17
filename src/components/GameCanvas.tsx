@@ -483,12 +483,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
 
         const next = laser.points[i + 2];
-        // Draw the short post-slam nub ONLY when the slam terminates the laser
-        // with a stationary tail. Mid-laser straight segments between slams are
-        // intentional and render via the sweep run.
         const isLastTail = next && (i + 2 === laser.points.length - 1);
-        if (isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001) {
+        const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
+        const nextIsSweep = next && !isSlam(b, next!) && Math.abs(next!.value - b.value) >= 0.001;
+
+        if (nextIsStationaryTail) {
+          // Short consistent terminator nub
           ctx.fillRect(xB - HW, yB - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
+        } else if (nextIsSweep) {
+          // Bridge the gap between slam body top and sweep run start so the
+          // slam visually connects to the following segment with no seam.
+          const slamTopY = yA - SLAM_BODY_H / 2;
+          if (yB < slamTopY) {
+            ctx.fillRect(xB - HW, yB, HW * 2, slamTopY - yB);
+          }
         }
       }
 
@@ -537,10 +545,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
         const next = laser.points[i + 2];
         const isLastTail = next && (i + 2 === laser.points.length - 1);
-        if (isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001) {
+        const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
+        const nextIsSweep = next && !isSlam(b, next!) && Math.abs(next!.value - b.value) >= 0.001;
+        if (nextIsStationaryTail) {
           ctx.beginPath();
           ctx.moveTo(xB, yB);
           ctx.lineTo(xB, yB - SLAM_TAIL_PX);
+          ctx.stroke();
+        } else if (nextIsSweep) {
+          // Bridge centerline from slam horizontal up to sweep start
+          ctx.beginPath();
+          ctx.moveTo(xB, yA);
+          ctx.lineTo(xB, yB);
           ctx.stroke();
         }
       }
