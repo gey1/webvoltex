@@ -46,6 +46,8 @@ export interface GameState {
   earlyCount: number;
   lateCount: number;
   timingDeviations: number[]; // all timing deviations in ms for mean calculation
+  // USC-style hold tick accumulators per note index (ms accumulated since last tick)
+  holdTickAccum: Map<number, number>;
 }
 
 // SDVX timing windows (ms)
@@ -144,6 +146,7 @@ export function createInitialState(gaugeType: GaugeType = 'EFFECTIVE'): GameStat
     earlyCount: 0,
     lateCount: 0,
     timingDeviations: [],
+    holdTickAccum: new Map(),
   };
 }
 
