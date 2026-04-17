@@ -357,19 +357,33 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
       ctx.beginPath();
       ctx.arc(sunX - sunR * 0.05, sunY - sunR * 0.05, sunR * 0.96, 0, Math.PI * 2);
       ctx.fill();
-      // Corona flares
+      // Corona flares — THICK rays extending across whole screen
+      const screenDiag = Math.hypot(w, h);
       ctx.save();
       ctx.translate(sunX, sunY);
-      ctx.rotate(t / 4000);
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        const len = sunR * (1.4 + Math.sin(t / 300 + i) * 0.15);
-        ctx.strokeStyle = `rgba(255, 200, 140, ${0.15 + Math.sin(t / 400 + i) * 0.08})`;
-        ctx.lineWidth = 2;
+      ctx.rotate(t / 6000);
+      const rayCount = 14;
+      for (let i = 0; i < rayCount; i++) {
+        const a = (i / rayCount) * Math.PI * 2;
+        const cosA = Math.cos(a), sinA = Math.sin(a);
+        const len = screenDiag * 1.2;
+        const pulse = 0.5 + 0.5 * Math.sin(t / 600 + i * 0.7);
+        // Tapered ray: wide at sun, narrow at edge
+        const rayGrad = ctx.createLinearGradient(0, 0, cosA * len, sinA * len);
+        rayGrad.addColorStop(0, `rgba(255, 220, 160, ${0.55 + pulse * 0.25})`);
+        rayGrad.addColorStop(0.3, `rgba(255, 180, 100, ${0.28 + pulse * 0.15})`);
+        rayGrad.addColorStop(1, 'rgba(255, 140, 60, 0)');
+        ctx.fillStyle = rayGrad;
+        // Triangle ray — wide base at sun edge
+        const baseHalfW = sunR * 0.55;
+        const px = -sinA * baseHalfW;
+        const py = cosA * baseHalfW;
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * sunR, Math.sin(a) * sunR);
-        ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len);
-        ctx.stroke();
+        ctx.moveTo(px, py);
+        ctx.lineTo(-px, -py);
+        ctx.lineTo(cosA * len, sinA * len);
+        ctx.closePath();
+        ctx.fill();
       }
       ctx.restore();
       // Distant horizon mountains silhouette
