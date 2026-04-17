@@ -11,8 +11,9 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   CloudChart, CloudScore, SortField, SortDir,
   getCloudCharts, getMyScores, saveChartToCloud, deleteCloudChart,
-  parseCloudChart, sortCloudCharts,
+  parseCloudChart, sortCloudCharts, getCloudChartAudio,
 } from '@/lib/cloudCharts';
+import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
 
 interface SongSelectProps {
