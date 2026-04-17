@@ -1114,7 +1114,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                 transition: 'opacity 900ms ease-in-out',
               }}
             >
-              <RadarChart profile={radar} size={Math.min(180, 200)} color={accent} noLabels />
+              <RadarChart profile={radar} size={210} color={accent} />
             </div>
           )}
         </div>

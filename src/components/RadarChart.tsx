@@ -27,14 +27,20 @@ const RadarChart: React.FC<Props> = ({
 }) => {
   const cx = size / 2;
   const cy = size / 2;
-  const r = size * (noLabels ? 0.46 : 0.36);
+  // r sized so that values up to 1.0 (= 1.33× r after the 0.75 scale) still
+  // fit inside the viewBox, leaving room for axis labels.
+  const r = size * (noLabels ? 0.34 : 0.28);
 
   // 6 axis angles starting at top, going clockwise
   const angles = AXES.map((_, i) => -Math.PI / 2 + (i * Math.PI * 2) / 6);
 
+  // Display scale: anything ≤0.75 stays within the radar ring; values above
+  // 0.75 protrude past the max ring (caps at ~1.33× r when value=1.0).
+  const scale = (v: number) => v / 0.75;
   const point = (i: number, value: number) => {
     const a = angles[i];
-    return [cx + Math.cos(a) * r * value, cy + Math.sin(a) * r * value] as const;
+    const s = scale(value);
+    return [cx + Math.cos(a) * r * s, cy + Math.sin(a) * r * s] as const;
   };
 
   // Background grid rings (25/50/75/100%)
@@ -47,7 +53,8 @@ const RadarChart: React.FC<Props> = ({
     .map((ax, i) => point(i, profile[ax.key]).join(','))
     .join(' ');
 
-  const labelOffset = r + 12;
+  // Push labels past the protrusion zone (~1.33× r)
+  const labelOffset = r * 1.45 + 8;
 
   return (
     <svg
