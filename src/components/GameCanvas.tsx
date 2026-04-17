@@ -1248,17 +1248,37 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     return () => inputManager.detach();
   }, [chart, getCurrentTime]);
 
-  // Pause key listener
+  // Pause / Practice menu key listener
   useEffect(() => {
-    const handlePauseKey = (e: KeyboardEvent) => {
+    const handleKey = (e: KeyboardEvent) => {
       const pauseKey = settingsRef.current.keyBindings.pause || 'Escape';
       if (e.key === pauseKey && gameActiveRef.current && countdown === null) {
         e.preventDefault();
+        // Close practice menu first if open
+        if (practiceMenuOpenRef.current) {
+          practiceMenuOpenRef.current = false;
+          setPracticeMenuOpen(false);
+          pausedRef.current = false;
+          setPaused(false);
+          if (audioRef.current) audioRef.current.play().catch(() => {});
+          return;
+        }
         togglePause();
+        return;
+      }
+      // 'P' opens practice menu (only when practice mode active)
+      if ((e.key === 'p' || e.key === 'P') && practiceSettingsRef.current.enabled
+          && gameActiveRef.current && countdown === null && !pausedRef.current) {
+        e.preventDefault();
+        practiceMenuOpenRef.current = true;
+        setPracticeMenuOpen(true);
+        pausedRef.current = true;
+        setPaused(true);
+        if (audioRef.current) audioRef.current.pause();
       }
     };
-    window.addEventListener('keydown', handlePauseKey);
-    return () => window.removeEventListener('keydown', handlePauseKey);
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
   }, [togglePause, countdown]);
 
   // Countdown + start
@@ -1281,6 +1301,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
 
       const settings = settingsRef.current;
+      const ps = practiceSettingsRef.current;
       gameActiveRef.current = true;
       startTimeRef.current = performance.now();
       stateRef.current = createInitialState(settings.gaugeType);
@@ -1289,6 +1310,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       knobPositionsRef.current = [0.5, 0.5];
       knobDeltasRef.current = [0, 0];
       lastGameLoopTimeRef.current = 0;
+      // Practice: seek to start - leadIn and apply playback rate
+      if (ps.enabled && audioRef.current) {
+        const startT = getStartTime(chart, ps);
+        const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
+        const seekMs = Math.max(0, startT - leadIn);
+        audioRef.current.playbackRate = ps.speed;
+        try { audioRef.current.currentTime = seekMs / 1000; } catch {}
+        practiceRunRef.current = makeInitialRun(ps.speed);
+      } else if (ps.enabled) {
+        const startT = getStartTime(chart, ps);
+        const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
+        const seekMs = Math.max(0, startT - leadIn);
+        startTimeRef.current = performance.now() - seekMs;
+        practiceRunRef.current = makeInitialRun(ps.speed);
+      }
       animFrameRef.current = requestAnimationFrame(gameLoop);
     };
 
