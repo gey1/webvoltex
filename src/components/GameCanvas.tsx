@@ -371,17 +371,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         }
       }
 
-      // End/start caps for non-slam endpoints
+      // Start cap only — USC does not draw end indicator on lasers
       {
-        const lastPt = laser.points[laser.points.length - 1];
-        const prevPt = laser.points[laser.points.length - 2];
-        if (!isSlam(prevPt, lastPt)) {
-          const yEnd = yFor(lastPt.time);
-          if (yEnd > -100 && yEnd < HW_H + 100) {
-            const xEnd = laserToX(lastPt.value);
-            ctx.fillRect(xEnd - HW, yEnd - 4, HW * 2, 8);
-          }
-        }
         const firstPt = laser.points[0];
         const nextPt = laser.points[1];
         if (!isSlam(firstPt, nextPt)) {
