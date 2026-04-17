@@ -39,6 +39,8 @@ export interface Chart {
   lasers: LaserSegment[];
   bpmChanges: { time: number; bpm: number }[];
   cameraEvents: CameraEvent[];
+  /** Start time (ms) of each measure/bar, in order. bars[0] = 0. */
+  bars: number[];
 }
 
 const LASER_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop';
@@ -63,7 +65,7 @@ export function parseKSH(content: string): Chart {
   const bpmChanges: { time: number; bpm: number }[] = [];
   const lasers: LaserSegment[] = [];
   const cameraEvents: CameraEvent[] = [];
-  
+  const bars: number[] = [];
   let inHeader = true;
   let currentBPM = 120;
   let currentTime = 0; // ms
@@ -83,6 +85,7 @@ export function parseKSH(content: string): Chart {
   const hadContinuationSinceLastValue: boolean[] = [false, false];
 
   function processMeasure(allLines: string[]) {
+    bars.push(currentTime);
     if (allLines.length === 0) return;
 
     // Separate tick lines from inline commands, preserving order
@@ -340,5 +343,5 @@ export function parseKSH(content: string): Chart {
   notes.sort((a, b) => a.time - b.time);
   cameraEvents.sort((a, b) => a.time - b.time);
 
-  return { meta, notes, lasers, bpmChanges, cameraEvents };
+  return { meta, notes, lasers, bpmChanges, cameraEvents, bars };
 }

@@ -10,6 +10,11 @@ import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } f
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
 import SongBackground, { pickTheme } from './SongBackground';
+import PracticeMenu from './PracticeMenu';
+import {
+  PracticeSettings, PracticeRun, DEFAULT_PRACTICE, makeInitialRun,
+  evaluateSuccess, applyResult, getStartTime, getEndTime, getLeadInMs,
+} from '@/lib/practiceMode';
 
 const JUDGMENT_COLORS: Record<string, string> = {
   'S-CRITICAL': '#FFFF00', 'CRITICAL': '#FFD700', 'NEAR': '#AA88FF', 'ERROR': '#FF2222',
@@ -27,11 +32,12 @@ interface GameCanvasProps {
   chart: Chart;
   audioFile: File | null;
   jacketUrl?: string | null;
+  practice?: boolean;
   onGameEnd: (state: GameState) => void;
   onBack: () => void;
 }
 
-const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, onGameEnd, onBack }) => {
+const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, practice = false, onGameEnd, onBack }) => {
   const highwayCanvasRef = useRef<HTMLCanvasElement>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -59,6 +65,26 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   const audioCtxRef = useRef<AudioContext | null>(null);
   const lastMetronomeBeatRef = useRef<number>(-1);
   const jacketImgRef = useRef<HTMLImageElement | null>(null);
+
+  // Practice mode state
+  const initialEnd = Math.max(1, Math.min((chart.bars?.length ?? 1) - 1, 8));
+  const [practiceSettings, setPracticeSettings] = useState<PracticeSettings>(() => ({
+    ...DEFAULT_PRACTICE,
+    enabled: practice,
+    endBar: initialEnd,
+  }));
+  const practiceSettingsRef = useRef<PracticeSettings>(practiceSettings);
+  useEffect(() => { practiceSettingsRef.current = practiceSettings; }, [practiceSettings]);
+  useEffect(() => {
+    if (audioRef.current && practiceSettings.enabled) {
+      audioRef.current.playbackRate = practiceSettings.speed;
+    }
+  }, [practiceSettings.speed, practiceSettings.enabled]);
+  const practiceRunRef = useRef<PracticeRun>(makeInitialRun(practiceSettings.speed));
+  const [practiceMenuOpen, setPracticeMenuOpen] = useState(false);
+  const practiceMenuOpenRef = useRef(false);
+  useEffect(() => { practiceMenuOpenRef.current = practiceMenuOpen; }, [practiceMenuOpen]);
+  const [, forcePracticeUI] = useState(0);
 
   // Load jacket image
   useEffect(() => {
@@ -172,8 +198,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   // and BPM changes don't desync notes from audio.
   const timeToY = useCallback((noteTime: number, currentTime: number): number => {
     const settings = settingsRef.current;
-    if (settings.laneSpeedType === 'CONSTANT') {
-      // Constant pixels/ms — ignores BPM entirely
+    const ps = practiceSettingsRef.current;
+    const constant = settings.laneSpeedType === 'CONSTANT' || (ps.enabled && ps.lockLaneSpeed);
+    if (constant) {
       return JUDGE_Y - (noteTime - currentTime) * 0.8 * settings.scrollSpeed;
     }
     return JUDGE_Y - (beatsAt(noteTime) - beatsAt(currentTime)) * getPxPerBeat();
@@ -182,7 +209,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   // Approximate pixels/ms at currentTime (used to compute VISIBLE_MS bound).
   const getApproxPxPerMs = useCallback((currentTime: number): number => {
     const settings = settingsRef.current;
-    if (settings.laneSpeedType === 'CONSTANT') return 0.8 * settings.scrollSpeed;
+    const ps = practiceSettingsRef.current;
+    const constant = settings.laneSpeedType === 'CONSTANT' || (ps.enabled && ps.lockLaneSpeed);
+    if (constant) return 0.8 * settings.scrollSpeed;
     const bpm = getCurrentBPM(currentTime);
     return (getPxPerBeat() * bpm) / 60000;
   }, [getCurrentBPM, getPxPerBeat]);
@@ -1074,15 +1103,64 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     inputManagerRef.current?.pollGamepad();
     render();
 
-    const lastNoteTime = chart.notes.length > 0 ? Math.max(...chart.notes.map(n => n.time + n.duration)) : 0;
-    const lastLaserTime = chart.lasers.length > 0 ? Math.max(...chart.lasers.map(l => l.points[l.points.length - 1]?.time || 0)) : 0;
-    if (currentTime > Math.max(lastNoteTime, lastLaserTime) + 3000) {
-      gameActiveRef.current = false;
-      onGameEnd(stateRef.current);
-      return;
+    // Practice mode: section end / loop / evaluate
+    const ps = practiceSettingsRef.current;
+    if (ps.enabled) {
+      const endT = getEndTime(chart, ps);
+      if (currentTime >= endT) {
+        const succeeded = evaluateSuccess(stateRef.current, ps);
+        const updatedRun = applyResult(practiceRunRef.current, succeeded, ps);
+        practiceRunRef.current = updatedRun;
+        const newSpeed = updatedRun.currentSpeed;
+        if (newSpeed !== ps.speed) {
+          const next = { ...ps, speed: newSpeed };
+          practiceSettingsRef.current = next;
+          setPracticeSettings(next);
+        }
+        if (ps.loop) {
+          jumpToPracticeStart(newSpeed);
+          forcePracticeUI((n) => n + 1);
+          animFrameRef.current = requestAnimationFrame(gameLoop);
+          return;
+        } else {
+          gameActiveRef.current = false;
+          onGameEnd(stateRef.current);
+          return;
+        }
+      }
+    } else {
+      const lastNoteTime = chart.notes.length > 0 ? Math.max(...chart.notes.map(n => n.time + n.duration)) : 0;
+      const lastLaserTime = chart.lasers.length > 0 ? Math.max(...chart.lasers.map(l => l.points[l.points.length - 1]?.time || 0)) : 0;
+      if (currentTime > Math.max(lastNoteTime, lastLaserTime) + 3000) {
+        gameActiveRef.current = false;
+        onGameEnd(stateRef.current);
+        return;
+      }
     }
     animFrameRef.current = requestAnimationFrame(gameLoop);
   }, [chart, getCurrentTime, render, onGameEnd]);
+
+  /** Reset run state and seek to (startBar - leadIn). */
+  const jumpToPracticeStart = useCallback((speedOverride?: number) => {
+    const ps = practiceSettingsRef.current;
+    const speed = speedOverride ?? ps.speed;
+    const startT = getStartTime(chart, ps);
+    const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
+    const seekMs = Math.max(0, startT - leadIn);
+    stateRef.current = createInitialState(settingsRef.current.gaugeType);
+    laserStateRef.current = createLaserState();
+    laserRollRef.current = createLaserRollState();
+    knobDeltasRef.current = [0, 0];
+    lastGameLoopTimeRef.current = 0;
+    lastMetronomeBeatRef.current = -1;
+    if (audioRef.current) {
+      audioRef.current.playbackRate = speed;
+      audioRef.current.currentTime = seekMs / 1000;
+    } else {
+      // non-audio path: shift virtual start so getCurrentTime() returns seekMs now
+      startTimeRef.current = performance.now() - seekMs;
+    }
+  }, [chart]);
 
   // Pause handling
   const togglePause = useCallback(() => {
@@ -1175,17 +1253,37 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     return () => inputManager.detach();
   }, [chart, getCurrentTime]);
 
-  // Pause key listener
+  // Pause / Practice menu key listener
   useEffect(() => {
-    const handlePauseKey = (e: KeyboardEvent) => {
+    const handleKey = (e: KeyboardEvent) => {
       const pauseKey = settingsRef.current.keyBindings.pause || 'Escape';
       if (e.key === pauseKey && gameActiveRef.current && countdown === null) {
         e.preventDefault();
+        // Close practice menu first if open
+        if (practiceMenuOpenRef.current) {
+          practiceMenuOpenRef.current = false;
+          setPracticeMenuOpen(false);
+          pausedRef.current = false;
+          setPaused(false);
+          if (audioRef.current) audioRef.current.play().catch(() => {});
+          return;
+        }
         togglePause();
+        return;
+      }
+      // 'P' opens practice menu (only when practice mode active)
+      if ((e.key === 'p' || e.key === 'P') && practiceSettingsRef.current.enabled
+          && gameActiveRef.current && countdown === null && !pausedRef.current) {
+        e.preventDefault();
+        practiceMenuOpenRef.current = true;
+        setPracticeMenuOpen(true);
+        pausedRef.current = true;
+        setPaused(true);
+        if (audioRef.current) audioRef.current.pause();
       }
     };
-    window.addEventListener('keydown', handlePauseKey);
-    return () => window.removeEventListener('keydown', handlePauseKey);
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
   }, [togglePause, countdown]);
 
   // Countdown + start
@@ -1208,6 +1306,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       }
 
       const settings = settingsRef.current;
+      const ps = practiceSettingsRef.current;
       gameActiveRef.current = true;
       startTimeRef.current = performance.now();
       stateRef.current = createInitialState(settings.gaugeType);
@@ -1216,6 +1315,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       knobPositionsRef.current = [0.5, 0.5];
       knobDeltasRef.current = [0, 0];
       lastGameLoopTimeRef.current = 0;
+      // Practice: seek to start - leadIn and apply playback rate
+      if (ps.enabled && audioRef.current) {
+        const startT = getStartTime(chart, ps);
+        const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
+        const seekMs = Math.max(0, startT - leadIn);
+        audioRef.current.playbackRate = ps.speed;
+        try { audioRef.current.currentTime = seekMs / 1000; } catch {}
+        practiceRunRef.current = makeInitialRun(ps.speed);
+      } else if (ps.enabled) {
+        const startT = getStartTime(chart, ps);
+        const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
+        const seekMs = Math.max(0, startT - leadIn);
+        startTimeRef.current = performance.now() - seekMs;
+        practiceRunRef.current = makeInitialRun(ps.speed);
+      }
       animFrameRef.current = requestAnimationFrame(gameLoop);
     };
 
@@ -1296,8 +1410,35 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
           </div>
         )}
 
+        {/* Practice menu overlay */}
+        <PracticeMenu
+          open={practiceMenuOpen}
+          settings={practiceSettings}
+          totalBars={chart.bars?.length ?? 0}
+          currentSpeed={practiceRunRef.current.currentSpeed}
+          attempts={practiceRunRef.current.attempts}
+          consecutiveSuccesses={practiceRunRef.current.consecutiveSuccesses}
+          onChange={(s) => setPracticeSettings(s)}
+          onClose={() => {
+            setPracticeMenuOpen(false);
+            practiceMenuOpenRef.current = false;
+            pausedRef.current = false;
+            setPaused(false);
+            if (audioRef.current) audioRef.current.play().catch(() => {});
+          }}
+          onRestartSection={() => {
+            setPracticeMenuOpen(false);
+            practiceMenuOpenRef.current = false;
+            jumpToPracticeStart();
+            practiceRunRef.current = makeInitialRun(practiceSettingsRef.current.speed);
+            pausedRef.current = false;
+            setPaused(false);
+            if (audioRef.current) audioRef.current.play().catch(() => {});
+          }}
+        />
+
         {/* Pause menu overlay */}
-        {paused && (
+        {paused && !practiceMenuOpen && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 rounded-lg" style={{ zIndex: 25 }}>
             <div className="text-3xl font-bold text-white mb-8 tracking-widest">PAUSED</div>
             <div className="flex flex-col gap-3 w-48">
