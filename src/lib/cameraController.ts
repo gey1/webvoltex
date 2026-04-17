@@ -214,14 +214,15 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-// Laser roll state
+// Laser roll state with spring inertia for slam impulses
 export interface LaserRollState {
   currentRoll: number;
   targetRoll: number;
+  velocity: number; // roll velocity, drives slam overshoot + spring-back
 }
 
 export function createLaserRollState(): LaserRollState {
-  return { currentRoll: 0, targetRoll: 0 };
+  return { currentRoll: 0, targetRoll: 0, velocity: 0 };
 }
 
 export function updateLaserRoll(
@@ -232,10 +233,7 @@ export function updateLaserRoll(
 ): LaserRollState {
   let targetRoll = 0;
 
-  // USC: both lasers contribute additively in the SAME direction.
-  // A laser at the right (value 1.0) pulls camera roll right (+),
-  // at the left (value 0.0) pulls roll left (-). Slams move targetRoll
-  // sharply because the laser target jumps. Ref: USC Camera.cpp m_targetRollSet.
+  // USC: both lasers contribute additively in the same direction.
   if (laserActive[0] && laserTargets[0] !== null) {
     targetRoll += (laserTargets[0] - 0.5);
   }
@@ -245,25 +243,34 @@ export function updateLaserRoll(
 
   targetRoll = Math.max(-1, Math.min(1, targetRoll));
 
-  // USC uses exponential decay lerp for smooth roll transitions:
-  //   roll = lerp(roll, target, 1 - pow(decayRate, dt))
-  // Slams cause targetRoll to jump abruptly. Detect a large jump vs. previous
-  // target and use a much faster decay rate so the camera snaps with the slam,
-  // matching USC's m_slamRoll impulse behaviour.
+  // Slam = sudden target jump → inject impulse velocity for overshoot + inertia
+  // (matches USC m_slamRoll behaviour: real kick, then spring back to target).
   const prevTarget = rollState.targetRoll;
-  const targetJump = Math.abs(targetRoll - prevTarget);
-  const isSlam = targetJump > 0.12;
-  const DECAY_RATE = isSlam ? 0.000001 : 0.02; // tiny base = near-instant on slam
-  const lerpFactor = 1 - Math.pow(DECAY_RATE, dt);
+  const targetJump = targetRoll - prevTarget;
+  const isSlam = Math.abs(targetJump) > 0.12;
 
-  let currentRoll = rollState.currentRoll + (targetRoll - rollState.currentRoll) * lerpFactor;
+  // Spring-damper physics. Tuned so slams produce a visible kick and inertia,
+  // but normal sweeps still feel smooth.
+  const STIFFNESS = 220;
+  const DAMPING = 18;
+  const SLAM_IMPULSE = 8; // velocity units per unit of target-jump
 
-  // Snap when very close to prevent float drift
-  if (Math.abs(targetRoll - currentRoll) < 0.001) {
-    currentRoll = targetRoll;
+  let velocity = rollState.velocity;
+  if (isSlam) {
+    velocity += targetJump * SLAM_IMPULSE;
   }
 
-  return { currentRoll, targetRoll };
+  const dtSec = dt / 1000;
+  const accel = STIFFNESS * (targetRoll - rollState.currentRoll) - DAMPING * velocity;
+  velocity += accel * dtSec;
+  let currentRoll = rollState.currentRoll + velocity * dtSec;
+
+  if (Math.abs(targetRoll - currentRoll) < 0.0005 && Math.abs(velocity) < 0.01) {
+    currentRoll = targetRoll;
+    velocity = 0;
+  }
+
+  return { currentRoll, targetRoll, velocity };
 }
 
 // Convert camera state + laser roll to CSS transform
