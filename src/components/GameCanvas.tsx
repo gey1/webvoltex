@@ -315,10 +315,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     ctx.fillRect(TRACK_X, 0, TRACK_W, HW_H);
 
     // Laser lane tint (subtle colored gutters)
+    const laserColL = settings.laserColors?.left || '#00BBFF';
+    const laserColR = settings.laserColors?.right || '#FF00AA';
     ctx.globalAlpha = 0.08;
-    ctx.fillStyle = '#00BBFF';
+    ctx.fillStyle = laserColL;
     ctx.fillRect(TRACK_X, 0, LANE_W, HW_H);
-    ctx.fillStyle = '#FF00AA';
+    ctx.fillStyle = laserColR;
     ctx.fillRect(TRACK_X + TRACK_W - LANE_W, 0, LANE_W, HW_H);
     ctx.globalAlpha = 1;
 
@@ -395,7 +397,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     ctx.clip();
     for (const laser of chart.lasers) {
       if (laser.points.length < 2) continue;
-      const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
+      const color = laser.side === 0 ? laserColL : laserColR;
       const isHit = laserState.laserHit[laser.side];
       const HW = LASER_BODY_HALF_W;
       const SLAM_BODY_H = LASER_BODY_HALF_W * 2 + 6; // thick perpendicular bar like USC
@@ -721,9 +723,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     // Judgment line — spans full track including laser lanes
     const jLineGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X + TRACK_W, 0);
-    jLineGrad.addColorStop(0, '#00BBFF');
+    jLineGrad.addColorStop(0, laserColL);
     jLineGrad.addColorStop(0.5, '#FF1155');
-    jLineGrad.addColorStop(1, '#FF00AA');
+    jLineGrad.addColorStop(1, laserColR);
     ctx.fillStyle = jLineGrad;
     ctx.shadowColor = '#FF1155';
     ctx.shadowBlur = 12;
@@ -733,7 +735,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     // Knob cursors — use laser coordinate mapping
     for (let side = 0; side < 2; side++) {
       const knobX = laserToX(laserState.cursorPositions[side]);
-      const color = side === 0 ? '#00BBFF' : '#FF00AA';
+      const color = side === 0 ? laserColL : laserColR;
       const isActive = laserState.laserActive[side];
       const isHit = laserState.laserHit[side];
 
@@ -783,17 +785,31 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.shadowBlur = 0;
     }
 
-    // Combo
+    // Combo / Chain — position controlled by setting
     if (state.combo > 1) {
+      const pos = settings.chainPosition || 'center';
+      let cx = TRACK_X + TRACK_W / 2;
+      let cy = JUDGE_Y - 45;
+      let labelY = JUDGE_Y - 25;
+      let align: CanvasTextAlign = 'center';
+      if (pos === 'left') {
+        cx = TRACK_X + 30; align = 'left';
+        cy = HW_H * 0.4; labelY = cy + 20;
+      } else if (pos === 'right') {
+        cx = TRACK_X + TRACK_W - 30; align = 'right';
+        cy = HW_H * 0.4; labelY = cy + 20;
+      } else if (pos === 'judge-line') {
+        cy = JUDGE_Y - 15; labelY = JUDGE_Y - 2;
+      }
       ctx.font = 'bold 44px monospace';
-      ctx.textAlign = 'center';
+      ctx.textAlign = align;
       ctx.fillStyle = '#FFFFFF';
       ctx.shadowColor = '#FFD700';
       ctx.shadowBlur = 8;
-      ctx.fillText(`${state.combo}`, TRACK_X + TRACK_W / 2, JUDGE_Y - 45);
+      ctx.fillText(`${state.combo}`, cx, cy);
       ctx.font = 'bold 11px monospace';
       ctx.fillStyle = '#AABBCC';
-      ctx.fillText('CHAIN', TRACK_X + TRACK_W / 2, JUDGE_Y - 25);
+      ctx.fillText('CHAIN', cx, labelY);
       ctx.shadowBlur = 0;
     }
   }, [chart, timeToY, getApproxPxPerMs, getCurrentBPM]);
@@ -1327,6 +1343,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           return;
         }
         togglePause();
+        return;
+      }
+      // Start key — skip countdown / confirm
+      const startKey = settingsRef.current.keyBindings.start || ' ';
+      if (e.key === startKey && countdown !== null) {
+        e.preventDefault();
+        setCountdown(null);
         return;
       }
       // 'P' opens practice menu (only when practice mode active)

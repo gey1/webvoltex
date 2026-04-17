@@ -569,6 +569,78 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
             </>
           )}
 
+          {activeTab === 'menunav' && (
+            <>
+              <p className="text-xs mb-4" style={{ color: '#778' }}>
+                Each menu action has a paired keyboard key + gamepad button so you can use both at once.
+                Click a value to rebind. Gamepad rebinds: click then press the button on your controller.
+              </p>
+              {([
+                { key: 'up', label: 'Up' },
+                { key: 'down', label: 'Down' },
+                { key: 'left', label: 'Left' },
+                { key: 'right', label: 'Right' },
+                { key: 'confirm', label: 'Confirm' },
+                { key: 'back', label: 'Back' },
+                { key: 'start', label: 'Start' },
+              ] as const).map(({ key, label }) => {
+                const kbId = `menu-${key}`;
+                const gpField = ('gp' + key.charAt(0).toUpperCase() + key.slice(1)) as keyof MenuBindings;
+                const gpVal = settings.menuBindings[gpField] as number;
+                const kbVal = settings.menuBindings[key] as string;
+                return (
+                  <div key={key} className="flex items-center justify-between py-2 border-b" style={{ borderColor: '#1a1a2a' }}>
+                    <span className="text-sm font-bold" style={{ color: '#AAB' }}>{label}</span>
+                    <div className="flex gap-2">
+                      <button onClick={() => handleRebind(kbId)}
+                        className="px-3 py-1 rounded text-xs font-mono font-bold min-w-[70px] text-center"
+                        style={{
+                          background: rebindingKey === kbId ? '#FF00AA33' : '#111',
+                          border: `1px solid ${rebindingKey === kbId ? '#FF00AA' : '#334'}`,
+                          color: rebindingKey === kbId ? '#FF00AA' : '#FFF',
+                        }}>
+                        {rebindingKey === kbId ? '...' : (kbVal === ' ' ? 'Space' : kbVal.toUpperCase())}
+                      </button>
+                      <button onClick={() => setGpBindTarget(gpBindTarget === null ? null : null)}
+                        onMouseDown={(ev) => {
+                          ev.preventDefault();
+                          // Listen for next gp button press and assign
+                          const baseline = (() => {
+                            const gp = Array.from(navigator.getGamepads()).find(g => g);
+                            return gp ? gp.buttons.map(b => b.pressed) : [];
+                          })();
+                          let raf = 0;
+                          const poll = () => {
+                            const gp = Array.from(navigator.getGamepads()).find(g => g);
+                            if (gp) {
+                              for (let i = 0; i < gp.buttons.length; i++) {
+                                if (gp.buttons[i].pressed && !baseline[i]) {
+                                  updateMenuBinding(gpField, i);
+                                  cancelAnimationFrame(raf);
+                                  return;
+                                }
+                              }
+                            }
+                            raf = requestAnimationFrame(poll);
+                          };
+                          raf = requestAnimationFrame(poll);
+                          // auto-cancel after 5s
+                          setTimeout(() => cancelAnimationFrame(raf), 5000);
+                        }}
+                        className="px-3 py-1 rounded text-xs font-mono font-bold min-w-[70px] text-center"
+                        style={{ background: '#111', border: '1px solid #334', color: '#00BBFF' }}>
+                        GP {gpVal >= 0 ? gpVal : '-'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+              <p className="text-xs mt-4" style={{ color: '#445' }}>
+                Click a GP button then press a button on your controller within 5s to rebind it.
+              </p>
+            </>
+          )}
+
           {activeTab === 'gameplay' && (
             <>
               {/* Lane Speed */}
@@ -651,8 +723,26 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 </div>
               </div>
 
+              {/* Chain Position */}
+              <div className="p-4 rounded-lg mt-4" style={{ background: '#111', border: '1px solid #222' }}>
+                <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>CHAIN DISPLAY POSITION</div>
+                <div className="flex gap-2 flex-wrap">
+                  {(['center', 'left', 'right', 'judge-line'] as const).map(pos => (
+                    <button key={pos} onClick={() => updateSetting('chainPosition', pos)}
+                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider capitalize"
+                      style={{
+                        background: settings.chainPosition === pos ? '#00BBFF22' : '#0a0a15',
+                        color: settings.chainPosition === pos ? '#00BBFF' : '#556',
+                        border: `1px solid ${settings.chainPosition === pos ? '#00BBFF44' : '#222'}`,
+                      }}>
+                      {pos.replace('-', ' ')}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* BG Dim */}
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between mb-2 mt-4">
                 <span className="text-sm" style={{ color: '#AAB' }}>Background Dim</span>
                 <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{settings.bgDim}%</span>
               </div>
@@ -736,7 +826,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
             </>
           )}
 
-          {activeTab === 'input' && (
+          {activeTab === 'input' && settings.inputMode === 'gamepad' && (
             <>
               {/* Detected gamepad */}
               <div className="p-3 rounded-lg mb-4" style={{ background: gpDetectedName ? '#00FF8808' : '#FF222208', border: `1px solid ${gpDetectedName ? '#00FF8822' : '#FF222222'}` }}>
