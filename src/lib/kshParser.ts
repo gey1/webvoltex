@@ -31,6 +31,8 @@ export interface LaserPoint {
 export interface LaserSegment {
   points: LaserPoint[];
   side: 0 | 1; // 0=left, 1=right
+  /** Width multiplier for this segment. 1 = standard 0..1, 2 = wide -0.5..1.5 (KSH `laserrange_l/r=2x`). */
+  wide?: number;
 }
 
 export interface Chart {
@@ -97,13 +99,12 @@ export function parseKSH(content: string): Chart {
   // Active holds: lane -> { startTime }
   const activeHolds: Map<number, number> = new Map();
   // Active lasers + last sampled values.
-  // KSH ':' means "continue previous laser position for this tick".
   const activeLasers: (LaserSegment | null)[] = [null, null];
   const activeLaserValues: (number | null)[] = [null, null];
-  // Time of last value-char tick per side (null if last was `:`, `-`, or none).
-  // Used to detect slams: two value chars on adjacent ticks with no `:` between.
   const lastValueTickTime: (number | null)[] = [null, null];
   const hadContinuationSinceLastValue: boolean[] = [false, false];
+  // Current laser width per side (1=normal, 2=wide). Inline `laserrange_l/r=2x`.
+  const laserRange: [number, number] = [1, 1];
 
   function processMeasure(allLines: string[]) {
     bars.push(currentTime);
@@ -176,6 +177,13 @@ export function parseKSH(content: string): Chart {
             time: cmdTime, type: 'rotation_speed',
             value: parseFloat(value) || 0, duration: 0,
           });
+        } else if (key === 'laserrange_l' || key === 'laserrange_r') {
+          // KSH wide laser: `laserrange_l=2x` (default 1x). Doubles range to [-0.5, 1.5].
+          const side = key === 'laserrange_l' ? 0 : 1;
+          const m = /([0-9]+(?:\.[0-9]+)?)/.exec(value);
+          const w = m ? parseFloat(m[1]) : 1;
+          laserRange[side] = w > 0 ? w : 1;
+          if (activeLasers[side]) activeLasers[side]!.wide = laserRange[side];
         }
         continue;
       }
@@ -251,7 +259,7 @@ export function parseKSH(content: string): Chart {
           const val = laserCharToValue(c);
           if (val !== null) {
             if (!activeLasers[side]) {
-              activeLasers[side] = { points: [], side: side as 0 | 1 };
+              activeLasers[side] = { points: [], side: side as 0 | 1, wide: laserRange[side] };
             }
             const prevTime = lastValueTickTime[side];
             const continuedBefore = hadContinuationSinceLastValue[side];
