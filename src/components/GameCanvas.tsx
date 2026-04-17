@@ -456,8 +456,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         const arrW = 18;
         const baseY = headY - gap;
         const tipY = baseY - arrH;
-        const baseY = headY - gap;
-        const tipY = baseY - arrH;
         ctx.beginPath();
         ctx.moveTo(headX, tipY);
         ctx.lineTo(headX - arrW / 2, baseY);
