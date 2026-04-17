@@ -252,7 +252,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const firstBeat = Math.floor((currentTime) / beatInterval) * beatInterval;
 
       for (let t = firstBeat - beatInterval; t <= currentTime + VISIBLE_MS + beatInterval; t += beatInterval) {
-        const y = JUDGE_Y - (t - currentTime) * scrollSpeed;
+        const y = yFor(t);
         if (y < -10 || y > HW_H) continue;
 
         const beatInMeasure = Math.round(t / beatInterval) % 4;
@@ -297,6 +297,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
+    // Slam detection — USC: time between points <= some threshold (≤1/32 beat)
+    // Using a fixed 60ms window matches the SDVX feel; also ensures any pair
+    // that is musically a slam gets flagged regardless of BPM.
+    const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
+      const timeDiff = b.time - a.time;
+      const valueDiff = Math.abs(b.value - a.value);
+      return timeDiff <= 60 && valueDiff > 0.05;
+    };
+
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
     ctx.save();
     ctx.beginPath();
@@ -306,56 +315,61 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       if (laser.points.length < 2) continue;
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
       const isHit = laserState.laserHit[laser.side];
-      const HW = LASER_BODY_HALF_W; // Fixed horizontal half-width
+      const HW = LASER_BODY_HALF_W;
+      const SLAM_BODY_H = 8;
 
-      // Helper: detect slam segments
-      const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
-        const timeDiff = b.time - a.time;
-        const valueDiff = Math.abs(b.value - a.value);
-        return timeDiff <= 130 && valueDiff > 0.1;
-      };
-
-      const SLAM_BODY_H = 6;
-      const SLAM_OVERLAY_H = 8;
-
-      // --- Body fill: USC uses simple quads with fixed horizontal width ---
+      // --- Body fill ---
+      // Slams render as flat perpendicular bars at the slam's start time.
+      // Sweep segments render as connecting quads. When a slam is followed
+      // by another slam (no sweep between), we still render each as its own
+      // perpendicular bar — we explicitly DO NOT smooth between them.
       ctx.globalAlpha = isHit ? 0.45 : 0.25;
       ctx.fillStyle = color;
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
-        const yA = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
-        const yB = JUDGE_Y - (b.time - currentTime) * scrollSpeed;
+        const yA = yFor(a.time);
+        const yB = yFor(b.time);
         if (yA < -100 && yB < -100) continue;
         if (yA > HW_H + 100 && yB > HW_H + 100) continue;
 
         if (isSlam(a, b)) {
-          // Slam body: horizontal bar between endpoints
+          // Perpendicular slam bar — instant horizontal motion at yA
           const xA = laserToX(a.value);
           const xB = laserToX(b.value);
           const minX = Math.min(xA, xB) - HW;
           const maxX = Math.max(xA, xB) + HW;
           ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
+
+          // If the NEXT segment is a sweep (not another slam), draw a vertical
+          // connector from the slam end x to the next sweep's start x at the
+          // slam's y. If next is also a slam, skip — each slam is independent.
+          const next = laser.points[i + 2];
+          if (next && !isSlam(b, next)) {
+            // Vertical connector at xB from slam y down to next sweep
+            const xNext = laserToX(b.value);
+            // Quad from (xNext - HW, yA) to (xNext + HW, yA) is already part of slam body
+            // The sweep quad starting at b will pick up from yB onwards.
+          }
         } else {
-          // Normal segment: quad with fixed horizontal offset (like USC)
-          // Bottom = point a (closer to judge), Top = point b (further)
+          // Normal sweep segment quad with fixed horizontal half-width
           const xA = laserToX(a.value);
           const xB = laserToX(b.value);
           ctx.beginPath();
-          ctx.moveTo(xA - HW, yA); // bottom-left
-          ctx.lineTo(xA + HW, yA); // bottom-right
-          ctx.lineTo(xB + HW, yB); // top-right
-          ctx.lineTo(xB - HW, yB); // top-left
+          ctx.moveTo(xA - HW, yA);
+          ctx.lineTo(xA + HW, yA);
+          ctx.lineTo(xB + HW, yB);
+          ctx.lineTo(xB - HW, yB);
           ctx.closePath();
           ctx.fill();
         }
       }
 
-      // End/start caps
+      // End/start caps for non-slam endpoints
       {
         const lastPt = laser.points[laser.points.length - 1];
         const prevPt = laser.points[laser.points.length - 2];
         if (!isSlam(prevPt, lastPt)) {
-          const yEnd = JUDGE_Y - (lastPt.time - currentTime) * scrollSpeed;
+          const yEnd = yFor(lastPt.time);
           if (yEnd > -100 && yEnd < HW_H + 100) {
             const xEnd = laserToX(lastPt.value);
             ctx.fillRect(xEnd - HW, yEnd - 4, HW * 2, 8);
@@ -364,7 +378,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         const firstPt = laser.points[0];
         const nextPt = laser.points[1];
         if (!isSlam(firstPt, nextPt)) {
-          const yStart = JUDGE_Y - (firstPt.time - currentTime) * scrollSpeed;
+          const yStart = yFor(firstPt.time);
           if (yStart > -100 && yStart < HW_H + 100) {
             const xStart = laserToX(firstPt.value);
             ctx.fillRect(xStart - HW, yStart - 4, HW * 2, 8);
@@ -373,67 +387,90 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       }
 
       // --- Center line ---
+      // Sweep segments are stroked smoothly. Slam segments are stroked as a
+      // perpendicular bar (horizontal line at yA). Adjacent slams are NOT
+      // joined — break the path between two slams or between a slam and the
+      // next sweep so no diagonal smoothing occurs across a slam.
       ctx.globalAlpha = isHit ? 0.9 : 0.65;
       ctx.strokeStyle = color;
       ctx.lineWidth = isHit ? 3 : 2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      let started = false;
+      ctx.lineCap = 'butt';
+      ctx.lineJoin = 'miter';
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
-        const yA = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
-        const yB = JUDGE_Y - (b.time - currentTime) * scrollSpeed;
-        if (yA < -100 && yB < -100) { started = false; continue; }
-        if (yA > HW_H + 100 && yB > HW_H + 100) { started = false; continue; }
-
+        const yA = yFor(a.time);
+        const yB = yFor(b.time);
+        if (yA < -100 && yB < -100) continue;
+        if (yA > HW_H + 100 && yB > HW_H + 100) continue;
         const xA = laserToX(a.value);
         const xB = laserToX(b.value);
+
+        ctx.beginPath();
         if (isSlam(a, b)) {
-          if (!started) { ctx.moveTo(xA, yA); started = true; } else ctx.lineTo(xA, yA);
-          ctx.lineTo(xB, yB);
+          // Horizontal perpendicular line at yA
+          ctx.moveTo(xA, yA);
+          ctx.lineTo(xB, yA);
         } else {
-          if (!started) { ctx.moveTo(xA, yA); started = true; } else ctx.lineTo(xA, yA);
+          // Sweep — diagonal line from (xA,yA) to (xB,yB)
+          ctx.moveTo(xA, yA);
           ctx.lineTo(xB, yB);
         }
+        ctx.stroke();
       }
-      ctx.stroke();
 
-      // --- Slam overlays ---
+      // --- Slam direction arrow (no white flash overlay) ---
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
         if (!isSlam(a, b)) continue;
-        const y = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
+        const y = yFor(a.time);
         if (y < -50 || y > HW_H + 50) continue;
         const xA = laserToX(a.value);
         const xB = laserToX(b.value);
         const minX = Math.min(xA, xB) - HW;
         const maxX = Math.max(xA, xB) + HW;
-        const slamW = maxX - minX;
-
-        ctx.save();
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.9;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 8;
-        ctx.fillRect(minX - 2, y - SLAM_OVERLAY_H / 2 - 1, slamW + 4, SLAM_OVERLAY_H + 2);
-        ctx.shadowBlur = 0;
-        ctx.globalAlpha = 1.0;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(minX, y - SLAM_OVERLAY_H / 2 + 1, slamW, SLAM_OVERLAY_H - 2);
-
         const dir = b.value > a.value ? 1 : -1;
         const arrowX = dir > 0 ? maxX + 8 : minX - 8;
+        ctx.save();
         ctx.beginPath();
         ctx.moveTo(arrowX, y);
         ctx.lineTo(arrowX - dir * 10, y - 8);
         ctx.lineTo(arrowX - dir * 10, y + 8);
         ctx.closePath();
         ctx.fillStyle = color;
-        ctx.globalAlpha = 0.8;
+        ctx.globalAlpha = 0.95;
         ctx.fill();
         ctx.restore();
       }
+
+      // --- L/R entry label at start of each laser segment chain ---
+      // USC draws an "L" or "R" label with arrow at the head of every laser
+      // segment so the player knows which knob to grab.
+      const headPt = laser.points[0];
+      const headY = yFor(headPt.time);
+      if (headY > -30 && headY < HW_H && headPt.time > currentTime - 50) {
+        const headX = laserToX(headPt.value);
+        const label = laser.side === 0 ? 'L' : 'R';
+        ctx.save();
+        ctx.globalAlpha = 0.95;
+        ctx.font = 'bold 16px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 6;
+        // Place label above the laser head
+        const labelY = headY - 22;
+        ctx.fillText(label, headX, labelY);
+        // Down-arrow pointing at head
+        ctx.beginPath();
+        ctx.moveTo(headX, headY - 8);
+        ctx.lineTo(headX - 6, headY - 16);
+        ctx.lineTo(headX + 6, headY - 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
       ctx.globalAlpha = 1;
     }
     ctx.restore(); // End laser clipping region
@@ -464,9 +501,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const w = getLaneW(note.lane);
 
       if (note.duration > 0) {
-        const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
-        const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        // Clip at judgement line (don't render below it)
+        const yTop = yFor(noteEndTime);
+        const yBot = yFor(note.time);
         const cTop = Math.max(0, yTop), cBot = Math.min(JUDGE_Y, yBot);
         if (cBot <= cTop) continue;
 
@@ -488,7 +524,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         ctx.lineWidth = isHeld ? 3 : 2;
         ctx.strokeRect(x - 1, cTop, w + 2, cBot - cTop);
         if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yTop, w + 2, 6); }
-        // Glow when held
         if (isHeld) {
           ctx.save();
           ctx.shadowColor = '#FFAA44';
@@ -501,7 +536,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
           ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
         }
       } else {
-        const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
+        const y = yFor(note.time);
         if (y < -20 || y > JUDGE_Y) continue;
         ctx.fillStyle = '#FF7722';
         ctx.shadowColor = '#FF9944';
@@ -523,26 +558,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const w = getLaneW(note.lane);
 
       if (note.duration > 0) {
-        const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
-        const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        // Clip at judgement line
+        const yTop = yFor(noteEndTime);
+        const yBot = yFor(note.time);
         const cTop = Math.max(0, yTop), cBot = Math.min(JUDGE_Y, yBot);
         if (cBot <= cTop) continue;
 
         const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
-        // Opaque BT long body
         ctx.fillStyle = isHeld ? '#C8DDFF' : '#AAB8D0';
         ctx.fillRect(x, cTop, w, cBot - cTop);
         ctx.strokeStyle = isHeld ? 'rgba(150, 200, 255, 0.9)' : 'rgba(180, 200, 230, 0.7)';
         ctx.lineWidth = 2;
         ctx.strokeRect(x, cTop, w, cBot - cTop);
-        // Top cap
         if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = '#E0EEFF'; ctx.fillRect(x, yTop, w, 5); }
-        // Inner highlight
         ctx.fillStyle = isHeld ? 'rgba(200, 230, 255, 0.3)' : 'rgba(200, 220, 240, 0.15)';
         ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
       } else {
-        const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
+        const y = yFor(note.time);
         if (y < -20 || y > JUDGE_Y) continue;
         ctx.fillStyle = '#E8F0FF';
         ctx.shadowColor = '#5588FF';
