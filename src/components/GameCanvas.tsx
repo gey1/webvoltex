@@ -483,9 +483,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
 
         const next = laser.points[i + 2];
-        // Only draw post-slam vertical tail when next segment is stationary (hold).
-        // Sweeps connect directly via the sweep run polygon — no tail needed.
-        if (next && !isSlam(b, next) && Math.abs(next.value - b.value) < 0.001) {
+        // Draw the short post-slam nub ONLY when the slam terminates the laser
+        // with a stationary tail. Mid-laser straight segments between slams are
+        // intentional and render via the sweep run.
+        const isLastTail = next && (i + 2 === laser.points.length - 1);
+        if (isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001) {
           ctx.fillRect(xB - HW, yB - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
         }
       }
