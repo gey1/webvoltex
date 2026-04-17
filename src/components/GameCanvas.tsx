@@ -676,7 +676,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.fillText('CHAIN', TRACK_X + TRACK_W / 2, JUDGE_Y - 25);
       ctx.shadowBlur = 0;
     }
-  }, [chart, getScrollSpeed, getCurrentBPM]);
+  }, [chart, timeToY, getApproxPxPerMs, getCurrentBPM]);
 
   // ─── HUD RENDERING (flat overlay — SDVX EXCEED GEAR layout) ───
   const renderHUD = useCallback((ctx: CanvasRenderingContext2D, currentTime: number) => {
