@@ -72,8 +72,10 @@ export function parseKSH(content: string): Chart {
 
   // Active holds: lane -> { startTime }
   const activeHolds: Map<number, number> = new Map();
-  // Active lasers
+  // Active lasers + last sampled values.
+  // KSH ':' means "continue previous laser position for this tick".
   const activeLasers: (LaserSegment | null)[] = [null, null];
+  const activeLaserValues: (number | null)[] = [null, null];
 
   function processMeasure(allLines: string[]) {
     if (allLines.length === 0) return;
@@ -223,8 +225,14 @@ export function parseKSH(content: string): Chart {
             lasers.push(activeLasers[side]!);
             activeLasers[side] = null;
           }
+          activeLaserValues[side] = null;
         } else if (c === ':') {
-          // Continuation
+          // KSH continuation tick: preserve previous laser value at this exact time.
+          // This is critical for USC-like slam/step rendering because otherwise
+          // long flat sections collapse and short step changes turn into zig-zags.
+          if (activeLasers[side] && activeLaserValues[side] !== null) {
+            activeLasers[side]!.points.push({ time: tickTime, value: activeLaserValues[side]! });
+          }
         } else {
           const val = laserCharToValue(c);
           if (val !== null) {
@@ -232,6 +240,7 @@ export function parseKSH(content: string): Chart {
               activeLasers[side] = { points: [], side: side as 0 | 1 };
             }
             activeLasers[side]!.points.push({ time: tickTime, value: val });
+            activeLaserValues[side] = val;
           }
         }
       }

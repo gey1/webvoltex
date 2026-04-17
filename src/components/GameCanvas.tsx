@@ -878,14 +878,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     ctx.fillText(grade, RP, HUD_H - 40);
 
     // ─── INCOMING LASER INDICATORS (USC-style) ───
-    // For each side, if a laser is about to start within the next ~1500ms and
-    // none is currently active, draw a flashing arrow on the corresponding
-    // edge of the HUD pointing toward the highway.
     const laserState = laserStateRef.current;
     const INCOMING_WINDOW_MS = 1500;
     for (let side = 0; side < 2; side++) {
       if (laserState.laserActive[side]) continue;
-      // Find the next laser start time on this side
       let nextStart = Infinity;
       for (const laser of chart.lasers) {
         if (laser.side !== side || laser.points.length === 0) continue;
@@ -894,39 +890,45 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       }
       const dt = nextStart - currentTime;
       if (dt < 0 || dt > INCOMING_WINDOW_MS) continue;
-      const intensity = 1 - dt / INCOMING_WINDOW_MS; // 0→1 as it gets closer
+      const intensity = 1 - dt / INCOMING_WINDOW_MS;
       const flash = 0.5 + 0.5 * Math.sin(currentTime / 80);
-      const alpha = Math.min(1, 0.4 + intensity * 0.6) * (0.6 + 0.4 * flash);
+      const alpha = Math.min(1, 0.45 + intensity * 0.55) * (0.65 + 0.35 * flash);
       const color = side === 0 ? '#00BBFF' : '#FF00AA';
       const cy = HUD_H * 0.55;
+      const bodyLen = 44;
+      const halfH = 24;
+      const tipInset = 18;
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.fillStyle = color;
       ctx.shadowColor = color;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = 18;
       if (side === 0) {
-        // Left edge — arrow pointing right (toward highway)
-        const ex = 8;
+        const ex = 14;
         ctx.beginPath();
         ctx.moveTo(ex, cy);
-        ctx.lineTo(ex + 22, cy - 14);
-        ctx.lineTo(ex + 22, cy + 14);
+        ctx.lineTo(ex + bodyLen, cy - halfH);
+        ctx.lineTo(ex + bodyLen - tipInset, cy - 10);
+        ctx.lineTo(ex + bodyLen - tipInset, cy + 10);
+        ctx.lineTo(ex + bodyLen, cy + halfH);
         ctx.closePath();
         ctx.fill();
-        ctx.font = 'bold 14px monospace';
+        ctx.font = 'bold 24px monospace';
         ctx.textAlign = 'left';
-        ctx.fillText('L', ex + 4, cy + 5);
+        ctx.fillText('L', ex + 10, cy + 8);
       } else {
-        const ex = HUD_W - 8;
+        const ex = HUD_W - 14;
         ctx.beginPath();
         ctx.moveTo(ex, cy);
-        ctx.lineTo(ex - 22, cy - 14);
-        ctx.lineTo(ex - 22, cy + 14);
+        ctx.lineTo(ex - bodyLen, cy - halfH);
+        ctx.lineTo(ex - bodyLen + tipInset, cy - 10);
+        ctx.lineTo(ex - bodyLen + tipInset, cy + 10);
+        ctx.lineTo(ex - bodyLen, cy + halfH);
         ctx.closePath();
         ctx.fill();
-        ctx.font = 'bold 14px monospace';
+        ctx.font = 'bold 24px monospace';
         ctx.textAlign = 'right';
-        ctx.fillText('R', ex - 4, cy + 5);
+        ctx.fillText('R', ex - 10, cy + 8);
       }
       ctx.restore();
     }
