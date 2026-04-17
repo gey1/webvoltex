@@ -219,9 +219,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   const renderHighway = useCallback((ctx: CanvasRenderingContext2D, currentTime: number) => {
     const state = stateRef.current;
     const laserState = laserStateRef.current;
-    const scrollSpeed = getScrollSpeed(currentTime);
-    const VISIBLE_MS = JUDGE_Y / scrollSpeed;
+    const pxPerMs = getApproxPxPerMs(currentTime);
+    const VISIBLE_MS = JUDGE_Y / Math.max(pxPerMs, 0.0001);
     const settings = settingsRef.current;
+    // Local helper so all per-object Y math goes through BPM-aware mapping
+    const yFor = (t: number) => timeToY(t, currentTime);
 
     // Background
     ctx.fillStyle = '#06060e';
