@@ -123,12 +123,15 @@ export function computeRadar(chart: Chart): RadarProfile {
     (oneHandHits / Math.max(1, notes.length)) * 1.0,
   );
 
+  // Smooth: floor each axis so no segment reads as zero volume.
+  const FLOOR = 0.08;
+  const smooth = (v: number) => FLOOR + (1 - FLOOR) * v;
   return {
-    notes: notesAxis,
-    peak: peakAxis,
-    tsumami: tsumamiAxis,
-    tricky: trickyAxis,
-    handtrip: handtripAxis,
-    onehand: oneHandAxis,
+    notes: smooth(notesAxis),
+    peak: smooth(peakAxis),
+    tsumami: smooth(tsumamiAxis),
+    tricky: smooth(trickyAxis),
+    handtrip: smooth(handtripAxis),
+    onehand: smooth(oneHandAxis),
   };
 }
