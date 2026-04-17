@@ -449,30 +449,27 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         ctx.restore();
       }
 
-      // --- L/R entry label at start of each laser segment chain ---
-      // USC draws an "L" or "R" label with arrow at the head of every laser
-      // segment so the player knows which knob to grab.
+      // --- Detached up-arrow at start of each laser segment chain ---
+      // Indicates where to grab the laser. Drawn above the head, not touching it.
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
       if (headY > -30 && headY < HW_H && headPt.time > currentTime - 50) {
         const headX = laserToX(headPt.value);
-        const label = laser.side === 0 ? 'L' : 'R';
         ctx.save();
         ctx.globalAlpha = 0.95;
-        ctx.font = 'bold 16px monospace';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
         ctx.fillStyle = color;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 6;
-        // Place label above the laser head
-        const labelY = headY - 22;
-        ctx.fillText(label, headX, labelY);
-        // Down-arrow pointing at head
+        ctx.shadowBlur = 8;
+        // Detached up-arrow — gap above head, then triangle pointing up
+        const gap = 8;
+        const arrH = 12;
+        const arrW = 14;
+        const baseY = headY - gap;
+        const tipY = baseY - arrH;
         ctx.beginPath();
-        ctx.moveTo(headX, headY - 8);
-        ctx.lineTo(headX - 6, headY - 16);
-        ctx.lineTo(headX + 6, headY - 16);
+        ctx.moveTo(headX, tipY);
+        ctx.lineTo(headX - arrW / 2, baseY);
+        ctx.lineTo(headX + arrW / 2, baseY);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
