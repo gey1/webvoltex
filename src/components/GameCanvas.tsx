@@ -1521,18 +1521,34 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
       <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} />
 
-      {/* Highway layer — independently scaled (USC-style zoom in landscape) */}
+      {/* Highway layer — independently scaled (USC-style zoom in landscape).
+          In landscape we shift the highway upward so the judge line sits at
+          ~70% of viewport, leaving the area below visible (BT/FX hit zone, chain). */}
       <div
-        className="absolute left-1/2 top-1/2"
+        className="absolute left-1/2"
         style={{
           width: HUD_W,
           height: HUD_H,
+          top: isLandscape ? '46%' : '50%',
           transform: `translate(-50%, -50%) scale(${hwScale})`,
           transformOrigin: 'center center',
           zIndex: 1,
           pointerEvents: 'none',
         }}
       >
+        <div
+          ref={containerRef}
+          className="absolute"
+          style={{
+            left: (HUD_W - HW_W) / 2,
+            bottom: 0,
+            width: HW_W,
+            height: HW_H,
+            perspective: '620px',
+            perspectiveOrigin: '50% 85%',
+            overflow: 'hidden',
+          }}
+        >
         <div
           ref={containerRef}
           className="absolute"
