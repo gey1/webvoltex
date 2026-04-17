@@ -151,7 +151,7 @@ const StartMenu: React.FC<StartMenuProps> = ({ onChoose }) => {
         </div>
 
         {/* Secondary tiles row */}
-        <div className="grid grid-cols-3 gap-3 max-w-2xl w-full">
+        <div className="grid grid-cols-2 gap-3 max-w-xl w-full">
           {items.slice(1).map((it, i) => {
             const idx = i + 1;
             const focused = focusIdx === idx;
