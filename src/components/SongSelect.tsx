@@ -1215,8 +1215,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                     <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
                       {cloudGroups.map(g => {
                         const isSelected = selectedSongKey === g.key;
-                        const diffIdx = isSelected ? selectedDiffIdx : 0;
-                        const selChart = g.difficulties[Math.min(diffIdx, g.difficulties.length - 1)].chart;
+                        const diffIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
+                        const selChart = g.difficulties[diffIdx].chart;
                         const bestScore = cloudScores.get(selChart.id);
 
                         const scoreExtra = bestScore ? (
@@ -1227,56 +1227,52 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                           </div>
                         ) : undefined;
 
+                        const actions = (
+                          <div className="flex gap-2">
+                            <Button onClick={async () => {
+                              const chart = parseCloudChart(selChart);
+                              const audio = await getCloudChartAudio(selChart.id);
+                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
+                            }} className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
+                              START
+                            </Button>
+                            <Button onClick={async () => {
+                              const chart = parseCloudChart(selChart);
+                              const audio = await getCloudChartAudio(selChart.id);
+                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
+                            }} className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                              PRACTICE
+                            </Button>
+                            {selChart.user_id === user?.id && (
+                              <Button onClick={() => handleDeleteCloud(selChart.id)} className="px-3 py-2" style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}>
+                                <Trash2 className="w-4 h-4" />
+                              </Button>
+                            )}
+                          </div>
+                        );
+
                         return viewMode === 'grid' ? (
                           <SongGridItem
                             key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
                             difficulties={g.difficulties} isSelected={isSelected}
-                            selectedDiff={isSelected ? selectedDiffIdx : 0}
+                            selectedDiff={diffIdx}
                             onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
                             onSelectDiff={i => setSelectedDiffIdx(i)}
+                            actions={actions}
                           />
                         ) : (
                           <SongListItem
                             key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
                             difficulties={g.difficulties} isSelected={isSelected}
-                            selectedDiff={isSelected ? selectedDiffIdx : 0}
+                            selectedDiff={diffIdx}
                             onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
                             onSelectDiff={i => setSelectedDiffIdx(i)}
                             extra={scoreExtra}
+                            actions={actions}
                           />
                         );
                       })}
                     </div>
-
-                    {selectedSongKey && (() => {
-                      const g = cloudGroups.find(g => g.key === selectedSongKey);
-                      if (!g) return null;
-                      const dIdx = Math.min(selectedDiffIdx, g.difficulties.length - 1);
-                      const selChart = g.difficulties[dIdx].chart;
-                      return (
-                        <div className="flex gap-2 mt-4">
-                          <Button onClick={async () => {
-                            const chart = parseCloudChart(selChart);
-                            const audio = await getCloudChartAudio(selChart.id);
-                            onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
-                          }} className="flex-1 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
-                            START GAME
-                          </Button>
-                          <Button onClick={async () => {
-                            const chart = parseCloudChart(selChart);
-                            const audio = await getCloudChartAudio(selChart.id);
-                            onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
-                          }} className="px-4 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
-                            PRACTICE
-                          </Button>
-                          {selChart.user_id === user.id && (
-                            <Button onClick={() => handleDeleteCloud(selChart.id)} className="px-4 py-3" style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}>
-                              <Trash2 className="w-4 h-4" />
-                            </Button>
-                          )}
-                        </div>
-                      );
-                    })()}
                   </>
                 ) : (
                   <div className="text-center py-12">
