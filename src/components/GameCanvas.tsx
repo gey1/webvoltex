@@ -569,13 +569,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.restore();
       }
 
-      // --- Detached lead-in indicator beside laser start (before grab time) ---
-      // Arrow sits OFF to the side of the laser body, slightly below where the
-      // laser segment begins, pointing horizontally AT the laser start.
+      // --- Detached lead-in indicator below laser start (before grab time) ---
+      // Slam start: arrow sits BELOW the slam on the origin side (where the slam
+      // starts from), pointing up at the slam's origin corner.
+      // Sweep start: arrow sits directly below the sweep start, pointing up at it.
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
       if (headY > 0 && headY < HW_H && headPt.time > currentTime) {
-        const headX = laserToX(headPt.value);
         const secondPt = laser.points[1];
         const startsWithSlam = !!secondPt && isSlam(headPt, secondPt);
 
@@ -585,39 +585,34 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.shadowColor = color;
         ctx.shadowBlur = 16;
 
-        const arrW = 38;
-        const arrH = 26;
-        const shaftH = 10;
-
-        // Arrow direction: point AT the laser. Slam start → point in slam direction
-        // anchored at slam mid. Sweep start → arrow on the outer side pointing inward
-        // (left laser → arrow on left side pointing right at the head).
-        let dir: number;
+        // Anchor: tip of arrow points UP at this (x, y) on the laser
         let anchorX: number;
         if (startsWithSlam) {
-          dir = secondPt!.value > headPt.value ? 1 : -1;
-          anchorX = (laserToX(headPt.value) + laserToX(secondPt!.value)) / 2;
+          // Origin side of the slam (where it starts from)
+          anchorX = laserToX(headPt.value);
         } else {
-          dir = laser.side === 0 ? 1 : -1;
-          anchorX = headX;
+          anchorX = laserToX(headPt.value);
         }
+        const anchorY = headY; // bottom of laser segment start in screen space
 
-        // Tip lands just outside the laser body, on the opposite side of `dir`.
-        const sideGap = HW + 6;
-        const tipX = anchorX - dir * sideGap;
-        // Y just below the laser start point (slightly lower on screen).
-        const cy = headY + 8;
+        // Large up-arrow placed BELOW the anchor, tip pointing up at it
+        const gap = 14;          // distance from anchor to arrow tip
+        const arrH = 28;         // arrowhead height
+        const arrW = 32;         // arrowhead width
+        const shaftW = 10;
+        const shaftLen = 18;
+        const tipY = anchorY + gap;            // arrow tip just below the laser
+        const baseY = tipY + arrH;             // bottom of arrowhead
+        const shaftBottomY = baseY + shaftLen; // bottom of shaft
 
-        const tailX = tipX - dir * arrW;
-        const shaftEndX = tipX - dir * (arrH * 0.7);
         ctx.beginPath();
-        ctx.moveTo(tailX, cy - shaftH / 2);
-        ctx.lineTo(shaftEndX, cy - shaftH / 2);
-        ctx.lineTo(shaftEndX, cy - arrH / 2);
-        ctx.lineTo(tipX, cy);
-        ctx.lineTo(shaftEndX, cy + arrH / 2);
-        ctx.lineTo(shaftEndX, cy + shaftH / 2);
-        ctx.lineTo(tailX, cy + shaftH / 2);
+        ctx.moveTo(anchorX, tipY);
+        ctx.lineTo(anchorX - arrW / 2, baseY);
+        ctx.lineTo(anchorX - shaftW / 2, baseY);
+        ctx.lineTo(anchorX - shaftW / 2, shaftBottomY);
+        ctx.lineTo(anchorX + shaftW / 2, shaftBottomY);
+        ctx.lineTo(anchorX + shaftW / 2, baseY);
+        ctx.lineTo(anchorX + arrW / 2, baseY);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
