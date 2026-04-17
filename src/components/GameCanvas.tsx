@@ -1,14 +1,15 @@
-import React, { useRef, useEffect, useCallback, useState } from 'react';
+import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { Chart, Note, LaserSegment } from '@/lib/kshParser';
 import {
   GameState, createInitialState, processInput, processMisses,
   calculateScore, calculateExScore, getGrade, getTotalObjects, TIMING_WINDOWS,
-  applyLaserJudgment
+  applyLaserJudgment, processHoldTicks
 } from '@/lib/gameEngine';
 import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform, LaserRollState, createLaserRollState, updateLaserRoll, groupEventsByType, EventsByType } from '@/lib/cameraController';
 import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
+import SongBackground from './SongBackground';
 
 const JUDGMENT_COLORS: Record<string, string> = {
   'S-CRITICAL': '#FFFF00', 'CRITICAL': '#FFD700', 'NEAR': '#AA88FF', 'ERROR': '#FF2222',
