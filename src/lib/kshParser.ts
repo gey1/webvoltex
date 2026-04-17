@@ -99,13 +99,12 @@ export function parseKSH(content: string): Chart {
   // Active holds: lane -> { startTime }
   const activeHolds: Map<number, number> = new Map();
   // Active lasers + last sampled values.
-  // KSH ':' means "continue previous laser position for this tick".
   const activeLasers: (LaserSegment | null)[] = [null, null];
   const activeLaserValues: (number | null)[] = [null, null];
-  // Time of last value-char tick per side (null if last was `:`, `-`, or none).
-  // Used to detect slams: two value chars on adjacent ticks with no `:` between.
   const lastValueTickTime: (number | null)[] = [null, null];
   const hadContinuationSinceLastValue: boolean[] = [false, false];
+  // Current laser width per side (1=normal, 2=wide). Inline `laserrange_l/r=2x`.
+  const laserRange: [number, number] = [1, 1];
 
   function processMeasure(allLines: string[]) {
     bars.push(currentTime);
