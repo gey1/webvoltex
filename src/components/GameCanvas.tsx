@@ -456,7 +456,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.fill();
       }
 
-      // Slam bodies (perpendicular bars + vertical post-slam connector into next sweep)
+      // Slam bodies (perpendicular bars + short post-slam tail when laser holds).
+      // USC behavior: post-slam tail is a small fixed visual nub when the laser
+      // is stationary after the slam; if the next segment is a sweep it connects
+      // directly with no vertical tail.
+      const SLAM_TAIL_PX = 18; // short consistent post-slam visual length
       for (const { i } of slamSegs) {
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
@@ -469,11 +473,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
 
         const next = laser.points[i + 2];
-        if (next && !isSlam(b, next)) {
-          const yNext = yFor(next.time);
-          const top = Math.min(yA, yB, yNext);
-          const bottom = Math.max(yA, yB, yNext);
-          ctx.fillRect(xB - HW, top, HW * 2, bottom - top);
+        // Only draw post-slam vertical tail when next segment is stationary (hold).
+        // Sweeps connect directly via the sweep run polygon — no tail needed.
+        if (next && !isSlam(b, next) && Math.abs(next.value - b.value) < 0.001) {
+          ctx.fillRect(xB - HW, yB - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
         }
       }
 
