@@ -417,12 +417,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           currentRun = null; // break the sweep run at slams
           continue;
         }
-        // Skip stationary segments that immediately follow a slam — the short
-        // post-slam tail nub renders these instead, so we don't draw a long
-        // vertical bar between the slam and the next chart point.
+        // Suppress only the trailing stationary tail at the very end of a laser
+        // that immediately follows a slam (the short tail nub renders that case).
+        // Mid-laser stationary segments between slams MUST still render.
         const prev = i > 0 ? laser.points[i - 1] : null;
         const prevWasSlam = prev !== null && isSlam(prev, a);
-        if (prevWasSlam && Math.abs(b.value - a.value) < 0.001) {
+        const isLastSeg = i === laser.points.length - 2;
+        if (prevWasSlam && isLastSeg && Math.abs(b.value - a.value) < 0.001) {
           currentRun = null;
           continue;
         }
