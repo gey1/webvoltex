@@ -385,9 +385,25 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 </>
               )}
 
-              {/* Pause key binding */}
-              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>PAUSE KEY</div>
+              {/* Pause + Start key bindings (USC start = open menu / confirm / skip countdown) */}
+              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>SYSTEM KEYS</div>
               <KeyButton bindId="pause-0" currentKey={settings.keyBindings.pause || 'Escape'} label="Pause / Menu" />
+              <KeyButton bindId="start-0" currentKey={settings.keyBindings.start === ' ' ? 'Space' : (settings.keyBindings.start || 'Space')} label="Start" />
+
+              {/* Laser colors */}
+              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>LASER COLORS</div>
+              <div className="flex items-center justify-between py-1.5">
+                <span className="text-sm" style={{ color: '#AAB' }}>Left Laser</span>
+                <input type="color" value={settings.laserColors.left}
+                  onChange={(e) => updateSetting('laserColors', { ...settings.laserColors, left: e.target.value })}
+                  className="w-12 h-8 rounded cursor-pointer bg-transparent" />
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <span className="text-sm" style={{ color: '#AAB' }}>Right Laser</span>
+                <input type="color" value={settings.laserColors.right}
+                  onChange={(e) => updateSetting('laserColors', { ...settings.laserColors, right: e.target.value })}
+                  className="w-12 h-8 rounded cursor-pointer bg-transparent" />
+              </div>
 
               {/* Mouse sensitivity for mouse+keyboard modes */}
               {(settings.inputMode === 'mouse+keyboard' || settings.inputMode === 'mouse+keyboard-poll') && (
