@@ -103,15 +103,27 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // Base design dimensions — USC-style 6-column layout
   // Total track = 6 units: [laser lane][4 BT lanes][laser lane]
   const HW_W = 380;
-  const HW_H = 1400; // Tall highway for deep perspective
+  const HW_H = 1750; // Tall highway — longer = more notes visible ahead
   const TRACK_X = 10; // Left edge of full track (including laser lanes)
   const TRACK_W = 360; // Full track width (6 columns)
   const LANE_W = TRACK_W / 6; // Width of one column (1/6 of track)
   const HIGHWAY_X = TRACK_X + LANE_W; // Left edge of BT area (inside laser lanes)
   const HIGHWAY_W = LANE_W * 4; // BT area width (4 columns)
   const JUDGE_Y = HW_H - 60;
-  const HUD_W = 560;
   const HUD_H = 840;
+  // HUD width flexes with viewport aspect so right-anchored text (score, gauge)
+  // tracks the actual screen edge instead of letterboxing into empty space.
+  const HUD_W = useMemo(() => {
+    if (typeof window === 'undefined') return 560;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    if (vw <= vh) return 560; // portrait — base width
+    // landscape: extend HUD to match viewport aspect, capped at 1.6× base
+    const target = HUD_H * (vw / vh);
+    return Math.min(Math.max(560, target), 560 * 1.6);
+  }, [
+    // recompute on resize via the resize listener which calls forceUpdate via setScale
+    scale,
+  ]);
   // Laser mapping: value 0→1 maps across effectiveWidth (5/6 of track), centered
   const LASER_EFFECTIVE_W = LANE_W * 5; // 5/6 of track
   const LASER_EFFECTIVE_X = TRACK_X + LANE_W * 0.5; // offset so 0 and 1 are at laser lane centers
