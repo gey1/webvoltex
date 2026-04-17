@@ -417,6 +417,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           currentRun = null; // break the sweep run at slams
           continue;
         }
+        // Skip stationary segments that immediately follow a slam — the short
+        // post-slam tail nub renders these instead, so we don't draw a long
+        // vertical bar between the slam and the next chart point.
+        const prev = i > 0 ? laser.points[i - 1] : null;
+        const prevWasSlam = prev !== null && isSlam(prev, a);
+        if (prevWasSlam && Math.abs(b.value - a.value) < 0.001) {
+          currentRun = null;
+          continue;
+        }
         const xA = laserToX(a.value);
         const yA = yFor(a.time);
         const xB = laserToX(b.value);
