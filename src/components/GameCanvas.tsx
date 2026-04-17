@@ -569,28 +569,60 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.restore();
       }
 
-      // --- Detached up-arrow above start of laser (separate object, before grab time) ---
+      // --- Detached lead-in indicator above start of laser (before grab time) ---
+      // Sweep starts: small up-arrow above the head.
+      // Isolated/leading slams: LARGE horizontal arrow placed well above the slam,
+      // pointing in the slam direction, so players can see it coming.
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
       if (headY > 0 && headY < HW_H && headPt.time > currentTime) {
         const headX = laserToX(headPt.value);
+        const secondPt = laser.points[1];
+        const startsWithSlam = !!secondPt && isSlam(headPt, secondPt);
+
         ctx.save();
         ctx.globalAlpha = 0.95;
         ctx.fillStyle = color;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 10;
-        // Detached up-arrow — sit ~22px above head with clear gap
-        const gap = 18;
-        const arrH = 16;
-        const arrW = 18;
-        const baseY = headY - gap;
-        const tipY = baseY - arrH;
-        ctx.beginPath();
-        ctx.moveTo(headX, tipY);
-        ctx.lineTo(headX - arrW / 2, baseY);
-        ctx.lineTo(headX + arrW / 2, baseY);
-        ctx.closePath();
-        ctx.fill();
+        ctx.shadowBlur = 14;
+
+        if (startsWithSlam) {
+          const dir = secondPt!.value > headPt.value ? 1 : -1;
+          const gap = 40;       // distance above slam
+          const arrW = 38;      // total width
+          const arrH = 26;      // arrowhead height
+          const shaftH = 10;    // shaft thickness
+          // Anchor arrow centred on the midpoint of the slam horizontally so
+          // it sits visibly off the laser body
+          const slamMidX = (laserToX(headPt.value) + laserToX(secondPt!.value)) / 2;
+          const cx = slamMidX;
+          const cy = headY - gap;
+          const tailX = cx - dir * (arrW / 2);
+          const tipX = cx + dir * (arrW / 2);
+          const shaftEndX = tipX - dir * (arrH * 0.7);
+          ctx.beginPath();
+          ctx.moveTo(tailX, cy - shaftH / 2);
+          ctx.lineTo(shaftEndX, cy - shaftH / 2);
+          ctx.lineTo(shaftEndX, cy - arrH / 2);
+          ctx.lineTo(tipX, cy);
+          ctx.lineTo(shaftEndX, cy + arrH / 2);
+          ctx.lineTo(shaftEndX, cy + shaftH / 2);
+          ctx.lineTo(tailX, cy + shaftH / 2);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          const gap = 18;
+          const arrH = 16;
+          const arrW = 18;
+          const baseY = headY - gap;
+          const tipY = baseY - arrH;
+          ctx.beginPath();
+          ctx.moveTo(headX, tipY);
+          ctx.lineTo(headX - arrW / 2, baseY);
+          ctx.lineTo(headX + arrW / 2, baseY);
+          ctx.closePath();
+          ctx.fill();
+        }
         ctx.restore();
       }
 
