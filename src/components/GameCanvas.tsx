@@ -297,12 +297,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Slam detection — USC: a slam is a laser segment with zero duration
-    // (start time == end time). Parser emits these explicitly when two value
-    // chars appear on adjacent KSH ticks with no `:` continuation between them.
-    const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
+    // Slam detection — USC smooths continuation-based curves (`:` between value chars)
+    // and only renders fast jumps as slams when there was no continuation gap.
+    const isSlam = (a: { time: number; value: number }, b: { time: number; value: number; continuedBefore?: boolean }) => {
       if (Math.abs(b.value - a.value) < 0.001) return false;
-      return b.time <= a.time + 0.5; // effectively zero duration
+      if (b.continuedBefore) return false;
+      return b.time <= a.time + 45;
     };
 
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
