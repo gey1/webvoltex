@@ -260,7 +260,8 @@ export function updateLaserRoll(
     velocity += targetJump * SLAM_IMPULSE;
   }
 
-  const dtSec = dt / 1000;
+  // dt is in SECONDS (caller already divides by 1000)
+  const dtSec = dt;
   const accel = STIFFNESS * (targetRoll - rollState.currentRoll) - DAMPING * velocity;
   velocity += accel * dtSec;
   let currentRoll = rollState.currentRoll + velocity * dtSec;
