@@ -45,7 +45,7 @@ interface Penlight { x: number; row: number; col: number; hue: number; phase: nu
 interface SeatRow { y: number; }
 interface Bubble { x: number; y: number; z: number; baseSpeed: number; }
 
-const SongBackground: React.FC<Props> = ({ theme, getSpeed, paused }) => {
+const SongBackground: React.FC<Props> = ({ theme, getSpeed, paused, dim = 0 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number>(0);
   const lastTRef = useRef<number>(0);
