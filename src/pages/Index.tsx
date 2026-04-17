@@ -1,29 +1,38 @@
 import React, { useState, useCallback } from 'react';
+import StartMenu, { StartChoice } from '@/components/StartMenu';
 import SongSelect from '@/components/SongSelect';
 import GameCanvas from '@/components/GameCanvas';
 import ResultScreen from '@/components/ResultScreen';
 import { Chart } from '@/lib/kshParser';
 import { GameState } from '@/lib/gameEngine';
 
-type Screen = 'select' | 'game' | 'result';
+type Screen = 'start' | 'select' | 'game' | 'result';
 
 const Index: React.FC = () => {
-  const [screen, setScreen] = useState<Screen>('select');
+  const [screen, setScreen] = useState<Screen>('start');
   const [currentChart, setCurrentChart] = useState<Chart | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [gameResult, setGameResult] = useState<GameState | null>(null);
   const [cloudChartId, setCloudChartId] = useState<string | null>(null);
   const [jacketUrl, setJacketUrl] = useState<string | null>(null);
   const [practice, setPractice] = useState(false);
+  /** When true, song select defaults the start action to PRACTICE for charts launched without an explicit override. */
+  const [practiceLaunchDefault, setPracticeLaunchDefault] = useState(false);
+
+  const handleStartChoice = useCallback((choice: StartChoice) => {
+    setPracticeLaunchDefault(choice === 'practice');
+    setScreen('select');
+  }, []);
 
   const handleStartGame = useCallback((chart: Chart, audio: File | null, chartId?: string, jacket?: string, practiceMode?: boolean) => {
     setCurrentChart(chart);
     setAudioFile(audio);
     setCloudChartId(chartId || null);
     setJacketUrl(jacket || null);
-    setPractice(!!practiceMode);
+    // explicit override > start-menu default
+    setPractice(practiceMode !== undefined ? !!practiceMode : practiceLaunchDefault);
     setScreen('game');
-  }, []);
+  }, [practiceLaunchDefault]);
 
   const handleGameEnd = useCallback((state: GameState) => {
     setGameResult(state);
@@ -43,6 +52,21 @@ const Index: React.FC = () => {
     setJacketUrl(null);
     setPractice(false);
   }, []);
+
+  const handleBackToStart = useCallback(() => {
+    setScreen('start');
+    setCurrentChart(null);
+    setAudioFile(null);
+    setGameResult(null);
+    setCloudChartId(null);
+    setJacketUrl(null);
+    setPractice(false);
+    setPracticeLaunchDefault(false);
+  }, []);
+
+  if (screen === 'start') {
+    return <StartMenu onChoose={handleStartChoice} />;
+  }
 
   if (screen === 'game' && currentChart) {
     return (
@@ -69,7 +93,7 @@ const Index: React.FC = () => {
     );
   }
 
-  return <SongSelect onStartGame={handleStartGame} />;
+  return <SongSelect onStartGame={handleStartGame} onBack={handleBackToStart} />;
 };
 
 export default Index;

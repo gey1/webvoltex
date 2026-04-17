@@ -18,6 +18,7 @@ import { useNavigate } from 'react-router-dom';
 
 interface SongSelectProps {
   onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
+  onBack?: () => void;
 }
 
 // A single loaded difficulty
@@ -596,7 +597,7 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
   return Array.from(map.values());
 }
 
-const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
+const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const [charts, setCharts] = useState<LoadedChart[]>([]);
@@ -1064,6 +1065,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
           <p className="text-xs tracking-[0.3em] mt-1" style={{ color: '#445' }}>SOUND VOLTEX INSPIRED RHYTHM GAME</p>
         </div>
         <div className="flex items-center gap-2">
+          {onBack && (
+            <button onClick={onBack} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs hover:bg-white/5 transition-colors" style={{ border: '1px solid #222', color: '#667' }}>
+              ← Menu
+            </button>
+          )}
           {user ? (
             <button onClick={signOut} className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs hover:bg-white/5 transition-colors" style={{ border: '1px solid #222', color: '#667' }}>
               <LogOut className="w-3.5 h-3.5" /> Sign Out

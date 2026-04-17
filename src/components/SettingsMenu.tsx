@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
+import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, MenuBindings, loadSettings, saveSettings, getDefaultSettings, switchInputMode } from '@/lib/settings';
 import { pushCloudSettings } from '@/lib/cloudSettings';
-import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse } from 'lucide-react';
+import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse, Navigation } from 'lucide-react';
 
 interface SettingsMenuProps {
   isOpen: boolean;
@@ -11,7 +11,7 @@ interface SettingsMenuProps {
   onSettingsChange: (settings: GameSettings) => void;
 }
 
-type Tab = 'input' | 'audio' | 'gameplay' | 'gamepad' | 'calibration';
+type Tab = 'input' | 'menunav' | 'audio' | 'gameplay' | 'calibration';
 
 // Gamepad detection binding target
 type GamepadBindTarget = 
@@ -174,22 +174,51 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     return () => cancelAnimationFrame(gpPollRef.current);
   }, [gpBindTarget, settings.gamepadBindings, updateSetting]);
 
-  const updateKeyBinding = useCallback((group: 'bt' | 'fx' | 'knobLeft' | 'knobRight' | 'pause', index: number, key: string) => {
+  const updateKeyBinding = useCallback((group: 'bt' | 'fx' | 'knobLeft' | 'knobRight' | 'pause' | 'start', index: number, key: string) => {
     setSettings(prev => {
       const bindings = { ...prev.keyBindings };
       if (group === 'pause') {
         bindings.pause = key;
+      } else if (group === 'start') {
+        bindings.start = key;
       } else {
         const arr = [...bindings[group]] as any;
         arr[index] = key;
         bindings[group] = arr;
       }
-      const next = { ...prev, keyBindings: bindings };
+      // Persist to active mode's per-mode slot too.
+      const next: GameSettings = {
+        ...prev,
+        keyBindings: bindings,
+        perInputModeBindings: { ...prev.perInputModeBindings, [prev.inputMode]: bindings },
+      };
       saveSettings(next);
+      pushCloudSettings(next);
       onSettingsChange(next);
       return next;
     });
     setRebindingKey(null);
+  }, [onSettingsChange]);
+
+  const updateMenuBinding = useCallback((field: keyof MenuBindings, value: string | number) => {
+    setSettings(prev => {
+      const next = { ...prev, menuBindings: { ...prev.menuBindings, [field]: value } };
+      saveSettings(next);
+      pushCloudSettings(next);
+      onSettingsChange(next);
+      return next;
+    });
+    setRebindingKey(null);
+  }, [onSettingsChange]);
+
+  const handleInputModeChange = useCallback((mode: InputMode) => {
+    setSettings(prev => {
+      const next = switchInputMode(prev, mode);
+      saveSettings(next);
+      pushCloudSettings(next);
+      onSettingsChange(next);
+      return next;
+    });
   }, [onSettingsChange]);
 
   const handleRebind = useCallback((bindId: string) => setRebindingKey(bindId), []);
@@ -198,12 +227,20 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
     if (!rebindingKey) return;
     const handler = (e: KeyboardEvent) => {
       e.preventDefault();
+      // Menu-nav rebinds use prefix "menu-<field>" and store the raw e.key.
+      if (rebindingKey.startsWith('menu-')) {
+        const field = rebindingKey.slice(5) as keyof MenuBindings;
+        updateMenuBinding(field, e.key);
+        return;
+      }
       const [group, idxStr] = rebindingKey.split('-');
-      updateKeyBinding(group as any, parseInt(idxStr), e.key.toLowerCase());
+      // For 'start' and 'pause' the original e.key (incl. ' ' for Space) is preserved.
+      const keyVal = (group === 'pause' || group === 'start') ? e.key : e.key.toLowerCase();
+      updateKeyBinding(group as any, parseInt(idxStr), keyVal);
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [rebindingKey, updateKeyBinding]);
+  }, [rebindingKey, updateKeyBinding, updateMenuBinding]);
 
   const startCalibration = useCallback(() => {
     setCalibrationBeats([]);
@@ -243,10 +280,10 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
   if (!isOpen) return null;
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: 'input', label: 'Keys', icon: <Keyboard className="w-4 h-4" /> },
+    { id: 'input', label: 'Input', icon: <Keyboard className="w-4 h-4" /> },
+    { id: 'menunav', label: 'Menu Nav', icon: <Navigation className="w-4 h-4" /> },
     { id: 'gameplay', label: 'Game', icon: <Gauge className="w-4 h-4" /> },
     { id: 'audio', label: 'Audio', icon: <Volume2 className="w-4 h-4" /> },
-    { id: 'gamepad', label: 'Gamepad', icon: <Gamepad2 className="w-4 h-4" /> },
     { id: 'calibration', label: 'Offset', icon: <Music className="w-4 h-4" /> },
   ];
 
@@ -308,7 +345,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                     { mode: 'mouse+keyboard-poll' as InputMode, label: 'Mouse Poll', icon: <Mouse className="w-3.5 h-3.5" /> },
                     { mode: 'gamepad' as InputMode, label: 'Gamepad', icon: <Gamepad2 className="w-3.5 h-3.5" /> },
                   ]).map(({ mode, label, icon }) => (
-                    <button key={mode} onClick={() => updateSetting('inputMode', mode)}
+                    <button key={mode} onClick={() => handleInputModeChange(mode)}
                       className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs font-bold tracking-wider flex-1 justify-center transition-all"
                       style={{
                         background: settings.inputMode === mode ? '#00BBFF22' : '#0a0a15',
@@ -348,9 +385,25 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 </>
               )}
 
-              {/* Pause key binding */}
-              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>PAUSE KEY</div>
+              {/* Pause + Start key bindings (USC start = open menu / confirm / skip countdown) */}
+              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>SYSTEM KEYS</div>
               <KeyButton bindId="pause-0" currentKey={settings.keyBindings.pause || 'Escape'} label="Pause / Menu" />
+              <KeyButton bindId="start-0" currentKey={settings.keyBindings.start === ' ' ? 'Space' : (settings.keyBindings.start || 'Space')} label="Start" />
+
+              {/* Laser colors */}
+              <div className="text-xs font-bold tracking-wider mb-2 mt-4" style={{ color: '#556' }}>LASER COLORS</div>
+              <div className="flex items-center justify-between py-1.5">
+                <span className="text-sm" style={{ color: '#AAB' }}>Left Laser</span>
+                <input type="color" value={settings.laserColors.left}
+                  onChange={(e) => updateSetting('laserColors', { ...settings.laserColors, left: e.target.value })}
+                  className="w-12 h-8 rounded cursor-pointer bg-transparent" />
+              </div>
+              <div className="flex items-center justify-between py-1.5">
+                <span className="text-sm" style={{ color: '#AAB' }}>Right Laser</span>
+                <input type="color" value={settings.laserColors.right}
+                  onChange={(e) => updateSetting('laserColors', { ...settings.laserColors, right: e.target.value })}
+                  className="w-12 h-8 rounded cursor-pointer bg-transparent" />
+              </div>
 
               {/* Mouse sensitivity for mouse+keyboard modes */}
               {(settings.inputMode === 'mouse+keyboard' || settings.inputMode === 'mouse+keyboard-poll') && (
@@ -683,7 +736,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
             </>
           )}
 
-          {activeTab === 'gamepad' && (
+          {activeTab === 'input' && (
             <>
               {/* Detected gamepad */}
               <div className="p-3 rounded-lg mb-4" style={{ background: gpDetectedName ? '#00FF8808' : '#FF222208', border: `1px solid ${gpDetectedName ? '#00FF8822' : '#FF222222'}` }}>
