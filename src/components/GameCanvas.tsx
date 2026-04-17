@@ -51,6 +51,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   const knobPositionsRef = useRef<[number, number]>([0.5, 0.5]);
   const knobDeltasRef = useRef<[number, number]>([0, 0]);
   const lastGameLoopTimeRef = useRef<number>(0);
+  const lastRenderTimeRef = useRef<number>(0);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [paused, setPaused] = useState(false);
@@ -977,8 +978,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     
     // Update laser-induced roll using target positions (USC style)
     const laserState = laserStateRef.current;
-    const now = performance.now();
-    const renderDt = lastGameLoopTimeRef.current > 0 ? Math.min((now - lastGameLoopTimeRef.current) / 1000, 0.1) : 1/60;
+    const renderNow = performance.now();
+    const renderDt = lastRenderTimeRef.current > 0
+      ? Math.min((renderNow - lastRenderTimeRef.current) / 1000, 0.1)
+      : 1 / 60;
+    lastRenderTimeRef.current = renderNow;
     laserRollRef.current = updateLaserRoll(
       laserRollRef.current,
       laserState.laserActive,
