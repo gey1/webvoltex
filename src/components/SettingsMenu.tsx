@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, loadSettings, saveSettings, getDefaultSettings } from '@/lib/settings';
+import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, MenuBindings, loadSettings, saveSettings, getDefaultSettings, switchInputMode } from '@/lib/settings';
 import { pushCloudSettings } from '@/lib/cloudSettings';
-import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse } from 'lucide-react';
+import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse, Navigation } from 'lucide-react';
 
 interface SettingsMenuProps {
   isOpen: boolean;
@@ -11,7 +11,7 @@ interface SettingsMenuProps {
   onSettingsChange: (settings: GameSettings) => void;
 }
 
-type Tab = 'input' | 'audio' | 'gameplay' | 'gamepad' | 'calibration';
+type Tab = 'input' | 'menunav' | 'audio' | 'gameplay' | 'calibration';
 
 // Gamepad detection binding target
 type GamepadBindTarget = 
