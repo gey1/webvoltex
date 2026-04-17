@@ -17,6 +17,9 @@ import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
 import RadarChart from './RadarChart';
 import { computeRadar } from '@/lib/chartRadar';
+import MenuShell from './menu/MenuShell';
+import HexButton from './menu/HexButton';
+import NeonPanel from './menu/NeonPanel';
 
 interface SongSelectProps {
   onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
