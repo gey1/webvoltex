@@ -1004,10 +1004,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     isSelected: boolean; selectedDiff: number;
     onSelect: () => void; onSelectDiff: (i: number) => void;
     extra?: React.ReactNode;
-  }> = ({ title, artist, bpm, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, extra }) => (
-    <button
+    actions?: React.ReactNode;
+  }> = ({ title, artist, bpm, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, extra, actions }) => (
+    <div
       onClick={onSelect}
-      className="w-full text-left p-4 rounded-lg transition-all"
+      role="button" tabIndex={0}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
+      className="w-full text-left p-4 rounded-lg transition-all cursor-pointer"
       style={{
         background: isSelected ? 'rgba(0, 187, 255, 0.1)' : 'rgba(20, 20, 40, 0.6)',
         border: `1px solid ${isSelected ? '#00BBFF44' : '#222'}`,
@@ -1031,7 +1034,12 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
           {extra && <div className="mt-2">{extra}</div>}
         </div>
       </div>
-    </button>
+      {isSelected && actions && (
+        <div className="mt-3 pt-3 border-t border-white/5" onClick={e => e.stopPropagation()}>
+          {actions}
+        </div>
+      )}
+    </div>
   );
 
   // ─── Song card (grid mode) ───
@@ -1040,10 +1048,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     difficulties: { diff: string; level: number }[];
     isSelected: boolean; selectedDiff: number;
     onSelect: () => void; onSelectDiff: (i: number) => void;
-  }> = ({ title, artist, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff }) => (
-    <button
+    actions?: React.ReactNode;
+  }> = ({ title, artist, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, actions }) => (
+    <div
       onClick={onSelect}
-      className="text-left rounded-lg overflow-hidden transition-all flex flex-col"
+      role="button" tabIndex={0}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
+      className="text-left rounded-lg overflow-hidden transition-all flex flex-col cursor-pointer"
       style={{
         background: isSelected ? 'rgba(0, 187, 255, 0.15)' : 'rgba(20, 20, 40, 0.6)',
         border: `2px solid ${isSelected ? '#00BBFF66' : '#1a1a2e'}`,
@@ -1062,8 +1073,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
         <div className="mt-1.5">
           {renderDiffPills(difficulties, selectedDiff, onSelectDiff)}
         </div>
+        {isSelected && actions && (
+          <div className="mt-2 pt-2 border-t border-white/5" onClick={e => e.stopPropagation()}>
+            {actions}
+          </div>
+        )}
       </div>
-    </button>
+    </div>
   );
 
   return (
