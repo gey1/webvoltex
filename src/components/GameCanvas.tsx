@@ -325,50 +325,70 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const HW = LASER_BODY_HALF_W;
       const SLAM_BODY_H = LASER_BODY_HALF_W * 2 + 6; // thick perpendicular bar like USC
 
-      // --- Body fill ---
-      // Slams render as flat perpendicular bars at the slam's start time.
-      // Sweep segments render as connecting quads. When a slam is followed
-      // by another slam (no sweep between), we still render each as its own
-      // perpendicular bar — we explicitly DO NOT smooth between them.
-      ctx.globalAlpha = isHit ? 0.45 : 0.25;
-      ctx.fillStyle = color;
+      // --- Build sweep runs (continuous non-slam segments) for smooth rendering ---
+      // Each run is rendered as ONE continuous polygon (left edge down, right edge up)
+      // so dense curves don't show per-segment seams or jagged joins.
+      type Run = { pts: { x: number; y: number }[] };
+      const runs: Run[] = [];
+      let currentRun: Run | null = null;
+      const slamSegs: { i: number }[] = [];
+
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
-        const yA = yFor(a.time);
-        const yB = yFor(b.time);
-        if (yA < -100 && yB < -100) continue;
-        if (yA > HW_H + 100 && yB > HW_H + 100) continue;
-
         if (isSlam(a, b)) {
-          // Perpendicular slam bar — instant horizontal motion at yA
-          const xA = laserToX(a.value);
-          const xB = laserToX(b.value);
-          const minX = Math.min(xA, xB) - HW;
-          const maxX = Math.max(xA, xB) + HW;
-          ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
-
-          // If the NEXT segment is a sweep (not another slam), draw a vertical
-          // connector from the slam end x to the next sweep's start x at the
-          // slam's y. If next is also a slam, skip — each slam is independent.
-          const next = laser.points[i + 2];
-          if (next && !isSlam(b, next)) {
-            // Vertical connector at xB from slam y down to next sweep
-            const xNext = laserToX(b.value);
-            // Quad from (xNext - HW, yA) to (xNext + HW, yA) is already part of slam body
-            // The sweep quad starting at b will pick up from yB onwards.
-          }
-        } else {
-          // Normal sweep segment quad with fixed horizontal half-width
-          const xA = laserToX(a.value);
-          const xB = laserToX(b.value);
-          ctx.beginPath();
-          ctx.moveTo(xA - HW, yA);
-          ctx.lineTo(xA + HW, yA);
-          ctx.lineTo(xB + HW, yB);
-          ctx.lineTo(xB - HW, yB);
-          ctx.closePath();
-          ctx.fill();
+          slamSegs.push({ i });
+          currentRun = null; // break the sweep run at slams
+          continue;
         }
+        const xA = laserToX(a.value);
+        const yA = yFor(a.time);
+        const xB = laserToX(b.value);
+        const yB = yFor(b.time);
+        if (!currentRun) {
+          currentRun = { pts: [{ x: xA, y: yA }] };
+          runs.push(currentRun);
+        }
+        currentRun.pts.push({ x: xB, y: yB });
+      }
+
+      // --- Body fill ---
+      ctx.globalAlpha = isHit ? 0.45 : 0.25;
+      ctx.fillStyle = color;
+
+      // Sweep runs as single continuous polygons
+      for (const run of runs) {
+        if (run.pts.length < 2) continue;
+        // Cull if entirely off-screen
+        let anyVisible = false;
+        for (const p of run.pts) {
+          if (p.y > -100 && p.y < HW_H + 100) { anyVisible = true; break; }
+        }
+        if (!anyVisible) continue;
+
+        ctx.beginPath();
+        // Right edge top→bottom (low y → high y in our coord, but pts are time-ordered with low y = far)
+        ctx.moveTo(run.pts[0].x + HW, run.pts[0].y);
+        for (let k = 1; k < run.pts.length; k++) {
+          ctx.lineTo(run.pts[k].x + HW, run.pts[k].y);
+        }
+        // Left edge back
+        for (let k = run.pts.length - 1; k >= 0; k--) {
+          ctx.lineTo(run.pts[k].x - HW, run.pts[k].y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Slam bodies (perpendicular bars)
+      for (const { i } of slamSegs) {
+        const a = laser.points[i], b = laser.points[i + 1];
+        const yA = yFor(a.time);
+        if (yA < -100 || yA > HW_H + 100) continue;
+        const xA = laserToX(a.value);
+        const xB = laserToX(b.value);
+        const minX = Math.min(xA, xB) - HW;
+        const maxX = Math.max(xA, xB) + HW;
+        ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
       }
 
       // Start cap only — USC does not draw end indicator on lasers
@@ -384,35 +404,33 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         }
       }
 
-      // --- Center line ---
-      // Sweep segments are stroked smoothly. Slam segments are stroked as a
-      // perpendicular bar (horizontal line at yA). Adjacent slams are NOT
-      // joined — break the path between two slams or between a slam and the
-      // next sweep so no diagonal smoothing occurs across a slam.
+      // --- Center line (continuous polylines per sweep run, separate strokes for slams) ---
       ctx.globalAlpha = isHit ? 0.9 : 0.65;
       ctx.strokeStyle = color;
       ctx.lineWidth = isHit ? 3 : 2;
-      ctx.lineCap = 'butt';
-      ctx.lineJoin = 'miter';
-      for (let i = 0; i < laser.points.length - 1; i++) {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      for (const run of runs) {
+        if (run.pts.length < 2) continue;
+        ctx.beginPath();
+        ctx.moveTo(run.pts[0].x, run.pts[0].y);
+        for (let k = 1; k < run.pts.length; k++) {
+          ctx.lineTo(run.pts[k].x, run.pts[k].y);
+        }
+        ctx.stroke();
+      }
+
+      // Slam centerlines (horizontal perpendicular)
+      for (const { i } of slamSegs) {
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
-        const yB = yFor(b.time);
-        if (yA < -100 && yB < -100) continue;
-        if (yA > HW_H + 100 && yB > HW_H + 100) continue;
+        if (yA < -100 || yA > HW_H + 100) continue;
         const xA = laserToX(a.value);
         const xB = laserToX(b.value);
-
         ctx.beginPath();
-        if (isSlam(a, b)) {
-          // Horizontal perpendicular line at yA
-          ctx.moveTo(xA, yA);
-          ctx.lineTo(xB, yA);
-        } else {
-          // Sweep — diagonal line from (xA,yA) to (xB,yB)
-          ctx.moveTo(xA, yA);
-          ctx.lineTo(xB, yB);
-        }
+        ctx.moveTo(xA, yA);
+        ctx.lineTo(xB, yA);
         ctx.stroke();
       }
 
