@@ -75,6 +75,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   }));
   const practiceSettingsRef = useRef<PracticeSettings>(practiceSettings);
   useEffect(() => { practiceSettingsRef.current = practiceSettings; }, [practiceSettings]);
+  useEffect(() => {
+    if (audioRef.current && practiceSettings.enabled) {
+      audioRef.current.playbackRate = practiceSettings.speed;
+    }
+  }, [practiceSettings.speed, practiceSettings.enabled]);
   const practiceRunRef = useRef<PracticeRun>(makeInitialRun(practiceSettings.speed));
   const [practiceMenuOpen, setPracticeMenuOpen] = useState(false);
   const practiceMenuOpenRef = useRef(false);
