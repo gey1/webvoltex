@@ -1004,6 +1004,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         stateRef.current = applyLaserJudgment(stateRef.current, newLaserState.laserHit[side], dt);
       }
     }
+
+    // Autoplay BT/FX holds: keep all currently-active longs in activeHolds
+    // so the hold-tick scorer scores them as held.
+    if (settings.autoPlayLasers) {
+      // (re-using autoPlayLasers as global autoplay toggle for holds too)
+      const holds = new Set(stateRef.current.activeHolds);
+      for (const note of chart.notes) {
+        if (note.duration <= 0) continue;
+        if (currentTime >= note.time && currentTime <= note.time + note.duration) {
+          holds.add(note.lane);
+        }
+      }
+      stateRef.current = { ...stateRef.current, activeHolds: holds };
+    }
+
+    // USC-style hold tick scoring for BT/FX longs
+    stateRef.current = processHoldTicks(stateRef.current, chart, currentTime, dt);
+
     inputManagerRef.current?.pollGamepad();
     render();
 
