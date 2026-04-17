@@ -510,7 +510,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.stroke();
       }
 
-      // Slam centerlines (horizontal perpendicular + vertical connector into next sweep)
+      // Slam centerlines (horizontal perpendicular + short post-slam tail when stationary)
       for (const { i } of slamSegs) {
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
@@ -524,11 +524,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.stroke();
 
         const next = laser.points[i + 2];
-        if (next && !isSlam(b, next)) {
-          const yNext = yFor(next.time);
+        if (next && !isSlam(b, next) && Math.abs(next.value - b.value) < 0.001) {
           ctx.beginPath();
-          ctx.moveTo(xB, Math.min(yA, yB, yNext));
-          ctx.lineTo(xB, Math.max(yA, yB, yNext));
+          ctx.moveTo(xB, yB);
+          ctx.lineTo(xB, yB - SLAM_TAIL_PX);
           ctx.stroke();
         }
       }
