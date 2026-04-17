@@ -34,9 +34,9 @@ const RadarChart: React.FC<Props> = ({
   // 6 axis angles starting at top, going clockwise
   const angles = AXES.map((_, i) => -Math.PI / 2 + (i * Math.PI * 2) / 6);
 
-  // Display scale: anything ≤0.75 stays within the radar ring; values above
-  // 0.75 protrude past the max ring (caps at ~1.33× r when value=1.0).
-  const scale = (v: number) => v / 0.75;
+  // Display scale: anything ≤0.66 stays within the radar ring; values above
+  // 0.66 protrude past the max ring (caps at ~1.51× r when value=1.0).
+  const scale = (v: number) => v / 0.66;
   const point = (i: number, value: number) => {
     const a = angles[i];
     const s = scale(value);
@@ -53,8 +53,8 @@ const RadarChart: React.FC<Props> = ({
     .map((ax, i) => point(i, profile[ax.key]).join(','))
     .join(' ');
 
-  // Push labels past the protrusion zone (~1.33× r)
-  const labelOffset = r * 1.45 + 8;
+  // Push labels past the protrusion zone (~1.51× r)
+  const labelOffset = r * 1.6 + 8;
 
   return (
     <svg
