@@ -103,7 +103,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // Base design dimensions — USC-style 6-column layout
   // Total track = 6 units: [laser lane][4 BT lanes][laser lane]
   const HW_W = 380;
-  const HW_H = 1750; // Tall highway — longer = more notes visible ahead
+  const HW_H = 2400; // Tall highway — longer = more notes visible ahead
   const TRACK_X = 10; // Left edge of full track (including laser lanes)
   const TRACK_W = 360; // Full track width (6 columns)
   const LANE_W = TRACK_W / 6; // Width of one column (1/6 of track)
