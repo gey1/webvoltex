@@ -263,16 +263,17 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
       glare.addColorStop(1, 'transparent');
       ctx.fillStyle = glare;
       ctx.fillRect(0, 0, w, h);
-      // Animated rolling wave bands (perspective rows getting wider toward viewer)
-      for (let i = 0; i < 14; i++) {
-        const p = (i + ((t / 600) % 1)) / 14;
+      // Animated rolling wave bands — INDEPENDENT of BPM, fast constant roll
+      const waveRate = 0.0018; // constant fast roll
+      for (let i = 0; i < 18; i++) {
+        const p = (i + ((t * waveRate) % 1)) / 18;
         const y = horizonY + p * p * (h - horizonY);
-        const alpha = 0.15 + p * 0.25;
-        ctx.strokeStyle = `rgba(200, 230, 255, ${alpha})`;
-        ctx.lineWidth = 1 + p * 2;
+        const alpha = 0.18 + p * 0.32;
+        ctx.strokeStyle = `rgba(210, 235, 255, ${alpha})`;
+        ctx.lineWidth = 1 + p * 2.5;
         ctx.beginPath();
-        for (let x = 0; x <= w; x += 16) {
-          const yy = y + Math.sin(x * 0.015 + t * 0.004 + i) * (3 + p * 6);
+        for (let x = 0; x <= w; x += 14) {
+          const yy = y + Math.sin(x * 0.018 + t * 0.012 + i) * (4 + p * 8);
           if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
         }
         ctx.stroke();
