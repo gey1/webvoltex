@@ -138,9 +138,19 @@ const SongBackground: React.FC<Props> = ({ theme, getSpeed, paused, dim = 0 }) =
     }
   }, [theme]);
 
-  // Keep latest dim in a ref so we don't restart the loop on slider change
+  // Keep latest dim in a ref so we don't restart the loop on slider change.
+  // Also listen to storage events so live setting changes apply immediately.
   const dimRef = useRef(dim);
   useEffect(() => { dimRef.current = dim; }, [dim]);
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'sdvx-web-settings' || e.key === null) {
+        dimRef.current = loadSettings().bgDim ?? dimRef.current;
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   // Animation loop
   useEffect(() => {
