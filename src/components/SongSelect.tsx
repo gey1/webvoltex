@@ -947,21 +947,28 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     selectedDiff: number,
     onSelect: (idx: number) => void
   ) => (
-    <div className="flex gap-1 flex-wrap">
-      {difficulties.map((d, i) => (
-        <button
-          key={i}
-          onClick={(e) => { e.stopPropagation(); onSelect(i); }}
-          className="px-2 py-0.5 rounded text-[10px] font-bold transition-all"
-          style={{
-            background: selectedDiff === i ? getDiffColor(d.diff) : getDiffColor(d.diff) + '22',
-            color: selectedDiff === i ? '#FFF' : getDiffColor(d.diff),
-            border: `1px solid ${selectedDiff === i ? getDiffColor(d.diff) : 'transparent'}`,
-          }}
-        >
-          {d.diff.toUpperCase()} Lv.{d.level}
-        </button>
-      ))}
+    <div className="flex gap-1.5 flex-wrap">
+      {difficulties.map((d, i) => {
+        const col = getDiffColor(d.diff);
+        const sel = selectedDiff === i;
+        return (
+          <button
+            key={i}
+            onClick={(e) => { e.stopPropagation(); onSelect(i); }}
+            className="clip-hex-sm px-2.5 py-1 text-[10px] font-black tracking-[0.2em] transition-all"
+            style={{
+              background: sel
+                ? `linear-gradient(135deg, ${col}, ${col}aa)`
+                : `${col}1a`,
+              color: sel ? '#FFF' : col,
+              boxShadow: sel ? `0 0 14px ${col}88, inset 0 0 8px ${col}44` : 'none',
+              textShadow: sel ? `0 0 8px ${col}` : 'none',
+            }}
+          >
+            {d.diff.toUpperCase()} <span className="opacity-80">·</span> {d.level}
+          </button>
+        );
+      })}
     </div>
   );
 
