@@ -177,6 +177,13 @@ export function parseKSH(content: string): Chart {
             time: cmdTime, type: 'rotation_speed',
             value: parseFloat(value) || 0, duration: 0,
           });
+        } else if (key === 'laserrange_l' || key === 'laserrange_r') {
+          // KSH wide laser: `laserrange_l=2x` (default 1x). Doubles range to [-0.5, 1.5].
+          const side = key === 'laserrange_l' ? 0 : 1;
+          const m = /([0-9]+(?:\.[0-9]+)?)/.exec(value);
+          const w = m ? parseFloat(m[1]) : 1;
+          laserRange[side] = w > 0 ? w : 1;
+          if (activeLasers[side]) activeLasers[side]!.wide = laserRange[side];
         }
         continue;
       }
