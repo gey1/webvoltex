@@ -482,7 +482,6 @@ function drawForest(
     }
   }
 }
-}
 
 // ============== TUNNEL → FIREWORKS ==============
 function drawFireworks(
