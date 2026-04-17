@@ -1345,6 +1345,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         togglePause();
         return;
       }
+      // Start key — skip countdown / confirm
+      const startKey = settingsRef.current.keyBindings.start || ' ';
+      if (e.key === startKey && countdown !== null) {
+        e.preventDefault();
+        setCountdown(null);
+        return;
+      }
       // 'P' opens practice menu (only when practice mode active)
       if ((e.key === 'p' || e.key === 'P') && practiceSettingsRef.current.enabled
           && gameActiveRef.current && countdown === null && !pausedRef.current) {
