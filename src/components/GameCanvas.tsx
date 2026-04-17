@@ -577,6 +577,26 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       }
     }
 
+    // Pass 3: FX CHIPS (lanes 4-5, duration === 0) — on top of BT longs
+    for (let i = 0; i < chart.notes.length; i++) {
+      const note = chart.notes[i];
+      if (note.lane < 4) continue;
+      if (note.duration > 0) continue;
+      if (state.noteStates.has(i)) continue;
+      if (note.time < currentTime - 200) continue;
+      if (note.time > currentTime + VISIBLE_MS) continue;
+
+      const x = getLaneX(note.lane);
+      const w = getLaneW(note.lane);
+      const y = yFor(note.time);
+      if (y < -20 || y > JUDGE_Y) continue;
+      ctx.fillStyle = '#FF7722';
+      ctx.shadowColor = '#FF9944';
+      ctx.shadowBlur = 8;
+      ctx.fillRect(x, y - 6, w, 12);
+      ctx.shadowBlur = 0;
+    }
+
     // FX hold indicators at judgement line
     for (let fxIdx = 0; fxIdx < 2; fxIdx++) {
       if (fxHeld[fxIdx]) {
