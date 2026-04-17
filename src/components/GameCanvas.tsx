@@ -512,17 +512,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const next = laser.points[i + 2];
         const isLastTail = next && (i + 2 === laser.points.length - 1);
         const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
-        const nextIsSweep = next && !isSlam(b, next!) && Math.abs(next!.value - b.value) >= 0.001;
+        const nextIsConnected = next && !isSlam(b, next!) && !nextIsStationaryTail;
 
         if (nextIsStationaryTail) {
           // Short consistent terminator nub
           ctx.fillRect(xB - HW, yB - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
-        } else if (nextIsSweep) {
-          // Bridge the gap between slam body top and sweep run start so the
-          // slam visually connects to the following segment with no seam.
+        } else if (nextIsConnected) {
+          // Bridge gap between slam body top and the next point — covers BOTH
+          // sweep continuations AND mid-laser stationary segments (which used
+          // to leave a ~HW+3 px gap because run polygons start at yA, missing
+          // the top half of the slam body).
           const slamTopY = yA - SLAM_BODY_H / 2;
-          if (yB < slamTopY) {
-            ctx.fillRect(xB - HW, yB, HW * 2, slamTopY - yB);
+          const yNext = yFor(next!.time);
+          const bridgeBottom = Math.min(slamTopY, yB);
+          const bridgeTop = Math.min(yNext, bridgeBottom);
+          if (bridgeBottom > bridgeTop) {
+            ctx.fillRect(xB - HW, bridgeTop, HW * 2, bridgeBottom - bridgeTop);
           }
         }
       }
