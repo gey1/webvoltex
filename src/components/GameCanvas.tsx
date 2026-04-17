@@ -155,6 +155,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   // Metronome click
   const playMetronomeClick = useCallback((isDownbeat: boolean) => {
