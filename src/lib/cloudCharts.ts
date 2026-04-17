@@ -124,7 +124,7 @@ export function cloudAudioToFile(audio_data: string | null | undefined, name = '
       bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     }
-    return new File([bytes], name, { type: 'audio/ogg' });
+    return new File([bytes as BlobPart], name, { type: 'audio/ogg' });
   } catch (e) { console.warn('cloudAudioToFile failed', e); return null; }
 }
 
