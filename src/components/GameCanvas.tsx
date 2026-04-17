@@ -514,16 +514,16 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
         const nextIsStraight = next && !isSlam(b, next!) && !nextIsStationaryTail && Math.abs(next!.value - b.value) < 0.001;
 
+        const slamTopY = yA - SLAM_BODY_H / 2;
         if (!next) {
-          // Isolated/terminal slam — draw tail nub at slam end
-          ctx.fillRect(xB - HW, yB - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
+          // Isolated/terminal slam — tail nub above body (no overlap)
+          ctx.fillRect(xB - HW, slamTopY - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
         } else if (nextIsStationaryTail) {
-          // Short consistent terminator nub
-          ctx.fillRect(xB - HW, yB - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
+          ctx.fillRect(xB - HW, slamTopY - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
         } else if (nextIsStraight) {
-          // Bridge only for straight continuations (avoid ghost on sweeps)
+          // Bridge straight continuation from slam top up to next point
           const yNext = yFor(next!.time);
-          const bridgeBottom = yB;
+          const bridgeBottom = slamTopY;
           const bridgeTop = Math.min(yNext, bridgeBottom);
           if (bridgeBottom > bridgeTop) {
             ctx.fillRect(xB - HW, bridgeTop, HW * 2, bridgeBottom - bridgeTop);
