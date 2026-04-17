@@ -512,13 +512,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const next = laser.points[i + 2];
         const isLastTail = next && (i + 2 === laser.points.length - 1);
         const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
-        const nextIsSweep = next && !isSlam(b, next!) && Math.abs(next!.value - b.value) >= 0.001;
+        const nextIsStraight = next && !isSlam(b, next!) && !nextIsStationaryTail && Math.abs(next!.value - b.value) < 0.001;
 
         if (nextIsStationaryTail) {
           // Short consistent terminator nub
           ctx.fillRect(xB - HW, yB - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
-        } else if (nextIsSweep) {
-          // Bridge gap for sweep continuation only
+        } else if (nextIsStraight) {
+          // Bridge only for straight continuations (avoid ghost on sweeps)
           const yNext = yFor(next!.time);
           const bridgeBottom = yB;
           const bridgeTop = Math.min(yNext, bridgeBottom);
