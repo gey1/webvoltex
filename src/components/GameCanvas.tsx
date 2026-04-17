@@ -298,12 +298,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Slam detection — USC smooths continuation-based curves (`:` between value chars)
-    // and only renders fast jumps as slams when there was no continuation gap.
-    const isSlam = (a: { time: number; value: number }, b: { time: number; value: number; continuedBefore?: boolean }) => {
+    // Slam detection — USC uses duration threshold (~1/32 beat), not "no : before".
+    // This keeps dense curves smooth when their point spacing is wider than threshold,
+    // but still makes fast jumps like `o : 0` render as perpendicular slams.
+    const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
       if (Math.abs(b.value - a.value) < 0.001) return false;
-      if (b.continuedBefore) return false;
-      return b.time <= a.time + 45;
+      let bpm = chart.bpmChanges[0]?.bpm ?? 120;
+      for (const bp of chart.bpmChanges) {
+        if (bp.time <= a.time) bpm = bp.bpm;
+        else break;
+      }
+      const slamThresholdMs = (60000 / bpm) / 8;
+      return (b.time - a.time) <= slamThresholdMs + 0.5;
     };
 
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
