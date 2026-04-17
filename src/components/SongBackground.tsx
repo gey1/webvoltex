@@ -549,7 +549,7 @@ function drawFireworks(
   ctx.globalCompositeOperation = 'source-over';
 }
 
-// ============== SEA: above waves with jetskis beside you ==============
+// ============== SEA: above waves with jetskis & speedboats beside you ==============
 function drawSeaJetskis(
   ctx: CanvasRenderingContext2D,
   w: number, h: number,
@@ -557,15 +557,15 @@ function drawSeaJetskis(
   skis: JetSki[],
   wakes: { x: number; y: number; r: number; life: number }[],
 ) {
-  // Update jetskis — they ride alongside, oscillating slightly
-  for (const s of skis) {
-    // Move slightly relative — they're "beside us" so mostly stationary in X but bob
-    s.phase += dt * 4 * speed;
+  // Run sea animations on a constant fast clock — independent of song BPM.
+  const seaSpeed = 1.4;
+  // Update jetskis & boats — alternate vehicle by lane index parity
+  for (let idx = 0; idx < skis.length; idx++) {
+    const s = skis[idx];
+    s.phase += dt * 4 * seaSpeed;
     s.y += Math.sin(s.phase) * 0.4;
-    // Drift forward/back slowly
-    s.x += s.lane * 8 * dt * speed * Math.sin(s.phase * 0.3);
-    // Spawn wake bubbles behind ski
-    if (Math.random() < 0.4) {
+    s.x += s.lane * 8 * dt * seaSpeed * Math.sin(s.phase * 0.3);
+    if (Math.random() < 0.5) {
       wakes.push({ x: s.x + (s.lane > 0 ? -30 : 30), y: s.y + 18, r: 4, life: 1 });
     }
   }
@@ -573,8 +573,8 @@ function drawSeaJetskis(
   for (let i = wakes.length - 1; i >= 0; i--) {
     const wk = wakes[i];
     wk.life -= dt * 0.8;
-    wk.r += dt * 30 * speed;
-    wk.y += dt * 40 * speed;
+    wk.r += dt * 30 * seaSpeed;
+    wk.y += dt * 40 * seaSpeed;
     if (wk.life <= 0) wakes.splice(i, 1);
   }
   // Draw wakes
@@ -585,43 +585,72 @@ function drawSeaJetskis(
     ctx.ellipse(wk.x, wk.y, wk.r * 1.4, wk.r * 0.5, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  // Draw jetskis — simple silhouette
-  for (const s of skis) {
+  // Draw vehicles — even idx = jetski, odd idx = speedboat
+  for (let idx = 0; idx < skis.length; idx++) {
+    const s = skis[idx];
+    const isBoat = idx % 2 === 1;
     ctx.save();
     ctx.translate(s.x, s.y);
     // Spray plume
-    ctx.fillStyle = 'rgba(220, 240, 255, 0.5)';
-    for (let k = 0; k < 6; k++) {
-      const px = s.lane > 0 ? -20 - k * 4 : 20 + k * 4;
+    ctx.fillStyle = 'rgba(220, 240, 255, 0.55)';
+    for (let k = 0; k < 7; k++) {
+      const px = s.lane > 0 ? -22 - k * 5 : 22 + k * 5;
       const py = -k * 2 + Math.sin(s.phase + k) * 3;
       ctx.beginPath();
-      ctx.arc(px, py, 4 - k * 0.4, 0, Math.PI * 2);
+      ctx.arc(px, py, 5 - k * 0.4, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Body
-    ctx.fillStyle = '#e83a45';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 38, 12, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Hull dark line
-    ctx.fillStyle = '#1a0a14';
-    ctx.fillRect(-32, 6, 64, 4);
-    // Rider
-    ctx.fillStyle = '#1a1a2a';
-    ctx.beginPath();
-    ctx.ellipse(-2, -10, 8, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Helmet
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.arc(-2, -22, 6, 0, Math.PI * 2);
-    ctx.fill();
+    if (isBoat) {
+      // Speedboat — longer hull, windshield, tail wake
+      ctx.fillStyle = '#f5f5f8';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 56, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Hull stripe
+      ctx.fillStyle = '#0e6cb8';
+      ctx.fillRect(-50, 6, 100, 5);
+      // Cockpit windshield
+      ctx.fillStyle = 'rgba(80, 160, 220, 0.85)';
+      ctx.beginPath();
+      ctx.moveTo(-12, -4);
+      ctx.lineTo(14, -4);
+      ctx.lineTo(8, -16);
+      ctx.lineTo(-6, -16);
+      ctx.closePath();
+      ctx.fill();
+      // Tail spray
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      for (let k = 0; k < 5; k++) {
+        const tx = (s.lane > 0 ? 50 : -50) + (s.lane > 0 ? k * 6 : -k * 6);
+        ctx.beginPath();
+        ctx.arc(tx, 4 + k, 4 - k * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Jetski body
+      ctx.fillStyle = '#e83a45';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 38, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1a0a14';
+      ctx.fillRect(-32, 6, 64, 4);
+      // Rider
+      ctx.fillStyle = '#1a1a2a';
+      ctx.beginPath();
+      ctx.ellipse(-2, -10, 8, 14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Helmet
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(-2, -22, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
     // Bow wake
     ctx.strokeStyle = 'rgba(255,255,255,0.6)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(s.lane > 0 ? 36 : -36, 8);
-    ctx.quadraticCurveTo(s.lane > 0 ? 60 : -60, 18, s.lane > 0 ? 80 : -80, 30);
+    ctx.moveTo(s.lane > 0 ? (isBoat ? 54 : 36) : (isBoat ? -54 : -36), 8);
+    ctx.quadraticCurveTo(s.lane > 0 ? 80 : -80, 20, s.lane > 0 ? 110 : -110, 34);
     ctx.stroke();
     ctx.restore();
   }
