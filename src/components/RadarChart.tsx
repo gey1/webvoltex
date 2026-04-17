@@ -92,11 +92,7 @@ const RadarChart: React.FC<Props> = ({
         stroke={color}
         strokeWidth={1.5}
       />
-      {/* data vertices */}
-      {AXES.map((ax, i) => {
-        const [x, y] = point(i, profile[ax.key]);
-        return <circle key={ax.key} cx={x} cy={y} r={2} fill={color} />;
-      })}
+      {/* data vertices removed for cleaner look */}
       {/* labels */}
       {!noLabels && angles.map((a, i) => {
         const lx = cx + Math.cos(a) * labelOffset;

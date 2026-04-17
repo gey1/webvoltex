@@ -124,7 +124,7 @@ export function computeRadar(chart: Chart): RadarProfile {
   );
 
   // Smooth: floor each axis so no segment reads as zero volume.
-  const FLOOR = 0.08;
+  const FLOOR = 0.16;
   const smooth = (v: number) => FLOOR + (1 - FLOOR) * v;
   return {
     notes: smooth(notesAxis),
