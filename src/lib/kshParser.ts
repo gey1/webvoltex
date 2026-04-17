@@ -76,6 +76,9 @@ export function parseKSH(content: string): Chart {
   // KSH ':' means "continue previous laser position for this tick".
   const activeLasers: (LaserSegment | null)[] = [null, null];
   const activeLaserValues: (number | null)[] = [null, null];
+  // Time of last value-char tick per side (null if last was `:`, `-`, or none).
+  // Used to detect slams: two value chars on adjacent ticks with no `:` between.
+  const lastValueTickTime: (number | null)[] = [null, null];
 
   function processMeasure(allLines: string[]) {
     if (allLines.length === 0) return;
@@ -226,18 +229,27 @@ export function parseKSH(content: string): Chart {
             activeLasers[side] = null;
           }
           activeLaserValues[side] = null;
+          lastValueTickTime[side] = null;
         } else if (c === ':') {
           // KSH continuation tick — laser still active but no new sample point.
-          // USC does NOT add a point here; the laser curve interpolates between
-          // explicit value chars. Adding points here breaks sweeps into false slams.
+          // The `:` breaks the "adjacent value chars" slam detection below.
+          lastValueTickTime[side] = null;
         } else {
           const val = laserCharToValue(c);
           if (val !== null) {
             if (!activeLasers[side]) {
               activeLasers[side] = { points: [], side: side as 0 | 1 };
             }
-            activeLasers[side]!.points.push({ time: tickTime, value: val });
+            // USC slam rule: two value chars on adjacent ticks (no `:` between)
+            // form a zero-duration slam. Emit the new point at the SAME time as
+            // the previous point so renderer sees duration=0 → perpendicular bar.
+            const prevTime = lastValueTickTime[side];
+            const isSlam = prevTime !== null && activeLaserValues[side] !== null
+              && val !== activeLaserValues[side];
+            const pointTime = isSlam ? prevTime! : tickTime;
+            activeLasers[side]!.points.push({ time: pointTime, value: val });
             activeLaserValues[side] = val;
+            lastValueTickTime[side] = tickTime;
           }
         }
       }
