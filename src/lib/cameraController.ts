@@ -169,7 +169,8 @@ function interpolateChannel(channelEvents: CameraEvent[], time: number): number 
 
 // Interpolate camera state at a given time
 export function getCameraState(events: CameraEvent[], time: number, grouped?: EventsByType): CameraState {
-  const state: CameraState = { zoomTop: 0, zoomBottom: 0, tilt: 0, rotation: 0 };
+  // USC default tilt mode is "normal" (1), not "zero". Charts override via tilt= command.
+  const state: CameraState = { zoomTop: 0, zoomBottom: 0, tilt: 1, rotation: 0 };
 
   if (!grouped) {
     grouped = groupEventsByType(events);
@@ -178,8 +179,11 @@ export function getCameraState(events: CameraEvent[], time: number, grouped?: Ev
   state.zoomTop = interpolateChannel(grouped.zoom_top, time);
   state.zoomBottom = interpolateChannel(grouped.zoom_bottom, time);
   
-  // Tilt uses step interpolation (hold last value) since values are discrete modes
-  state.tilt = stepChannel(grouped.tilt, time);
+  // Tilt uses step interpolation (hold last value) since values are discrete modes.
+  // If no tilt events have occurred yet, keep the default (normal=1).
+  if (grouped.tilt.length > 0 && time >= grouped.tilt[0].time) {
+    state.tilt = stepChannel(grouped.tilt, time);
+  }
 
   // Rotation is accumulated, not interpolated
   for (const event of grouped.rotation_speed) {
