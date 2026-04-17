@@ -137,11 +137,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const availH = vh - 48;
-      const baseScale = Math.max(0.5, Math.min(vw / HUD_W, availH / HUD_H, 2));
-      setScale(baseScale);
       const landscape = vw > vh;
+      // In landscape we widen HUD_W to match the viewport aspect, so use
+      // height-driven scale so the HUD fills the screen vertically and its
+      // (now wider) right-anchored elements naturally hit the screen edge.
+      // In portrait keep both-axis fitting to avoid horizontal overflow.
+      const hudWForScale = landscape ? Math.min(Math.max(560, 840 * (vw / vh)), 560 * 1.6) : 560;
+      const baseScale = landscape
+        ? Math.max(0.5, Math.min(availH / HUD_H, vw / hudWForScale, 2))
+        : Math.max(0.5, Math.min(vw / hudWForScale, availH / HUD_H, 2));
+      setScale(baseScale);
       setIsLandscape(landscape);
-      const zoom = landscape ? (settingsRef.current.landscapeZoom || 1) : 1;
+      // Landscape gets extra zoom on the highway (USC-style); default bumped
+      // so highway feels closer / more "in your face" when there's screen real estate.
+      const zoom = landscape ? (settingsRef.current.landscapeZoom || 1.45) : 1;
       setHwScale(baseScale * zoom);
     };
     updateScale();
@@ -160,9 +169,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         settingsRef.current = loadSettings();
         const vw = window.innerWidth, vh = window.innerHeight;
         const availH = vh - 48;
-        const baseScale = Math.max(0.5, Math.min(vw / HUD_W, availH / HUD_H, 2));
         const landscape = vw > vh;
-        setHwScale(baseScale * (landscape ? (settingsRef.current.landscapeZoom || 1) : 1));
+        const hudWForScale = landscape ? Math.min(Math.max(560, 840 * (vw / vh)), 560 * 1.6) : 560;
+        const baseScale = landscape
+          ? Math.max(0.5, Math.min(availH / HUD_H, vw / hudWForScale, 2))
+          : Math.max(0.5, Math.min(vw / hudWForScale, availH / HUD_H, 2));
+        setHwScale(baseScale * (landscape ? (settingsRef.current.landscapeZoom || 1.45) : 1));
       }
     };
     window.addEventListener('storage', onStorage);
