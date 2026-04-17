@@ -478,7 +478,61 @@ const getGradeColor = (grade: string) => {
   return '#888';
 };
 
-const DIFF_ORDER = ['NOV', 'ADV', 'EXH', 'MXM', 'INF', 'GRV', 'HVN', 'VVD'];
+// Canonical difficulty order. Aliases (VIVID, EXCEED, ULTIMATE...) collapse here.
+const DIFF_ORDER = ['NOV', 'ADV', 'EXH', 'MXM'];
+// Lower-priority "extra" slots (5th-tier, vary by version)
+const DIFF_EXTRA = ['MXM', 'INF', 'GRV', 'HVN', 'VVD', 'XCD', 'ULT'];
+
+const DIFF_ALIAS: Record<string, string> = {
+  NOVICE: 'NOV', NOVI: 'NOV', LIGHT: 'NOV',
+  ADVANCED: 'ADV', CHALLENGE: 'ADV',
+  EXHAUST: 'EXH', EXTENDED: 'EXH',
+  MAXIMUM: 'MXM', MXMUM: 'MXM',
+  INFINITE: 'INF', GRAVITY: 'GRV', HEAVENLY: 'HVN', VIVID: 'VVD',
+  EXCEED: 'XCD', ULTIMATE: 'ULT',
+};
+
+function diffRank(d: string): number {
+  const u = (d || '').toUpperCase();
+  const canon = DIFF_ALIAS[u] ?? u;
+  const i = DIFF_ORDER.indexOf(canon);
+  if (i !== -1) return i;
+  const j = DIFF_EXTRA.indexOf(canon);
+  if (j !== -1) return 4 + j;
+  return 99;
+}
+
+/** Detect difficulty from a KSH filename, e.g. "song_mxm.ksh" → "MXM". */
+function diffFromFilename(fileName: string): string | null {
+  const stem = fileName.replace(/\.ksh$/i, '').toLowerCase();
+  const tokens = stem.split(/[\s_\-\.]+/).filter(Boolean);
+  for (const tok of tokens.reverse()) {
+    const upper = tok.toUpperCase();
+    if (DIFF_ORDER.includes(upper) || DIFF_EXTRA.includes(upper)) return upper;
+    if (DIFF_ALIAS[upper]) return DIFF_ALIAS[upper];
+  }
+  return null;
+}
+
+/** Pick the best jacket for a given difficulty from a list of image files. */
+function pickJacketForDifficulty(images: File[], diff: string): File | null {
+  if (images.length === 0) return null;
+  const target = (DIFF_ALIAS[diff?.toUpperCase()] ?? diff?.toUpperCase() ?? '').toLowerCase();
+  // Prefer file containing diff token + 'jk' or 'jacket'
+  for (const img of images) {
+    const n = img.name.toLowerCase();
+    if (target && n.includes(target) && (n.includes('jk') || n.includes('jacket'))) return img;
+  }
+  for (const img of images) {
+    const n = img.name.toLowerCase();
+    if (target && n.includes(target)) return img;
+  }
+  for (const img of images) {
+    const n = img.name.toLowerCase();
+    if (n.includes('jacket') || n.includes('jk_')) return img;
+  }
+  return images[0];
+}
 
 function groupLocalCharts(charts: LoadedChart[]): SongGroup[] {
   const map = new Map<string, SongGroup>();
