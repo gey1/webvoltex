@@ -545,10 +545,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
         const next = laser.points[i + 2];
         const isLastTail = next && (i + 2 === laser.points.length - 1);
-        if (isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001) {
+        const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
+        const nextIsSweep = next && !isSlam(b, next!) && Math.abs(next!.value - b.value) >= 0.001;
+        if (nextIsStationaryTail) {
           ctx.beginPath();
           ctx.moveTo(xB, yB);
           ctx.lineTo(xB, yB - SLAM_TAIL_PX);
+          ctx.stroke();
+        } else if (nextIsSweep) {
+          // Bridge centerline from slam horizontal up to sweep start
+          ctx.beginPath();
+          ctx.moveTo(xB, yA);
+          ctx.lineTo(xB, yB);
           ctx.stroke();
         }
       }
