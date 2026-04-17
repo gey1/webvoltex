@@ -77,8 +77,8 @@ const HexButton: React.FC<HexButtonProps> = ({
       >
         {topLabel && (
           <span
-            className="absolute -top-2 left-1/2 -translate-x-1/2 px-2 text-[8px] font-mono tracking-[0.4em]"
-            style={{ background: '#04040c', color: accent }}
+            className="absolute left-1/2 -translate-x-1/2 px-2 text-[8px] font-mono tracking-[0.4em] whitespace-nowrap pointer-events-none"
+            style={{ top: -7, background: '#04040c', color: accent, lineHeight: 1 }}
           >
             {topLabel}
           </span>
