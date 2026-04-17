@@ -60,6 +60,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const lastRenderTimeRef = useRef<number>(0);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
+  const [hwScale, setHwScale] = useState(1);
+  const [isLandscape, setIsLandscape] = useState(false);
   const [paused, setPaused] = useState(false);
   const pausedRef = useRef(false);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -115,19 +117,44 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const LASER_EFFECTIVE_X = TRACK_X + LANE_W * 0.5; // offset so 0 and 1 are at laser lane centers
   const LASER_BODY_HALF_W = LANE_W * 0.5; // Fixed horizontal half-width for laser body (1/6 of track / 2)
 
-  // Responsive scaling
+  // Responsive scaling — HUD always fits viewport. In landscape, highway gets
+  // an extra zoom (USC-style) and HUD effectively snaps to viewport edges
+  // because it's rendered as a separate scaled layer.
   useEffect(() => {
     const updateScale = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const availH = vh - 48;
-      const scaleX = vw / HUD_W;
-      const scaleY = availH / HUD_H;
-      setScale(Math.max(0.5, Math.min(scaleX, scaleY, 2)));
+      const baseScale = Math.max(0.5, Math.min(vw / HUD_W, availH / HUD_H, 2));
+      setScale(baseScale);
+      const landscape = vw > vh;
+      setIsLandscape(landscape);
+      const zoom = landscape ? (settingsRef.current.landscapeZoom || 1) : 1;
+      setHwScale(baseScale * zoom);
     };
     updateScale();
     window.addEventListener('resize', updateScale);
-    return () => window.removeEventListener('resize', updateScale);
+    window.addEventListener('orientationchange', updateScale);
+    return () => {
+      window.removeEventListener('resize', updateScale);
+      window.removeEventListener('orientationchange', updateScale);
+    };
+  }, []);
+
+  // Re-apply highway zoom when settings change (e.g. user tweaks landscapeZoom)
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'sdvx-web-settings' || e.key === null) {
+        settingsRef.current = loadSettings();
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const availH = vh - 48;
+        const baseScale = Math.max(0.5, Math.min(vw / HUD_W, availH / HUD_H, 2));
+        const landscape = vw > vh;
+        setHwScale(baseScale * (landscape ? (settingsRef.current.landscapeZoom || 1) : 1));
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   // Metronome click
@@ -1101,7 +1128,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     stateRef.current = processHoldTicks(stateRef.current, chart, currentTime, dt);
 
     inputManagerRef.current?.pollGamepad();
-    render();
+    // Framerate cap — when set, throttle render() to target FPS while keeping
+    // logic running every animation frame so input/scoring stay accurate.
+    const cap = settings.framerateCap || 0;
+    if (cap > 0) {
+      const minFrameMs = 1000 / cap;
+      if (now - lastRenderTimeRef.current >= minFrameMs - 0.5) {
+        lastRenderTimeRef.current = now;
+        render();
+      }
+    } else {
+      render();
+    }
 
     // Practice mode: section end / loop / evaluate
     const ps = practiceSettingsRef.current;
@@ -1357,18 +1395,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   return (
     <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
       <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} />
+
+      {/* Highway layer — independently scaled (USC-style zoom in landscape) */}
       <div
-        ref={wrapperRef}
-        className="relative"
+        className="absolute left-1/2 top-1/2"
         style={{
           width: HUD_W,
           height: HUD_H,
-          transform: `scale(${scale})`,
+          transform: `translate(-50%, -50%) scale(${hwScale})`,
           transformOrigin: 'center center',
           zIndex: 1,
+          pointerEvents: 'none',
         }}
       >
-        {/* Highway layer — 3D transformed */}
         <div
           ref={containerRef}
           className="absolute"
@@ -1393,7 +1432,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             }}
           />
         </div>
+      </div>
 
+      {/* HUD layer — snaps to viewport edges in landscape (independent scale) */}
+      <div
+        ref={wrapperRef}
+        className="relative"
+        style={{
+          width: HUD_W,
+          height: HUD_H,
+          transform: `scale(${scale})`,
+          transformOrigin: 'center center',
+          zIndex: 2,
+        }}
+      >
         {/* HUD overlay */}
         <canvas
           ref={hudCanvasRef}
