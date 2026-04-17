@@ -1635,10 +1635,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
           onMouseOver={(e) => (e.currentTarget.style.color = '#00BBFF')} onMouseOut={(e) => (e.currentTarget.style.color = '#00BBFF55')}>
           Play Laser Debug Chart (no audio)
         </button>
+        </div>
       </div>
 
       <SettingsMenu isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} onSettingsChange={setSettings} />
-    </div>
+    </MenuShell>
   );
 };
 
