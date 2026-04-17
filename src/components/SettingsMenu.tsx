@@ -280,10 +280,10 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
   if (!isOpen) return null;
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: 'input', label: 'Keys', icon: <Keyboard className="w-4 h-4" /> },
+    { id: 'input', label: 'Input', icon: <Keyboard className="w-4 h-4" /> },
+    { id: 'menunav', label: 'Menu Nav', icon: <Navigation className="w-4 h-4" /> },
     { id: 'gameplay', label: 'Game', icon: <Gauge className="w-4 h-4" /> },
     { id: 'audio', label: 'Audio', icon: <Volume2 className="w-4 h-4" /> },
-    { id: 'gamepad', label: 'Gamepad', icon: <Gamepad2 className="w-4 h-4" /> },
     { id: 'calibration', label: 'Offset', icon: <Music className="w-4 h-4" /> },
   ];
 
