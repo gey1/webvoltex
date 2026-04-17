@@ -111,7 +111,6 @@ export function parseKSH(content: string): Chart {
 
     // Separate tick lines from inline commands, preserving order
     const tickLines: string[] = [];
-    // Map from original index to tick index (or -1 for commands)
     const lineTypes: { type: 'tick' | 'cmd'; line: string; tickIndex?: number }[] = [];
     for (const line of allLines) {
       if (line.includes('|')) {
@@ -124,84 +123,72 @@ export function parseKSH(content: string): Chart {
 
     if (tickLines.length === 0) return;
     const ticksInMeasure = tickLines.length;
-    const measureDuration = (60000 / currentBPM) * timeSignatureN * (4 / timeSignatureD);
-    const tickDuration = measureDuration / ticksInMeasure;
+    // Beats covered by this measure (uses current time signature, NOT BPM —
+    // BPM only affects how many ms each beat lasts, applied per-tick below
+    // so mid-measure t= changes advance time correctly).
+    const beatsPerMeasure = timeSignatureN * (4 / timeSignatureD);
+    const beatsPerTick = beatsPerMeasure / ticksInMeasure;
 
-    // Track which tick we're at for assigning times to inline commands
-    let lastTickIndex = 0;
-
+    // Walk through entries in order, advancing currentTime by the duration of
+    // each tick using the BPM that applies at that tick. Inline commands are
+    // applied at the boundary BEFORE the next tick (so t= changes take effect
+    // immediately for the upcoming tick — matches USC parser behaviour).
     for (const entry of lineTypes) {
       if (entry.type === 'cmd') {
-        // Inline command — assign time based on the next tick position
-        const cmdTime = currentTime + lastTickIndex * tickDuration;
+        const cmdTime = currentTime; // command sits at the next tick boundary
         const eqIdx = entry.line.indexOf('=');
-        if (eqIdx !== -1) {
-          const key = entry.line.substring(0, eqIdx);
-          const value = entry.line.substring(eqIdx + 1);
-          
-          if (key === 't') {
-            currentBPM = parseFloat(value) || currentBPM;
-            bpmChanges.push({ time: cmdTime, bpm: currentBPM });
-          } else if (key === 'beat') {
-            const beatParts = value.split('/');
-            if (beatParts.length === 2) {
-              timeSignatureN = parseInt(beatParts[0]) || 4;
-              timeSignatureD = parseInt(beatParts[1]) || 4;
-            }
-          } else if (key === 'zoom_top') {
-            const parts = value.split(';');
-            cameraEvents.push({
-              time: cmdTime, type: 'zoom_top',
-              value: parseFloat(parts[0]) || 0,
-              duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
-            });
-          } else if (key === 'zoom_bottom') {
-            const parts = value.split(';');
-            cameraEvents.push({
-              time: cmdTime, type: 'zoom_bottom',
-              value: parseFloat(parts[0]) || 0,
-              duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
-            });
-          } else if (key === 'tilt') {
-            // KSH tilt can be a named mode or a numeric value
-            const tiltModes: Record<string, number> = {
-              'zero': 0, 'normal': 1, 'bigger': 2, 'biggest': 3,
-              'keep_normal': 1, 'keep_bigger': 2, 'keep_biggest': 3,
-            };
-            const parts = value.split(';');
-            const modeVal = tiltModes[parts[0]];
-            if (modeVal !== undefined) {
-              // Tilt mode controls laser roll intensity, store as special event
-              cameraEvents.push({
-                time: cmdTime, type: 'tilt',
-                value: modeVal,
-                duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
-              });
-            } else {
-              cameraEvents.push({
-                time: cmdTime, type: 'tilt',
-                value: parseFloat(parts[0]) || 0,
-                duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
-              });
-            }
-          } else if (key === 'spin_type' || key === 'rotation_speed') {
-            cameraEvents.push({
-              time: cmdTime, type: 'rotation_speed',
-              value: parseFloat(value) || 0, duration: 0,
-            });
+        if (eqIdx === -1) continue;
+        const key = entry.line.substring(0, eqIdx);
+        const value = entry.line.substring(eqIdx + 1);
+
+        if (key === 't') {
+          currentBPM = parseFloat(value) || currentBPM;
+          bpmChanges.push({ time: cmdTime, bpm: currentBPM });
+        } else if (key === 'beat') {
+          // NOTE: beat changes inside a measure are unusual; KSH puts them at
+          // the start. We update for any subsequent measures.
+          const beatParts = value.split('/');
+          if (beatParts.length === 2) {
+            timeSignatureN = parseInt(beatParts[0]) || 4;
+            timeSignatureD = parseInt(beatParts[1]) || 4;
           }
+        } else if (key === 'zoom_top' || key === 'zoom_bottom') {
+          const parts = value.split(';');
+          cameraEvents.push({
+            time: cmdTime, type: key as any,
+            value: parseFloat(parts[0]) || 0,
+            duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
+          });
+        } else if (key === 'tilt') {
+          const tiltModes: Record<string, number> = {
+            'zero': 0, 'normal': 1, 'bigger': 2, 'biggest': 3,
+            'keep_normal': 1, 'keep_bigger': 2, 'keep_biggest': 3,
+          };
+          const parts = value.split(';');
+          const modeVal = tiltModes[parts[0]];
+          cameraEvents.push({
+            time: cmdTime, type: 'tilt',
+            value: modeVal !== undefined ? modeVal : (parseFloat(parts[0]) || 0),
+            duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
+          });
+        } else if (key === 'spin_type' || key === 'rotation_speed') {
+          cameraEvents.push({
+            time: cmdTime, type: 'rotation_speed',
+            value: parseFloat(value) || 0, duration: 0,
+          });
         }
         continue;
       }
 
-      // Tick line
-      const i = entry.tickIndex!;
-      lastTickIndex = i + 1; // next commands get the following tick's time
+      // Tick line — emit notes/lasers at currentTime, then advance by 1 tick.
+      const tickTime = currentTime;
       const line = entry.line;
-      const tickTime = currentTime + i * tickDuration;
 
       const parts = line.split('|');
-      if (parts.length < 3) continue;
+      if (parts.length < 3) {
+        currentTime += beatsPerTick * (60000 / currentBPM);
+        continue;
+      }
 
       const btPart = parts[0];
       const fxPart = parts[1];
@@ -258,8 +245,6 @@ export function parseKSH(content: string): Chart {
           lastValueTickTime[side] = null;
           hadContinuationSinceLastValue[side] = false;
         } else if (c === ':') {
-          // KSH continuation tick — laser still active but no new sample point.
-          // Preserve this fact so renderer knows next value point continues a smooth sweep.
           hadContinuationSinceLastValue[side] = true;
           lastValueTickTime[side] = null;
         } else {
@@ -282,9 +267,10 @@ export function parseKSH(content: string): Chart {
           }
         }
       }
-    }
 
-    currentTime += measureDuration;
+      // Advance tick using CURRENT BPM (post any inline t= command)
+      currentTime += beatsPerTick * (60000 / currentBPM);
+    }
   }
 
   for (const rawLine of lines) {
