@@ -850,16 +850,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.globalAlpha = 1;
     }
 
-    // Key press indicators
+    // Key press indicators — fade out within bottom 1/5 of the highway
+    // (full opacity at the judge line, transparent ~20% above it).
     const inputManager = inputManagerRef.current;
     if (inputManager) {
       const keysDown = inputManager.getKeysDown();
+      const fadeH = JUDGE_Y * 0.2; // bottom 1/5 of highway
+      const fadeTop = JUDGE_Y - fadeH;
       for (let lane = 0; lane < 6; lane++) {
         const keyNames = [...settings.keyBindings.bt, ...settings.keyBindings.fx];
         if (keysDown.has(keyNames[lane]?.toLowerCase())) {
           const lx = getLaneX(lane), lw = getLaneW(lane);
-          ctx.fillStyle = lane < 4 ? 'rgba(200, 220, 255, 0.08)' : 'rgba(255, 120, 30, 0.08)';
-          ctx.fillRect(lx, 0, lw, JUDGE_Y);
+          const tint = lane < 4 ? '200, 220, 255' : '255, 120, 30';
+          const grad = ctx.createLinearGradient(0, fadeTop, 0, JUDGE_Y);
+          grad.addColorStop(0, `rgba(${tint}, 0)`);
+          grad.addColorStop(1, `rgba(${tint}, 0.22)`);
+          ctx.fillStyle = grad;
+          ctx.fillRect(lx, fadeTop, lw, fadeH);
+          // Crisp judge-line bar stays
           ctx.fillStyle = lane < 4 ? '#CCE0FF' : '#FF8833';
           ctx.fillRect(lx, JUDGE_Y - 8, lw, 16);
         }
