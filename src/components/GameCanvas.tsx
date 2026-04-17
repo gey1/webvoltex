@@ -323,7 +323,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
       const isHit = laserState.laserHit[laser.side];
       const HW = LASER_BODY_HALF_W;
-      const SLAM_BODY_H = 8;
+      const SLAM_BODY_H = LASER_BODY_HALF_W * 2 + 6; // thick perpendicular bar like USC
 
       // --- Body fill ---
       // Slams render as flat perpendicular bars at the slam's start time.
@@ -371,17 +371,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         }
       }
 
-      // End/start caps for non-slam endpoints
+      // Start cap only — USC does not draw end indicator on lasers
       {
-        const lastPt = laser.points[laser.points.length - 1];
-        const prevPt = laser.points[laser.points.length - 2];
-        if (!isSlam(prevPt, lastPt)) {
-          const yEnd = yFor(lastPt.time);
-          if (yEnd > -100 && yEnd < HW_H + 100) {
-            const xEnd = laserToX(lastPt.value);
-            ctx.fillRect(xEnd - HW, yEnd - 4, HW * 2, 8);
-          }
-        }
         const firstPt = laser.points[0];
         const nextPt = laser.points[1];
         if (!isSlam(firstPt, nextPt)) {
@@ -449,21 +440,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         ctx.restore();
       }
 
-      // --- Detached up-arrow at start of each laser segment chain ---
-      // Indicates where to grab the laser. Drawn above the head, not touching it.
+      // --- Detached up-arrow above start of laser (separate object, before grab time) ---
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
-      if (headY > -30 && headY < HW_H && headPt.time > currentTime - 50) {
+      if (headY > 0 && headY < HW_H && headPt.time > currentTime) {
         const headX = laserToX(headPt.value);
         ctx.save();
         ctx.globalAlpha = 0.95;
         ctx.fillStyle = color;
         ctx.shadowColor = color;
-        ctx.shadowBlur = 8;
-        // Detached up-arrow — gap above head, then triangle pointing up
-        const gap = 8;
-        const arrH = 12;
-        const arrW = 14;
+        ctx.shadowBlur = 10;
+        // Detached up-arrow — sit ~22px above head with clear gap
+        const gap = 18;
+        const arrH = 16;
+        const arrW = 18;
         const baseY = headY - gap;
         const tipY = baseY - arrH;
         ctx.beginPath();

@@ -227,12 +227,9 @@ export function parseKSH(content: string): Chart {
           }
           activeLaserValues[side] = null;
         } else if (c === ':') {
-          // KSH continuation tick: preserve previous laser value at this exact time.
-          // This is critical for USC-like slam/step rendering because otherwise
-          // long flat sections collapse and short step changes turn into zig-zags.
-          if (activeLasers[side] && activeLaserValues[side] !== null) {
-            activeLasers[side]!.points.push({ time: tickTime, value: activeLaserValues[side]! });
-          }
+          // KSH continuation tick — laser still active but no new sample point.
+          // USC does NOT add a point here; the laser curve interpolates between
+          // explicit value chars. Adding points here breaks sweeps into false slams.
         } else {
           const val = laserCharToValue(c);
           if (val !== null) {
