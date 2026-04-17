@@ -124,6 +124,25 @@ export function parseKSH(content: string): Chart {
 
     if (tickLines.length === 0) return;
     const ticksInMeasure = tickLines.length;
+    // Apply any `beat=` commands that appear BEFORE the first tick line of
+    // this measure — KSH spec: "the beat option is placed after the first
+    // bar line even if it is placed in the first measure" → it applies to
+    // the CURRENT measure, so timeSignature must be updated before computing
+    // beatsPerMeasure. Same applies to time-signature changes mid-measure
+    // (rare, but charts use it to declare the new sig at the bar start).
+    for (const entry of lineTypes) {
+      if (entry.type === 'tick') break;
+      if (entry.type !== 'cmd') continue;
+      const eqIdx = entry.line.indexOf('=');
+      if (eqIdx === -1) continue;
+      const key = entry.line.substring(0, eqIdx);
+      if (key !== 'beat') continue;
+      const beatParts = entry.line.substring(eqIdx + 1).split('/');
+      if (beatParts.length === 2) {
+        timeSignatureN = parseInt(beatParts[0]) || 4;
+        timeSignatureD = parseInt(beatParts[1]) || 4;
+      }
+    }
     // Beats covered by this measure (uses current time signature, NOT BPM —
     // BPM only affects how many ms each beat lasts, applied per-tick below
     // so mid-measure t= changes advance time correctly).
