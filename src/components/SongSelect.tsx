@@ -658,11 +658,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
     catch (err) { console.error('Failed to load cached charts:', err); }
   };
 
-  const handleSaveToCloud = async (kshContent: string, chart: Chart, sourceUrl?: string, jacketUrl?: string) => {
+  const handleSaveToCloud = async (kshContent: string, chart: Chart, sourceUrl?: string, jacketUrl?: string, audioFile?: File | null) => {
     if (!user) return;
     setCloudSaving(true);
     try {
-      await saveChartToCloud(kshContent, chart, sourceUrl, jacketUrl);
+      await saveChartToCloud(kshContent, chart, sourceUrl, jacketUrl, audioFile ?? null);
       await loadCloudData();
     } catch (err) { console.error('Failed to save to cloud:', err); }
     finally { setCloudSaving(false); }
