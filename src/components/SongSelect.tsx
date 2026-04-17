@@ -1341,6 +1341,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                             onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
                             onSelectDiff={i => setSelectedDiffIdx(i)}
                             actions={actions}
+                            chart={isSelected ? parseCloudChart(selChart) : undefined}
                           />
                         ) : (
                           <SongListItem
@@ -1351,6 +1352,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                             onSelectDiff={i => setSelectedDiffIdx(i)}
                             extra={scoreExtra}
                             actions={actions}
+                            chart={isSelected ? parseCloudChart(selChart) : undefined}
                           />
                         );
                       })}
