@@ -859,6 +859,60 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     ctx.fillStyle = grade === 'S' ? '#FFD700' : grade.startsWith('A') ? '#FF8800' : '#AABBCC';
     ctx.fillText(grade, RP, HUD_H - 40);
 
+    // ─── INCOMING LASER INDICATORS (USC-style) ───
+    // For each side, if a laser is about to start within the next ~1500ms and
+    // none is currently active, draw a flashing arrow on the corresponding
+    // edge of the HUD pointing toward the highway.
+    const laserState = laserStateRef.current;
+    const INCOMING_WINDOW_MS = 1500;
+    for (let side = 0; side < 2; side++) {
+      if (laserState.laserActive[side]) continue;
+      // Find the next laser start time on this side
+      let nextStart = Infinity;
+      for (const laser of chart.lasers) {
+        if (laser.side !== side || laser.points.length === 0) continue;
+        const startT = laser.points[0].time;
+        if (startT > currentTime && startT < nextStart) nextStart = startT;
+      }
+      const dt = nextStart - currentTime;
+      if (dt < 0 || dt > INCOMING_WINDOW_MS) continue;
+      const intensity = 1 - dt / INCOMING_WINDOW_MS; // 0→1 as it gets closer
+      const flash = 0.5 + 0.5 * Math.sin(currentTime / 80);
+      const alpha = Math.min(1, 0.4 + intensity * 0.6) * (0.6 + 0.4 * flash);
+      const color = side === 0 ? '#00BBFF' : '#FF00AA';
+      const cy = HUD_H * 0.55;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 12;
+      if (side === 0) {
+        // Left edge — arrow pointing right (toward highway)
+        const ex = 8;
+        ctx.beginPath();
+        ctx.moveTo(ex, cy);
+        ctx.lineTo(ex + 22, cy - 14);
+        ctx.lineTo(ex + 22, cy + 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = 'bold 14px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('L', ex + 4, cy + 5);
+      } else {
+        const ex = HUD_W - 8;
+        ctx.beginPath();
+        ctx.moveTo(ex, cy);
+        ctx.lineTo(ex - 22, cy - 14);
+        ctx.lineTo(ex - 22, cy + 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = 'bold 14px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText('R', ex - 4, cy + 5);
+      }
+      ctx.restore();
+    }
+
     ctx.restore();
   }, [chart, getCurrentBPM]);
 
