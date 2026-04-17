@@ -1314,63 +1314,60 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                 <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
                   {localGroups.map(g => {
                     const isSelected = selectedSongKey === g.key;
+                    const dIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
+                    const sel = g.difficulties[dIdx].chart;
+                    const actions = (
+                      <div className="flex gap-2">
+                        <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl)}
+                          className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
+                          START
+                        </Button>
+                        <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true)}
+                          className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                          PRACTICE
+                        </Button>
+                        {user && sel.kshContent && (
+                          <Button
+                            onClick={() => handleSaveGroupToCloud(
+                              g.difficulties
+                                .filter(d => d.chart.kshContent)
+                                .map(d => ({
+                                  kshContent: d.chart.kshContent!,
+                                  chart: d.chart.chart,
+                                  jacketUrl: d.chart.jacketUrl,
+                                  audioFile: d.chart.audioFile,
+                                })),
+                            )}
+                            disabled={cloudSaving}
+                            title={`Upload all ${g.difficulties.length} difficulties to cloud`}
+                            className="px-3 py-2" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
+                            {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                          </Button>
+                        )}
+                      </div>
+                    );
                     return viewMode === 'grid' ? (
                       <SongGridItem
                         key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
                         difficulties={g.difficulties} isSelected={isSelected}
-                        selectedDiff={isSelected ? selectedDiffIdx : 0}
+                        selectedDiff={dIdx}
                         onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
                         onSelectDiff={i => setSelectedDiffIdx(i)}
+                        actions={actions}
                       />
                     ) : (
                       <SongListItem
                         key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
                         difficulties={g.difficulties} isSelected={isSelected}
-                        selectedDiff={isSelected ? selectedDiffIdx : 0}
+                        selectedDiff={dIdx}
                         onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
                         onSelectDiff={i => setSelectedDiffIdx(i)}
                         extra={g.hasAudio ? <span className="text-[10px]" style={{ color: '#556' }}>🎵 Audio</span> : undefined}
+                        actions={actions}
                       />
                     );
                   })}
                 </div>
-
-                {selectedSongKey && (() => {
-                  const g = localGroups.find(g => g.key === selectedSongKey);
-                  if (!g) return null;
-                  const dIdx = Math.min(selectedDiffIdx, g.difficulties.length - 1);
-                  const sel = g.difficulties[dIdx].chart;
-                  return (
-                    <div className="flex gap-2 mt-4">
-                      <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl)}
-                        className="flex-1 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
-                        START GAME
-                      </Button>
-                      <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true)}
-                        className="px-4 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
-                        PRACTICE
-                      </Button>
-                      {user && sel.kshContent && (
-                        <Button
-                          onClick={() => handleSaveGroupToCloud(
-                            g.difficulties
-                              .filter(d => d.chart.kshContent)
-                              .map(d => ({
-                                kshContent: d.chart.kshContent!,
-                                chart: d.chart.chart,
-                                jacketUrl: d.chart.jacketUrl,
-                                audioFile: d.chart.audioFile,
-                              })),
-                          )}
-                          disabled={cloudSaving}
-                          title={`Upload all ${g.difficulties.length} difficulties to cloud`}
-                          className="px-4 py-3" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
-                          {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                        </Button>
-                      )}
-                    </div>
-                  );
-                })()}
               </>
             )}
           </>
