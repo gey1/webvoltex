@@ -247,10 +247,15 @@ export function updateLaserRoll(
 
   // USC uses exponential decay lerp for smooth roll transitions:
   //   roll = lerp(roll, target, 1 - pow(decayRate, dt))
-  // A decay rate of ~0.1 gives fast but smooth response (reaches ~90% in 1s)
-  const DECAY_RATE = 0.02; // Lower = snappier
+  // Slams cause targetRoll to jump abruptly. Detect a large jump vs. previous
+  // target and use a much faster decay rate so the camera snaps with the slam,
+  // matching USC's m_slamRoll impulse behaviour.
+  const prevTarget = rollState.targetRoll;
+  const targetJump = Math.abs(targetRoll - prevTarget);
+  const isSlam = targetJump > 0.12;
+  const DECAY_RATE = isSlam ? 0.000001 : 0.02; // tiny base = near-instant on slam
   const lerpFactor = 1 - Math.pow(DECAY_RATE, dt);
-  
+
   let currentRoll = rollState.currentRoll + (targetRoll - rollState.currentRoll) * lerpFactor;
 
   // Snap when very close to prevent float drift
