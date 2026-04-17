@@ -297,20 +297,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Slam detection — USC: a slam is a laser segment whose duration is
-    // ≤ 1/32 of a beat (i.e. effectively instantaneous). We approximate this
-    // by checking against the local BPM at point a.
+    // Slam detection — USC: a slam is a laser segment with zero duration
+    // (start time == end time). Parser emits these explicitly when two value
+    // chars appear on adjacent KSH ticks with no `:` continuation between them.
     const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
-      const valueDiff = Math.abs(b.value - a.value);
-      if (valueDiff < 0.001) return false;
-      // Find local BPM
-      let bpm = chart.bpmChanges[0]?.bpm ?? 120;
-      for (const bp of chart.bpmChanges) {
-        if (bp.time <= a.time) bpm = bp.bpm; else break;
-      }
-      const beatMs = 60000 / bpm;
-      const slamThresholdMs = beatMs / 8; // 1/32 beat = beat/8 ms (USC uses very tight)
-      return (b.time - a.time) <= slamThresholdMs;
+      if (Math.abs(b.value - a.value) < 0.001) return false;
+      return b.time <= a.time + 0.5; // effectively zero duration
     };
 
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
