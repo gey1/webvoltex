@@ -297,13 +297,20 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Slam detection — USC: time between points <= some threshold (≤1/32 beat)
-    // Using a fixed 60ms window matches the SDVX feel; also ensures any pair
-    // that is musically a slam gets flagged regardless of BPM.
+    // Slam detection — USC: a slam is a laser segment whose duration is
+    // ≤ 1/32 of a beat (i.e. effectively instantaneous). We approximate this
+    // by checking against the local BPM at point a.
     const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
-      const timeDiff = b.time - a.time;
       const valueDiff = Math.abs(b.value - a.value);
-      return timeDiff <= 60 && valueDiff > 0.05;
+      if (valueDiff < 0.001) return false;
+      // Find local BPM
+      let bpm = chart.bpm[0]?.bpm ?? 120;
+      for (const bp of chart.bpm) {
+        if (bp.time <= a.time) bpm = bp.bpm; else break;
+      }
+      const beatMs = 60000 / bpm;
+      const slamThresholdMs = beatMs / 8; // 1/32 beat = beat/8 ms (USC uses very tight)
+      return (b.time - a.time) <= slamThresholdMs;
     };
 
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
