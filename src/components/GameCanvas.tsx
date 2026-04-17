@@ -213,11 +213,31 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     return cumul[lo] + ((time - c.time) * c.bpm) / 60000;
   }, [bpmTimeline]);
 
+  // Peak BPM in the chart — used by MMOD to derive an effective HI-SPEED
+  // multiplier such that scroll speed at peak BPM equals the user's target,
+  // and slower sections scroll proportionally slower (still BPM-aware).
+  const peakBPM = useMemo(() => {
+    let peak = parseFloat(chart.meta.bpm) || 120;
+    for (const c of chart.bpmChanges) if (c.bpm > peak) peak = c.bpm;
+    return peak || 120;
+  }, [chart.bpmChanges, chart.meta.bpm]);
+
+  // Effective HI-SPEED multiplier honoring MMOD/CONSTANT/HI-SPEED.
+  const getEffectiveHiSpeed = useCallback((): number => {
+    const s = settingsRef.current;
+    if (s.laneSpeedType === 'MMOD') {
+      // mmodTarget = desired multiplier at peak BPM. Scale so peak BPM × hispeed
+      // == mmodTarget × 120 (reference). i.e. hispeed = mmodTarget * 120 / peakBPM.
+      return (s.mmodTarget * 120) / peakBPM;
+    }
+    return s.scrollSpeed;
+  }, [peakBPM]);
+
   // Pixels per beat (constant regardless of BPM — that's the whole point of
   // BPM-aware scrolling). At ss=1, 120 BPM, this matches the legacy 0.8 px/ms.
   const getPxPerBeat = useCallback((): number => {
-    return 400 * settingsRef.current.scrollSpeed;
-  }, []);
+    return 400 * getEffectiveHiSpeed();
+  }, [getEffectiveHiSpeed]);
 
   // Returns the y-coordinate on the highway for a given chart time, relative
   // to the current playback time. BPM-aware: zones with higher BPM render
