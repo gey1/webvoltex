@@ -562,11 +562,7 @@ function groupLocalCharts(charts: LoadedChart[]): SongGroup[] {
   }
   // Sort difficulties within each group
   for (const g of map.values()) {
-    g.difficulties.sort((a, b) => {
-      const ia = DIFF_ORDER.indexOf(a.diff.toUpperCase());
-      const ib = DIFF_ORDER.indexOf(b.diff.toUpperCase());
-      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-    });
+    g.difficulties.sort((a, b) => diffRank(a.diff) - diffRank(b.diff));
   }
   return Array.from(map.values());
 }
