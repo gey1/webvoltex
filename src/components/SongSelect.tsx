@@ -1007,42 +1007,57 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     onSelect: () => void; onSelectDiff: (i: number) => void;
     extra?: React.ReactNode;
     actions?: React.ReactNode;
-  }> = ({ title, artist, bpm, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, extra, actions }) => (
-    <div
-      onClick={onSelect}
-      role="button" tabIndex={0}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
-      className="w-full text-left p-4 rounded-lg transition-all cursor-pointer"
-      style={{
-        background: isSelected ? 'rgba(0, 187, 255, 0.1)' : 'rgba(20, 20, 40, 0.6)',
-        border: `1px solid ${isSelected ? '#00BBFF44' : '#222'}`,
-      }}
-    >
-      <div className="flex items-start gap-3">
-        {jacketUrl ? (
-          <img src={jacketUrl} alt="" className="w-14 h-14 rounded object-cover shrink-0" />
-        ) : (
-          <div className="w-14 h-14 rounded shrink-0 flex items-center justify-center" style={{ background: '#151528' }}>
-            <span className="text-lg" style={{ color: '#334' }}>♪</span>
+    /** Parsed chart for the currently-selected difficulty (for radar). */
+    chart?: Chart;
+  }> = ({ title, artist, bpm, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, extra, actions, chart }) => {
+    const radar = useMemo(() => (isSelected && chart ? computeRadar(chart) : null), [isSelected, chart]);
+    const accent = isSelected
+      ? getDiffColor(difficulties[selectedDiff]?.diff || 'NOV')
+      : '#00BBFF';
+    // When selected: bigger jacket + radar to the right of it.
+    const jacketSize = isSelected ? 'w-28 h-28' : 'w-14 h-14';
+    return (
+      <div
+        onClick={onSelect}
+        role="button" tabIndex={0}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
+        className="w-full text-left p-4 rounded-lg transition-all cursor-pointer"
+        style={{
+          background: isSelected ? 'rgba(0, 187, 255, 0.1)' : 'rgba(20, 20, 40, 0.6)',
+          border: `1px solid ${isSelected ? '#00BBFF44' : '#222'}`,
+        }}
+      >
+        <div className="flex items-start gap-3">
+          {jacketUrl ? (
+            <img src={jacketUrl} alt="" className={`${jacketSize} rounded object-cover shrink-0 transition-all`} />
+          ) : (
+            <div className={`${jacketSize} rounded shrink-0 flex items-center justify-center transition-all`} style={{ background: '#151528' }}>
+              <span className={isSelected ? 'text-4xl' : 'text-lg'} style={{ color: '#334' }}>♪</span>
+            </div>
+          )}
+          <div className="flex-1 min-w-0">
+            <div className={`font-bold text-white truncate ${isSelected ? 'text-base' : 'text-sm'}`}>{title}</div>
+            <div className="text-xs mt-0.5 truncate" style={{ color: '#889' }}>{artist}</div>
+            <div className="text-[10px] mt-0.5" style={{ color: '#556' }}>{bpm} BPM</div>
+            <div className="mt-2">
+              {renderDiffPills(difficulties, selectedDiff, onSelectDiff)}
+            </div>
+            {extra && <div className="mt-2">{extra}</div>}
+          </div>
+          {radar && (
+            <div className="shrink-0" onClick={e => e.stopPropagation()}>
+              <RadarChart profile={radar} size={140} color={accent} />
+            </div>
+          )}
+        </div>
+        {isSelected && actions && (
+          <div className="mt-3 pt-3 border-t border-white/5" onClick={e => e.stopPropagation()}>
+            {actions}
           </div>
         )}
-        <div className="flex-1 min-w-0">
-          <div className="font-bold text-white text-sm truncate">{title}</div>
-          <div className="text-xs mt-0.5 truncate" style={{ color: '#889' }}>{artist}</div>
-          <div className="text-[10px] mt-0.5" style={{ color: '#556' }}>{bpm} BPM</div>
-          <div className="mt-2">
-            {renderDiffPills(difficulties, selectedDiff, onSelectDiff)}
-          </div>
-          {extra && <div className="mt-2">{extra}</div>}
-        </div>
       </div>
-      {isSelected && actions && (
-        <div className="mt-3 pt-3 border-t border-white/5" onClick={e => e.stopPropagation()}>
-          {actions}
-        </div>
-      )}
-    </div>
-  );
+    );
+  };
 
   // ─── Song card (grid mode) ───
   const SongGridItem: React.FC<{
@@ -1051,38 +1066,73 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     isSelected: boolean; selectedDiff: number;
     onSelect: () => void; onSelectDiff: (i: number) => void;
     actions?: React.ReactNode;
-  }> = ({ title, artist, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, actions }) => (
-    <div
-      onClick={onSelect}
-      role="button" tabIndex={0}
-      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
-      className="text-left rounded-lg overflow-hidden transition-all flex flex-col cursor-pointer"
-      style={{
-        background: isSelected ? 'rgba(0, 187, 255, 0.15)' : 'rgba(20, 20, 40, 0.6)',
-        border: `2px solid ${isSelected ? '#00BBFF66' : '#1a1a2e'}`,
-      }}
-    >
-      {jacketUrl ? (
-        <img src={jacketUrl} alt="" className="w-full aspect-square object-cover" />
-      ) : (
-        <div className="w-full aspect-square flex items-center justify-center" style={{ background: '#151528' }}>
-          <span className="text-3xl" style={{ color: '#334' }}>♪</span>
+    chart?: Chart;
+  }> = ({ title, artist, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, actions, chart }) => {
+    const radar = useMemo(() => (isSelected && chart ? computeRadar(chart) : null), [isSelected, chart]);
+    const accent = isSelected ? getDiffColor(difficulties[selectedDiff]?.diff || 'NOV') : '#00BBFF';
+    // Intermittent fade for radar overlay (3s cycle: 1s in, 1s hold, 1s out, 1s gone)
+    const [radarVisible, setRadarVisible] = React.useState(false);
+    useEffect(() => {
+      if (!radar) { setRadarVisible(false); return; }
+      let cancelled = false;
+      const tick = () => {
+        if (cancelled) return;
+        setRadarVisible(v => !v);
+      };
+      // Start hidden, fade in after a short delay
+      setRadarVisible(false);
+      const t0 = window.setTimeout(() => setRadarVisible(true), 300);
+      const id = window.setInterval(tick, 2200);
+      return () => { cancelled = true; clearTimeout(t0); clearInterval(id); };
+    }, [radar]);
+
+    return (
+      <div
+        onClick={onSelect}
+        role="button" tabIndex={0}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(); } }}
+        className="text-left rounded-lg overflow-hidden transition-all flex flex-col cursor-pointer"
+        style={{
+          background: isSelected ? 'rgba(0, 187, 255, 0.15)' : 'rgba(20, 20, 40, 0.6)',
+          border: `2px solid ${isSelected ? '#00BBFF66' : '#1a1a2e'}`,
+        }}
+      >
+        <div className="relative w-full aspect-square">
+          {jacketUrl ? (
+            <img src={jacketUrl} alt="" className="w-full h-full object-cover" />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center" style={{ background: '#151528' }}>
+              <span className="text-3xl" style={{ color: '#334' }}>♪</span>
+            </div>
+          )}
+          {radar && (
+            <div
+              className="absolute inset-0 flex items-center justify-center pointer-events-none"
+              style={{
+                background: 'rgba(6, 8, 18, 0.72)',
+                opacity: radarVisible ? 1 : 0,
+                transition: 'opacity 900ms ease-in-out',
+              }}
+            >
+              <RadarChart profile={radar} size={Math.min(180, 200)} color={accent} noLabels />
+            </div>
+          )}
         </div>
-      )}
-      <div className="p-2.5">
-        <div className="font-bold text-white text-xs truncate">{title}</div>
-        <div className="text-[10px] mt-0.5 truncate" style={{ color: '#889' }}>{artist}</div>
-        <div className="mt-1.5">
-          {renderDiffPills(difficulties, selectedDiff, onSelectDiff)}
-        </div>
-        {isSelected && actions && (
-          <div className="mt-2 pt-2 border-t border-white/5" onClick={e => e.stopPropagation()}>
-            {actions}
+        <div className="p-2.5">
+          <div className="font-bold text-white text-xs truncate">{title}</div>
+          <div className="text-[10px] mt-0.5 truncate" style={{ color: '#889' }}>{artist}</div>
+          <div className="mt-1.5">
+            {renderDiffPills(difficulties, selectedDiff, onSelectDiff)}
           </div>
-        )}
+          {isSelected && actions && (
+            <div className="mt-2 pt-2 border-t border-white/5" onClick={e => e.stopPropagation()}>
+              {actions}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   // Track which chart is being downloaded for the loading overlay
   const downloadingChart = ksmDownloading
