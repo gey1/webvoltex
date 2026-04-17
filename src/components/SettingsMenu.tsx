@@ -1037,6 +1037,12 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
               </div>
               <Slider value={[settings.inputOffset]} min={-100} max={100} step={1} onValueChange={([v]) => updateSetting('inputOffset', v)} />
               <div className="flex items-center justify-between mb-2 mt-6">
+                <span className="text-sm" style={{ color: '#AAB' }}>Laser Offset</span>
+                <span className="text-sm font-mono" style={{ color: '#FF00AA' }}>{settings.laserOffset}ms</span>
+              </div>
+              <Slider value={[settings.laserOffset]} min={-200} max={200} step={1} onValueChange={([v]) => updateSetting('laserOffset', v)} />
+              <p className="text-[10px] mt-1" style={{ color: '#445' }}>Independent timing offset applied only to lasers</p>
+              <div className="flex items-center justify-between mb-2 mt-6">
                 <span className="text-sm" style={{ color: '#AAB' }}>Visual Offset</span>
                 <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{settings.visualOffset}ms</span>
               </div>
