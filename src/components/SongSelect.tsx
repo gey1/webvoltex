@@ -590,11 +590,7 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
     });
   }
   for (const g of map.values()) {
-    g.difficulties.sort((a, b) => {
-      const ia = DIFF_ORDER.indexOf(a.diff.toUpperCase());
-      const ib = DIFF_ORDER.indexOf(b.diff.toUpperCase());
-      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-    });
+    g.difficulties.sort((a, b) => diffRank(a.diff) - diffRank(b.diff));
   }
   return Array.from(map.values());
 }
@@ -710,21 +706,18 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
 
     // Process each directory group
     for (const [, bucket] of dirMap) {
-      // Pick best jacket: prefer files named "jacket" or the first image
-      let jacketFile: File | null = null;
-      for (const img of bucket.jacketFiles) {
-        if (img.name.toLowerCase().includes('jacket') || img.name.toLowerCase().includes('jk_')) {
-          jacketFile = img;
-          break;
-        }
-      }
-      if (!jacketFile && bucket.jacketFiles.length > 0) jacketFile = bucket.jacketFiles[0];
-      const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
-
+      // Per-difficulty jacket selection happens later, per-ksh.
       for (const kshFile of bucket.kshFiles) {
         const content = await kshFile.text();
         try {
           const chart = parseKSH(content);
+          // Difficulty fallback: if missing in meta, infer from filename.
+          const fileDiff = diffFromFilename(kshFile.name);
+          if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV')) {
+            chart.meta.difficulty = fileDiff;
+          }
+          const jacketFile = pickJacketForDifficulty(bucket.jacketFiles, chart.meta.difficulty);
+          const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
           setCharts(prev => [...prev, {
             chart, audioFile: bucket.audioFile, fileName: kshFile.name,
             source: 'local', kshContent: content, jacketUrl,
