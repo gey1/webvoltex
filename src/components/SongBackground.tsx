@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { loadSettings } from '@/lib/settings';
 
 export type BgTheme = 'forest' | 'tunnel' | 'sea' | 'stadium' | 'horizon';
 
