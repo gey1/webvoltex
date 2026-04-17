@@ -270,12 +270,37 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
       sea.addColorStop(1, '#031a2e');
       ctx.fillStyle = sea;
       ctx.fillRect(0, horizonY, w, h - horizonY);
-      // Sun glare on horizon
-      const glare = ctx.createRadialGradient(w / 2, horizonY, 5, w / 2, horizonY, w * 0.4);
-      glare.addColorStop(0, 'rgba(255, 230, 180, 0.5)');
+      // Small sun resting on the horizon
+      const sunCx = w / 2;
+      const sunR = Math.max(28, Math.min(w, h) * 0.05);
+      // Wide warm glare halo
+      const glare = ctx.createRadialGradient(sunCx, horizonY, sunR * 0.5, sunCx, horizonY, w * 0.45);
+      glare.addColorStop(0, 'rgba(255, 220, 160, 0.55)');
+      glare.addColorStop(0.4, 'rgba(255, 180, 120, 0.18)');
       glare.addColorStop(1, 'transparent');
       ctx.fillStyle = glare;
       ctx.fillRect(0, 0, w, h);
+      // Sun disk (clipped to above horizon so it "rests" on the line)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, w, horizonY);
+      ctx.clip();
+      const disk = ctx.createRadialGradient(sunCx, horizonY, 0, sunCx, horizonY, sunR);
+      disk.addColorStop(0, 'rgba(255, 245, 210, 1)');
+      disk.addColorStop(0.6, 'rgba(255, 200, 130, 0.95)');
+      disk.addColorStop(1, 'rgba(255, 150, 90, 0)');
+      ctx.fillStyle = disk;
+      ctx.beginPath();
+      ctx.arc(sunCx, horizonY, sunR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // Sun reflection streak on water
+      const refl = ctx.createLinearGradient(0, horizonY, 0, h);
+      refl.addColorStop(0, 'rgba(255, 220, 160, 0.45)');
+      refl.addColorStop(0.5, 'rgba(255, 180, 120, 0.12)');
+      refl.addColorStop(1, 'transparent');
+      ctx.fillStyle = refl;
+      ctx.fillRect(sunCx - sunR * 1.2, horizonY, sunR * 2.4, (h - horizonY) * 0.5);
       // Animated rolling wave bands — INDEPENDENT of BPM, fast constant roll
       const waveRate = 0.0018; // constant fast roll
       for (let i = 0; i < 18; i++) {
