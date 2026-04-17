@@ -370,28 +370,52 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     ctx.fillRect(TRACK_X + TRACK_W - LANE_W, 0, LANE_W, HW_H);
     ctx.globalAlpha = 1;
 
-    // ─── Barlines (measure lines + beat lines) ───
-    if (chart.bpmChanges.length > 0) {
-      const bpm = getCurrentBPM(currentTime);
-      const beatInterval = 60000 / bpm;
-      const firstBeat = Math.floor((currentTime) / beatInterval) * beatInterval;
+    // ─── Barlines (measure lines + beat sublines) ───
+    // Drive from chart.bars (authoritative measure starts) so BPM changes and
+    // non-4/4 time signatures don't make beats drift in/out as time advances.
+    if (chart.bars && chart.bars.length > 0) {
+      const bars = chart.bars;
+      const tMin = currentTime - 60; // small lead so lines at judge don't pop
+      const tMax = currentTime + VISIBLE_MS + 60;
 
-      for (let t = firstBeat - beatInterval; t <= currentTime + VISIBLE_MS + beatInterval; t += beatInterval) {
-        const y = yFor(t);
-        if (y < -10 || y > HW_H) continue;
+      // Find first bar index that could be visible (bar end >= tMin).
+      let i = 0;
+      while (i < bars.length - 1 && bars[i + 1] < tMin) i++;
 
-        const beatInMeasure = Math.round(t / beatInterval) % 4;
-        if (beatInMeasure === 0) {
+      for (; i < bars.length; i++) {
+        const bStart = bars[i];
+        if (bStart > tMax) break;
+        const bEnd = i + 1 < bars.length
+          ? bars[i + 1]
+          : bStart + (bars[i] - (bars[i - 1] ?? bars[i])); // fallback to prev measure length
+        const measureMs = Math.max(1, bEnd - bStart);
+
+        // Measure line
+        const yM = yFor(bStart);
+        if (yM >= -2 && yM <= HW_H) {
           ctx.strokeStyle = 'rgba(200, 200, 255, 0.5)';
           ctx.lineWidth = 2;
-        } else {
-          ctx.strokeStyle = 'rgba(40, 40, 80, 0.35)';
-          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(TRACK_X, yM);
+          ctx.lineTo(TRACK_X + TRACK_W, yM);
+          ctx.stroke();
         }
-        ctx.beginPath();
-        ctx.moveTo(TRACK_X, y);
-        ctx.lineTo(TRACK_X + TRACK_W, y);
-        ctx.stroke();
+
+        // Beat sublines: subdivide measure into quarters of the local BPM.
+        const bpmAtBar = getCurrentBPM(bStart);
+        const beatMs = 60000 / bpmAtBar;
+        const subdivisions = Math.max(1, Math.round(measureMs / beatMs));
+        ctx.strokeStyle = 'rgba(40, 40, 80, 0.35)';
+        ctx.lineWidth = 1;
+        for (let k = 1; k < subdivisions; k++) {
+          const t = bStart + (measureMs * k) / subdivisions;
+          const y = yFor(t);
+          if (y < -2 || y > HW_H) continue;
+          ctx.beginPath();
+          ctx.moveTo(TRACK_X, y);
+          ctx.lineTo(TRACK_X + TRACK_W, y);
+          ctx.stroke();
+        }
       }
     }
 
