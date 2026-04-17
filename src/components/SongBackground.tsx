@@ -818,7 +818,7 @@ function drawStadium(
   }
 
   // Bowl tiers — concave U arcs curving down toward viewer
-  const tierTop = fieldBot;
+  const tierTop = stageBot;
   const tierBottom = h;
   const tierH = tierBottom - tierTop;
   const numRows = 10;
