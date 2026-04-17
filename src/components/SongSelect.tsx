@@ -1218,15 +1218,17 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                       const selChart = g.difficulties[dIdx].chart;
                       return (
                         <div className="flex gap-2 mt-4">
-                          <Button onClick={() => {
+                          <Button onClick={async () => {
                             const chart = parseCloudChart(selChart);
-                            onStartGame(chart, null, selChart.id, selChart.jacket_url || undefined);
+                            const audio = await getCloudChartAudio(selChart.id);
+                            onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
                           }} className="flex-1 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
                             START GAME
                           </Button>
-                          <Button onClick={() => {
+                          <Button onClick={async () => {
                             const chart = parseCloudChart(selChart);
-                            onStartGame(chart, null, selChart.id, selChart.jacket_url || undefined, true);
+                            const audio = await getCloudChartAudio(selChart.id);
+                            onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
                           }} className="px-4 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
                             PRACTICE
                           </Button>
@@ -1312,7 +1314,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                         PRACTICE
                       </Button>
                       {user && sel.kshContent && (
-                        <Button onClick={() => handleSaveToCloud(sel.kshContent!, sel.chart, undefined, sel.jacketUrl)}
+                        <Button onClick={() => handleSaveToCloud(sel.kshContent!, sel.chart, undefined, sel.jacketUrl, sel.audioFile)}
                           disabled={cloudSaving} className="px-4 py-3" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
                           {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                         </Button>
