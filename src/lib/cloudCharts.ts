@@ -14,6 +14,7 @@ export interface CloudChart {
   jacket_url: string | null;
   source_url: string | null;
   note_count: number;
+  audio_data?: string | null;
   created_at: string;
   updated_at: string;
   // Joined score data (best)
