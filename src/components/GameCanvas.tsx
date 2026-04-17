@@ -102,10 +102,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
   // Base design dimensions — USC-style 6-column layout
   // Total track = 6 units: [laser lane][4 BT lanes][laser lane]
-  const HW_W = 380;
-  const HW_H = 2400; // Tall highway — longer = more notes visible ahead
-  const TRACK_X = 10; // Left edge of full track (including laser lanes)
+  // LASER_OVERFLOW reserves horizontal margin so wide lasers (laserrange_l/r=2x)
+  // can extend past the visible track edges without being clipped by the canvas.
+  const LASER_OVERFLOW = 180; // ~3 lane widths each side; covers wide=2 + body half
+  const TRACK_X = 10 + LASER_OVERFLOW; // Left edge of full track
   const TRACK_W = 360; // Full track width (6 columns)
+  const HW_W = 380 + LASER_OVERFLOW * 2;
+  const HW_H = 2400; // Tall highway — longer = more notes visible ahead
   const LANE_W = TRACK_W / 6; // Width of one column (1/6 of track)
   const HIGHWAY_X = TRACK_X + LANE_W; // Left edge of BT area (inside laser lanes)
   const HIGHWAY_W = LANE_W * 4; // BT area width (4 columns)
