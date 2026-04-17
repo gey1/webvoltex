@@ -46,6 +46,8 @@ export interface GameState {
   earlyCount: number;
   lateCount: number;
   timingDeviations: number[]; // all timing deviations in ms for mean calculation
+  // USC-style hold tick accumulators per note index (ms accumulated since last tick)
+  holdTickAccum: Map<number, number>;
 }
 
 // SDVX timing windows (ms)
@@ -144,6 +146,7 @@ export function createInitialState(gaugeType: GaugeType = 'EFFECTIVE'): GameStat
     earlyCount: 0,
     lateCount: 0,
     timingDeviations: [],
+    holdTickAccum: new Map(),
   };
 }
 
@@ -431,5 +434,88 @@ export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 
   newState.exScore = calculateExScore(newState);
   newState.score = calculateScore(newState, getTotalObjects(newState));
 
+  return newState;
+}
+
+/**
+ * USC-style hold tick scoring for BT/FX longs.
+ * While the player holds the correct lane within the long's duration, award
+ * one CRITICAL tick every HOLD_TICK_MS. If not held during the active window,
+ * award an ERROR tick at the same cadence (combo-breaking).
+ * Each tick acts like a chip judgment for score/EX/gauge purposes.
+ */
+const HOLD_TICK_MS = 50; // ~20 ticks/sec — close to USC's per-beat tick density at common BPMs
+
+export function processHoldTicks(
+  state: GameState,
+  chart: Chart,
+  currentTime: number,
+  dt: number // seconds
+): GameState {
+  let newState = state;
+  let dirty = false;
+  const dtMs = dt * 1000;
+
+  for (let i = 0; i < chart.notes.length; i++) {
+    const note = chart.notes[i];
+    if (note.duration <= 0) continue;
+    const start = note.time;
+    const end = note.time + note.duration;
+    // Only process while inside the long's body, slightly trimmed at the edges
+    // so the head chip judgment for BT longs handles the entry, and the very
+    // last few ms aren't double-counted.
+    const tickStart = start + 20;
+    const tickEnd = end - 20;
+    if (currentTime < tickStart || currentTime > tickEnd) {
+      // outside body — clear any accumulator so re-grabs start fresh
+      if (state.holdTickAccum.has(i)) {
+        if (!dirty) { newState = { ...state, holdTickAccum: new Map(state.holdTickAccum) }; dirty = true; }
+        newState.holdTickAccum.delete(i);
+      }
+      continue;
+    }
+
+    const isHeld = state.activeHolds.has(note.lane);
+
+    if (!dirty) {
+      newState = {
+        ...state,
+        holdTickAccum: new Map(state.holdTickAccum),
+        judgments: { ...state.judgments },
+        longJudgments: { ...state.longJudgments },
+      };
+      dirty = true;
+    }
+
+    const prev = newState.holdTickAccum.get(i) ?? 0;
+    let acc = prev + dtMs;
+    while (acc >= HOLD_TICK_MS) {
+      acc -= HOLD_TICK_MS;
+      const judgment: Judgment = isHeld ? 'CRITICAL' : 'ERROR';
+      newState.judgments[judgment]++;
+      newState.longJudgments[judgment]++;
+      if (judgment === 'ERROR') {
+        newState.combo = 0;
+        // Smaller per-tick gauge loss (use hold loss but scale down)
+        const rules = getGaugeRules(newState.gaugeType);
+        let loss = rules.errorHoldLoss * 0.4;
+        if (rules.reducedBelow30 && newState.gauge < 30) loss *= 0.5;
+        newState.gauge = Math.max(0, newState.gauge - loss);
+      } else {
+        newState.combo = (newState.combo || 0) + 1;
+        newState.maxCombo = Math.max(newState.maxCombo, newState.combo);
+        const rules = getGaugeRules(newState.gaugeType);
+        const gain = rules.chipGain(0) * 0.5; // smaller per-tick gain
+        if (gain > 0) newState.gauge = Math.min(100, newState.gauge + gain);
+      }
+      newState.lastJudgment = { judgment, note, time: currentTime, lane: note.lane };
+    }
+    newState.holdTickAccum.set(i, acc);
+  }
+
+  if (dirty) {
+    newState.exScore = calculateExScore(newState);
+    newState.score = calculateScore(newState, getTotalObjects(newState));
+  }
   return newState;
 }

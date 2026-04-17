@@ -1,14 +1,15 @@
-import React, { useRef, useEffect, useCallback, useState } from 'react';
+import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { Chart, Note, LaserSegment } from '@/lib/kshParser';
 import {
   GameState, createInitialState, processInput, processMisses,
   calculateScore, calculateExScore, getGrade, getTotalObjects, TIMING_WINDOWS,
-  applyLaserJudgment
+  applyLaserJudgment, processHoldTicks
 } from '@/lib/gameEngine';
 import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform, LaserRollState, createLaserRollState, updateLaserRoll, groupEventsByType, EventsByType } from '@/lib/cameraController';
 import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
+import SongBackground, { pickTheme } from './SongBackground';
 
 const JUDGMENT_COLORS: Record<string, string> = {
   'S-CRITICAL': '#FFFF00', 'CRITICAL': '#FFD700', 'NEAR': '#AA88FF', 'ERROR': '#FF2222',
@@ -129,14 +130,61 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     return bpm;
   }, [chart.bpmChanges]);
 
-  const getScrollSpeed = useCallback((currentTime: number) => {
+  // Precomputed cumulative beats at each BPM-change boundary so we can convert
+  // any chart time → "absolute beats" in O(log N). Used for BPM-aware lane
+  // speed: distance between two times in pixels = (beats(b) - beats(a)) * pxPerBeat.
+  const bpmTimeline = useMemo(() => {
+    const sorted = [...chart.bpmChanges].sort((a, b) => a.time - b.time);
+    if (sorted.length === 0 || sorted[0].time > 0) {
+      sorted.unshift({ time: 0, bpm: parseFloat(chart.meta.bpm) || 120 });
+    }
+    const beatsAt: number[] = [0];
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      const dtMs = sorted[i].time - prev.time;
+      beatsAt.push(beatsAt[i - 1] + (dtMs * prev.bpm) / 60000);
+    }
+    return { changes: sorted, beatsAt };
+  }, [chart.bpmChanges, chart.meta.bpm]);
+
+  const beatsAt = useCallback((time: number): number => {
+    const { changes, beatsAt: cumul } = bpmTimeline;
+    // binary search for last change with time <= t
+    let lo = 0, hi = changes.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (changes[mid].time <= time) lo = mid; else hi = mid - 1;
+    }
+    const c = changes[lo];
+    return cumul[lo] + ((time - c.time) * c.bpm) / 60000;
+  }, [bpmTimeline]);
+
+  // Pixels per beat (constant regardless of BPM — that's the whole point of
+  // BPM-aware scrolling). At ss=1, 120 BPM, this matches the legacy 0.8 px/ms.
+  const getPxPerBeat = useCallback((): number => {
+    return 400 * settingsRef.current.scrollSpeed;
+  }, []);
+
+  // Returns the y-coordinate on the highway for a given chart time, relative
+  // to the current playback time. BPM-aware: zones with higher BPM render
+  // notes farther apart in pixels, so visual density tracks musical density
+  // and BPM changes don't desync notes from audio.
+  const timeToY = useCallback((noteTime: number, currentTime: number): number => {
     const settings = settingsRef.current;
     if (settings.laneSpeedType === 'CONSTANT') {
-      return 0.8 * settings.scrollSpeed;
+      // Constant pixels/ms — ignores BPM entirely
+      return JUDGE_Y - (noteTime - currentTime) * 0.8 * settings.scrollSpeed;
     }
+    return JUDGE_Y - (beatsAt(noteTime) - beatsAt(currentTime)) * getPxPerBeat();
+  }, [beatsAt, getPxPerBeat]);
+
+  // Approximate pixels/ms at currentTime (used to compute VISIBLE_MS bound).
+  const getApproxPxPerMs = useCallback((currentTime: number): number => {
+    const settings = settingsRef.current;
+    if (settings.laneSpeedType === 'CONSTANT') return 0.8 * settings.scrollSpeed;
     const bpm = getCurrentBPM(currentTime);
-    return 0.8 * settings.scrollSpeed * (bpm / 120);
-  }, [getCurrentBPM]);
+    return (getPxPerBeat() * bpm) / 60000;
+  }, [getCurrentBPM, getPxPerBeat]);
 
   // BT lanes (0-3) sit within HIGHWAY area; FX lanes (4-5) span 2 BT lanes each
   const getLaneX = (lane: number): number => {
@@ -171,9 +219,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
   const renderHighway = useCallback((ctx: CanvasRenderingContext2D, currentTime: number) => {
     const state = stateRef.current;
     const laserState = laserStateRef.current;
-    const scrollSpeed = getScrollSpeed(currentTime);
-    const VISIBLE_MS = JUDGE_Y / scrollSpeed;
+    const pxPerMs = getApproxPxPerMs(currentTime);
+    const VISIBLE_MS = JUDGE_Y / Math.max(pxPerMs, 0.0001);
     const settings = settingsRef.current;
+    // Local helper so all per-object Y math goes through BPM-aware mapping
+    const yFor = (t: number) => timeToY(t, currentTime);
 
     // Background
     ctx.fillStyle = '#06060e';
@@ -202,7 +252,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const firstBeat = Math.floor((currentTime) / beatInterval) * beatInterval;
 
       for (let t = firstBeat - beatInterval; t <= currentTime + VISIBLE_MS + beatInterval; t += beatInterval) {
-        const y = JUDGE_Y - (t - currentTime) * scrollSpeed;
+        const y = yFor(t);
         if (y < -10 || y > HW_H) continue;
 
         const beatInMeasure = Math.round(t / beatInterval) % 4;
@@ -247,6 +297,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
+    // Slam detection — USC: time between points <= some threshold (≤1/32 beat)
+    // Using a fixed 60ms window matches the SDVX feel; also ensures any pair
+    // that is musically a slam gets flagged regardless of BPM.
+    const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
+      const timeDiff = b.time - a.time;
+      const valueDiff = Math.abs(b.value - a.value);
+      return timeDiff <= 60 && valueDiff > 0.05;
+    };
+
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
     ctx.save();
     ctx.beginPath();
@@ -256,56 +315,61 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       if (laser.points.length < 2) continue;
       const color = laser.side === 0 ? '#00BBFF' : '#FF00AA';
       const isHit = laserState.laserHit[laser.side];
-      const HW = LASER_BODY_HALF_W; // Fixed horizontal half-width
+      const HW = LASER_BODY_HALF_W;
+      const SLAM_BODY_H = 8;
 
-      // Helper: detect slam segments
-      const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
-        const timeDiff = b.time - a.time;
-        const valueDiff = Math.abs(b.value - a.value);
-        return timeDiff <= 130 && valueDiff > 0.1;
-      };
-
-      const SLAM_BODY_H = 6;
-      const SLAM_OVERLAY_H = 8;
-
-      // --- Body fill: USC uses simple quads with fixed horizontal width ---
+      // --- Body fill ---
+      // Slams render as flat perpendicular bars at the slam's start time.
+      // Sweep segments render as connecting quads. When a slam is followed
+      // by another slam (no sweep between), we still render each as its own
+      // perpendicular bar — we explicitly DO NOT smooth between them.
       ctx.globalAlpha = isHit ? 0.45 : 0.25;
       ctx.fillStyle = color;
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
-        const yA = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
-        const yB = JUDGE_Y - (b.time - currentTime) * scrollSpeed;
+        const yA = yFor(a.time);
+        const yB = yFor(b.time);
         if (yA < -100 && yB < -100) continue;
         if (yA > HW_H + 100 && yB > HW_H + 100) continue;
 
         if (isSlam(a, b)) {
-          // Slam body: horizontal bar between endpoints
+          // Perpendicular slam bar — instant horizontal motion at yA
           const xA = laserToX(a.value);
           const xB = laserToX(b.value);
           const minX = Math.min(xA, xB) - HW;
           const maxX = Math.max(xA, xB) + HW;
           ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
+
+          // If the NEXT segment is a sweep (not another slam), draw a vertical
+          // connector from the slam end x to the next sweep's start x at the
+          // slam's y. If next is also a slam, skip — each slam is independent.
+          const next = laser.points[i + 2];
+          if (next && !isSlam(b, next)) {
+            // Vertical connector at xB from slam y down to next sweep
+            const xNext = laserToX(b.value);
+            // Quad from (xNext - HW, yA) to (xNext + HW, yA) is already part of slam body
+            // The sweep quad starting at b will pick up from yB onwards.
+          }
         } else {
-          // Normal segment: quad with fixed horizontal offset (like USC)
-          // Bottom = point a (closer to judge), Top = point b (further)
+          // Normal sweep segment quad with fixed horizontal half-width
           const xA = laserToX(a.value);
           const xB = laserToX(b.value);
           ctx.beginPath();
-          ctx.moveTo(xA - HW, yA); // bottom-left
-          ctx.lineTo(xA + HW, yA); // bottom-right
-          ctx.lineTo(xB + HW, yB); // top-right
-          ctx.lineTo(xB - HW, yB); // top-left
+          ctx.moveTo(xA - HW, yA);
+          ctx.lineTo(xA + HW, yA);
+          ctx.lineTo(xB + HW, yB);
+          ctx.lineTo(xB - HW, yB);
           ctx.closePath();
           ctx.fill();
         }
       }
 
-      // End/start caps
+      // End/start caps for non-slam endpoints
       {
         const lastPt = laser.points[laser.points.length - 1];
         const prevPt = laser.points[laser.points.length - 2];
         if (!isSlam(prevPt, lastPt)) {
-          const yEnd = JUDGE_Y - (lastPt.time - currentTime) * scrollSpeed;
+          const yEnd = yFor(lastPt.time);
           if (yEnd > -100 && yEnd < HW_H + 100) {
             const xEnd = laserToX(lastPt.value);
             ctx.fillRect(xEnd - HW, yEnd - 4, HW * 2, 8);
@@ -314,7 +378,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         const firstPt = laser.points[0];
         const nextPt = laser.points[1];
         if (!isSlam(firstPt, nextPt)) {
-          const yStart = JUDGE_Y - (firstPt.time - currentTime) * scrollSpeed;
+          const yStart = yFor(firstPt.time);
           if (yStart > -100 && yStart < HW_H + 100) {
             const xStart = laserToX(firstPt.value);
             ctx.fillRect(xStart - HW, yStart - 4, HW * 2, 8);
@@ -323,67 +387,90 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       }
 
       // --- Center line ---
+      // Sweep segments are stroked smoothly. Slam segments are stroked as a
+      // perpendicular bar (horizontal line at yA). Adjacent slams are NOT
+      // joined — break the path between two slams or between a slam and the
+      // next sweep so no diagonal smoothing occurs across a slam.
       ctx.globalAlpha = isHit ? 0.9 : 0.65;
       ctx.strokeStyle = color;
       ctx.lineWidth = isHit ? 3 : 2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      let started = false;
+      ctx.lineCap = 'butt';
+      ctx.lineJoin = 'miter';
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
-        const yA = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
-        const yB = JUDGE_Y - (b.time - currentTime) * scrollSpeed;
-        if (yA < -100 && yB < -100) { started = false; continue; }
-        if (yA > HW_H + 100 && yB > HW_H + 100) { started = false; continue; }
-
+        const yA = yFor(a.time);
+        const yB = yFor(b.time);
+        if (yA < -100 && yB < -100) continue;
+        if (yA > HW_H + 100 && yB > HW_H + 100) continue;
         const xA = laserToX(a.value);
         const xB = laserToX(b.value);
+
+        ctx.beginPath();
         if (isSlam(a, b)) {
-          if (!started) { ctx.moveTo(xA, yA); started = true; } else ctx.lineTo(xA, yA);
-          ctx.lineTo(xB, yB);
+          // Horizontal perpendicular line at yA
+          ctx.moveTo(xA, yA);
+          ctx.lineTo(xB, yA);
         } else {
-          if (!started) { ctx.moveTo(xA, yA); started = true; } else ctx.lineTo(xA, yA);
+          // Sweep — diagonal line from (xA,yA) to (xB,yB)
+          ctx.moveTo(xA, yA);
           ctx.lineTo(xB, yB);
         }
+        ctx.stroke();
       }
-      ctx.stroke();
 
-      // --- Slam overlays ---
+      // --- Slam direction arrow (no white flash overlay) ---
       for (let i = 0; i < laser.points.length - 1; i++) {
         const a = laser.points[i], b = laser.points[i + 1];
         if (!isSlam(a, b)) continue;
-        const y = JUDGE_Y - (a.time - currentTime) * scrollSpeed;
+        const y = yFor(a.time);
         if (y < -50 || y > HW_H + 50) continue;
         const xA = laserToX(a.value);
         const xB = laserToX(b.value);
         const minX = Math.min(xA, xB) - HW;
         const maxX = Math.max(xA, xB) + HW;
-        const slamW = maxX - minX;
-
-        ctx.save();
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.9;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 8;
-        ctx.fillRect(minX - 2, y - SLAM_OVERLAY_H / 2 - 1, slamW + 4, SLAM_OVERLAY_H + 2);
-        ctx.shadowBlur = 0;
-        ctx.globalAlpha = 1.0;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(minX, y - SLAM_OVERLAY_H / 2 + 1, slamW, SLAM_OVERLAY_H - 2);
-
         const dir = b.value > a.value ? 1 : -1;
         const arrowX = dir > 0 ? maxX + 8 : minX - 8;
+        ctx.save();
         ctx.beginPath();
         ctx.moveTo(arrowX, y);
         ctx.lineTo(arrowX - dir * 10, y - 8);
         ctx.lineTo(arrowX - dir * 10, y + 8);
         ctx.closePath();
         ctx.fillStyle = color;
-        ctx.globalAlpha = 0.8;
+        ctx.globalAlpha = 0.95;
         ctx.fill();
         ctx.restore();
       }
+
+      // --- L/R entry label at start of each laser segment chain ---
+      // USC draws an "L" or "R" label with arrow at the head of every laser
+      // segment so the player knows which knob to grab.
+      const headPt = laser.points[0];
+      const headY = yFor(headPt.time);
+      if (headY > -30 && headY < HW_H && headPt.time > currentTime - 50) {
+        const headX = laserToX(headPt.value);
+        const label = laser.side === 0 ? 'L' : 'R';
+        ctx.save();
+        ctx.globalAlpha = 0.95;
+        ctx.font = 'bold 16px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 6;
+        // Place label above the laser head
+        const labelY = headY - 22;
+        ctx.fillText(label, headX, labelY);
+        // Down-arrow pointing at head
+        ctx.beginPath();
+        ctx.moveTo(headX, headY - 8);
+        ctx.lineTo(headX - 6, headY - 16);
+        ctx.lineTo(headX + 6, headY - 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
       ctx.globalAlpha = 1;
     }
     ctx.restore(); // End laser clipping region
@@ -414,9 +501,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const w = getLaneW(note.lane);
 
       if (note.duration > 0) {
-        const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
-        const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        // Clip at judgement line (don't render below it)
+        const yTop = yFor(noteEndTime);
+        const yBot = yFor(note.time);
         const cTop = Math.max(0, yTop), cBot = Math.min(JUDGE_Y, yBot);
         if (cBot <= cTop) continue;
 
@@ -438,7 +524,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         ctx.lineWidth = isHeld ? 3 : 2;
         ctx.strokeRect(x - 1, cTop, w + 2, cBot - cTop);
         if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yTop, w + 2, 6); }
-        // Glow when held
         if (isHeld) {
           ctx.save();
           ctx.shadowColor = '#FFAA44';
@@ -451,7 +536,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
           ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
         }
       } else {
-        const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
+        const y = yFor(note.time);
         if (y < -20 || y > JUDGE_Y) continue;
         ctx.fillStyle = '#FF7722';
         ctx.shadowColor = '#FF9944';
@@ -473,26 +558,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       const w = getLaneW(note.lane);
 
       if (note.duration > 0) {
-        const yTop = JUDGE_Y - (noteEndTime - currentTime) * scrollSpeed;
-        const yBot = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
-        // Clip at judgement line
+        const yTop = yFor(noteEndTime);
+        const yBot = yFor(note.time);
         const cTop = Math.max(0, yTop), cBot = Math.min(JUDGE_Y, yBot);
         if (cBot <= cTop) continue;
 
         const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
-        // Opaque BT long body
         ctx.fillStyle = isHeld ? '#C8DDFF' : '#AAB8D0';
         ctx.fillRect(x, cTop, w, cBot - cTop);
         ctx.strokeStyle = isHeld ? 'rgba(150, 200, 255, 0.9)' : 'rgba(180, 200, 230, 0.7)';
         ctx.lineWidth = 2;
         ctx.strokeRect(x, cTop, w, cBot - cTop);
-        // Top cap
         if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = '#E0EEFF'; ctx.fillRect(x, yTop, w, 5); }
-        // Inner highlight
         ctx.fillStyle = isHeld ? 'rgba(200, 230, 255, 0.3)' : 'rgba(200, 220, 240, 0.15)';
         ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
       } else {
-        const y = JUDGE_Y - (note.time - currentTime) * scrollSpeed;
+        const y = yFor(note.time);
         if (y < -20 || y > JUDGE_Y) continue;
         ctx.fillStyle = '#E8F0FF';
         ctx.shadowColor = '#5588FF';
@@ -595,7 +676,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
       ctx.fillText('CHAIN', TRACK_X + TRACK_W / 2, JUDGE_Y - 25);
       ctx.shadowBlur = 0;
     }
-  }, [chart, getScrollSpeed, getCurrentBPM]);
+  }, [chart, timeToY, getApproxPxPerMs, getCurrentBPM]);
 
   // ─── HUD RENDERING (flat overlay — SDVX EXCEED GEAR layout) ───
   const renderHUD = useCallback((ctx: CanvasRenderingContext2D, currentTime: number) => {
@@ -778,6 +859,60 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     ctx.fillStyle = grade === 'S' ? '#FFD700' : grade.startsWith('A') ? '#FF8800' : '#AABBCC';
     ctx.fillText(grade, RP, HUD_H - 40);
 
+    // ─── INCOMING LASER INDICATORS (USC-style) ───
+    // For each side, if a laser is about to start within the next ~1500ms and
+    // none is currently active, draw a flashing arrow on the corresponding
+    // edge of the HUD pointing toward the highway.
+    const laserState = laserStateRef.current;
+    const INCOMING_WINDOW_MS = 1500;
+    for (let side = 0; side < 2; side++) {
+      if (laserState.laserActive[side]) continue;
+      // Find the next laser start time on this side
+      let nextStart = Infinity;
+      for (const laser of chart.lasers) {
+        if (laser.side !== side || laser.points.length === 0) continue;
+        const startT = laser.points[0].time;
+        if (startT > currentTime && startT < nextStart) nextStart = startT;
+      }
+      const dt = nextStart - currentTime;
+      if (dt < 0 || dt > INCOMING_WINDOW_MS) continue;
+      const intensity = 1 - dt / INCOMING_WINDOW_MS; // 0→1 as it gets closer
+      const flash = 0.5 + 0.5 * Math.sin(currentTime / 80);
+      const alpha = Math.min(1, 0.4 + intensity * 0.6) * (0.6 + 0.4 * flash);
+      const color = side === 0 ? '#00BBFF' : '#FF00AA';
+      const cy = HUD_H * 0.55;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 12;
+      if (side === 0) {
+        // Left edge — arrow pointing right (toward highway)
+        const ex = 8;
+        ctx.beginPath();
+        ctx.moveTo(ex, cy);
+        ctx.lineTo(ex + 22, cy - 14);
+        ctx.lineTo(ex + 22, cy + 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = 'bold 14px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('L', ex + 4, cy + 5);
+      } else {
+        const ex = HUD_W - 8;
+        ctx.beginPath();
+        ctx.moveTo(ex, cy);
+        ctx.lineTo(ex - 22, cy - 14);
+        ctx.lineTo(ex - 22, cy + 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.font = 'bold 14px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText('R', ex - 4, cy + 5);
+      }
+      ctx.restore();
+    }
+
     ctx.restore();
   }, [chart, getCurrentBPM]);
 
@@ -869,6 +1004,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
         stateRef.current = applyLaserJudgment(stateRef.current, newLaserState.laserHit[side], dt);
       }
     }
+
+    // Autoplay BT/FX holds: keep all currently-active longs in activeHolds
+    // so the hold-tick scorer scores them as held.
+    if (settings.autoPlayLasers) {
+      // (re-using autoPlayLasers as global autoplay toggle for holds too)
+      const holds = new Set(stateRef.current.activeHolds);
+      for (const note of chart.notes) {
+        if (note.duration <= 0) continue;
+        if (currentTime >= note.time && currentTime <= note.time + note.duration) {
+          holds.add(note.lane);
+        }
+      }
+      stateRef.current = { ...stateRef.current, activeHolds: holds };
+    }
+
+    // USC-style hold tick scoring for BT/FX longs
+    stateRef.current = processHoldTicks(stateRef.current, chart, currentTime, dt);
+
     inputManagerRef.current?.pollGamepad();
     render();
 
@@ -1025,8 +1178,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
     };
   }, [audioFile, gameLoop]);
 
+  // Background theme picked from KSH `bg` field, falling back to deterministic random
+  const bgTheme = useMemo(() => {
+    const seed = `${chart.meta.title}|${chart.meta.artist}|${chart.meta.difficulty}`;
+    return pickTheme(chart.meta.bg, seed);
+  }, [chart.meta.bg, chart.meta.title, chart.meta.artist, chart.meta.difficulty]);
+
+  const getBgSpeed = useCallback(() => {
+    // Speed factor proportional to current scroll rate (BPM × hispeed).
+    const ct = getCurrentTime();
+    const bpm = getCurrentBPM(ct);
+    return (bpm / 120) * (settingsRef.current.scrollSpeed || 1);
+  }, [getCurrentBPM, getCurrentTime]);
+
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden" style={{ background: '#06060e' }}>
+    <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
+      <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} />
       <div
         ref={wrapperRef}
         className="relative"
@@ -1035,6 +1202,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
           height: HUD_H,
           transform: `scale(${scale})`,
           transformOrigin: 'center center',
+          zIndex: 1,
         }}
       >
         {/* Highway layer — 3D transformed */}
