@@ -397,6 +397,28 @@ function drawForest(
 ) {
   const horizonY = h * 0.5;
   const groundH = h - horizonY;
+
+  // Central cloud above horizon — slow drift
+  const cloudT = (Date.now() / 18000) % 1;
+  const cloudCx = w * 0.5 + Math.sin(cloudT * Math.PI * 2) * w * 0.06;
+  const cloudCy = horizonY - h * 0.18;
+  const cloudR = Math.min(w, h) * 0.16;
+  const cloudGrad = ctx.createRadialGradient(cloudCx, cloudCy, cloudR * 0.2, cloudCx, cloudCy, cloudR);
+  cloudGrad.addColorStop(0, 'rgba(240, 245, 250, 0.85)');
+  cloudGrad.addColorStop(0.6, 'rgba(200, 215, 230, 0.45)');
+  cloudGrad.addColorStop(1, 'transparent');
+  ctx.fillStyle = cloudGrad;
+  // Multi-puff cloud
+  for (const [ox, oy, sx, sy] of [[-cloudR * 0.6, 8, 1, 0.7], [cloudR * 0.5, 4, 0.95, 0.75], [0, -cloudR * 0.25, 1.2, 0.85], [-cloudR * 0.2, 12, 0.8, 0.6]] as const) {
+    ctx.save();
+    ctx.translate(cloudCx + ox, cloudCy + oy);
+    ctx.scale(sx, sy);
+    ctx.beginPath();
+    ctx.arc(0, 0, cloudR * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   // Advance each row's z toward viewer
   for (const r of rows) {
     r.z += dt * 0.35 * speed;
@@ -409,37 +431,43 @@ function drawForest(
   const sorted = [...rows].sort((a, b) => a.z - b.z);
   for (const r of sorted) {
     const p = r.z; // 0=far, 1=near
-    // Perspective: y from horizon to bottom (quadratic for ground feel)
     const y = horizonY + p * p * groundH;
-    const scale = 0.05 + p * p * 1.3; // tiny in distance, huge near
+    const scale = 0.05 + p * p * 1.3;
     const treeH = scale * 220;
     const treeW = scale * 80;
-    const alpha = 0.35 + p * 0.6;
-    ctx.fillStyle = `rgba(${Math.round(10 + p * 10)}, ${Math.round(30 + p * 50)}, ${Math.round(20 + p * 25)}, ${alpha})`;
-    // Spawn trees across width using deterministic seed
-    const count = Math.max(6, Math.floor(20 - p * 10));
+    const trunkW = Math.max(2, treeW * 0.18);
+    const trunkH = Math.max(2, treeH * 0.22);
+    const alpha = 0.4 + p * 0.55;
+    const foliage = `rgba(${Math.round(10 + p * 12)}, ${Math.round(35 + p * 55)}, ${Math.round(20 + p * 28)}, ${alpha})`;
+    const trunk = `rgba(${Math.round(50 + p * 40)}, ${Math.round(28 + p * 22)}, ${Math.round(12 + p * 10)}, ${alpha})`;
+    // FEWER trees per row (was up to 20, now 4-7)
+    const count = Math.max(3, Math.floor(7 - p * 3));
     for (let i = 0; i < count; i++) {
       const sx = ((Math.sin(r.seed + i * 12.9898) * 43758.5453) % 1 + 1) % 1;
-      // Add lateral spread that grows with proximity (parallax sideways drift)
       const x = sx * w;
-      // Simple triangle/conifer shape
+      // Trunk
+      ctx.fillStyle = trunk;
+      ctx.fillRect(x - trunkW / 2, y - trunkH, trunkW, trunkH);
+      // Foliage triangle
+      ctx.fillStyle = foliage;
       ctx.beginPath();
       ctx.moveTo(x, y - treeH);
-      ctx.lineTo(x - treeW / 2, y);
-      ctx.lineTo(x + treeW / 2, y);
+      ctx.lineTo(x - treeW / 2, y - trunkH + 2);
+      ctx.lineTo(x + treeW / 2, y - trunkH + 2);
       ctx.closePath();
       ctx.fill();
-      // Second tier for fullness
+      // Upper tier for fullness
       if (p > 0.3) {
         ctx.beginPath();
         ctx.moveTo(x, y - treeH * 1.2);
-        ctx.lineTo(x - treeW * 0.4, y - treeH * 0.4);
-        ctx.lineTo(x + treeW * 0.4, y - treeH * 0.4);
+        ctx.lineTo(x - treeW * 0.4, y - treeH * 0.55);
+        ctx.lineTo(x + treeW * 0.4, y - treeH * 0.55);
         ctx.closePath();
         ctx.fill();
       }
     }
   }
+}
 }
 
 // ============== TUNNEL → FIREWORKS ==============
