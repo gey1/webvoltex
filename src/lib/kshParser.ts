@@ -31,6 +31,8 @@ export interface LaserPoint {
 export interface LaserSegment {
   points: LaserPoint[];
   side: 0 | 1; // 0=left, 1=right
+  /** Width multiplier for this segment. 1 = standard 0..1, 2 = wide -0.5..1.5 (KSH `laserrange_l/r=2x`). */
+  wide?: number;
 }
 
 export interface Chart {
