@@ -1246,7 +1246,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
         {/* Hex tab navigation with sliding underline */}
         <div className="w-full max-w-3xl mb-6">
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div className="flex gap-2 overflow-x-auto overflow-y-visible pt-3 pb-2">
             {([
               { id: 'cloud' as MenuTab, label: 'CLOUD', icon: <Cloud className="w-3.5 h-3.5" /> },
               { id: 'local' as MenuTab, label: 'LOCAL', icon: <FolderOpen className="w-3.5 h-3.5" /> },
