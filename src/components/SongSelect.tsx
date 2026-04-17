@@ -669,6 +669,21 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     finally { setCloudSaving(false); }
   };
 
+  /** Upload every difficulty in a song group together (shares audio + jacket). */
+  const handleSaveGroupToCloud = async (
+    items: { kshContent: string; chart: Chart; sourceUrl?: string; jacketUrl?: string; audioFile?: File | null }[],
+  ) => {
+    if (!user || items.length === 0) return;
+    setCloudSaving(true);
+    try {
+      for (const it of items) {
+        await saveChartToCloud(it.kshContent, it.chart, it.sourceUrl, it.jacketUrl, it.audioFile ?? null);
+      }
+      await loadCloudData();
+    } catch (err) { console.error('Failed to save group to cloud:', err); }
+    finally { setCloudSaving(false); }
+  };
+
   const handleDeleteCloud = async (id: string) => {
     await deleteCloudChart(id);
     await loadCloudData();
@@ -1320,8 +1335,20 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         PRACTICE
                       </Button>
                       {user && sel.kshContent && (
-                        <Button onClick={() => handleSaveToCloud(sel.kshContent!, sel.chart, undefined, sel.jacketUrl, sel.audioFile)}
-                          disabled={cloudSaving} className="px-4 py-3" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
+                        <Button
+                          onClick={() => handleSaveGroupToCloud(
+                            g.difficulties
+                              .filter(d => d.chart.kshContent)
+                              .map(d => ({
+                                kshContent: d.chart.kshContent!,
+                                chart: d.chart.chart,
+                                jacketUrl: d.chart.jacketUrl,
+                                audioFile: d.chart.audioFile,
+                              })),
+                          )}
+                          disabled={cloudSaving}
+                          title={`Upload all ${g.difficulties.length} difficulties to cloud`}
+                          className="px-4 py-3" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
                           {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
                         </Button>
                       )}
