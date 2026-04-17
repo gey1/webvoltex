@@ -1131,7 +1131,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     }
 
     ctx.restore();
-  }, [chart, getCurrentBPM]);
+  }, [chart, getCurrentBPM, HUD_W]);
 
   // ─── MAIN RENDER ───
   const render = useCallback(() => {
