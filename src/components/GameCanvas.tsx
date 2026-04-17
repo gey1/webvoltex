@@ -752,13 +752,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         if (cBot <= cTop) continue;
 
         const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
-        ctx.fillStyle = isHeld ? '#C8DDFF' : '#AAB8D0';
+        ctx.fillStyle = isHeld ? 'rgba(200, 221, 255, 0.75)' : 'rgba(170, 184, 208, 0.55)';
         ctx.fillRect(x, cTop, w, cBot - cTop);
-        ctx.strokeStyle = isHeld ? 'rgba(150, 200, 255, 0.9)' : 'rgba(180, 200, 230, 0.7)';
+        ctx.strokeStyle = isHeld ? 'rgba(150, 200, 255, 0.7)' : 'rgba(180, 200, 230, 0.5)';
         ctx.lineWidth = 2;
         ctx.strokeRect(x, cTop, w, cBot - cTop);
-        if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = '#E0EEFF'; ctx.fillRect(x, yTop, w, 5); }
-        ctx.fillStyle = isHeld ? 'rgba(200, 230, 255, 0.3)' : 'rgba(200, 220, 240, 0.15)';
+        if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = 'rgba(224, 238, 255, 0.85)'; ctx.fillRect(x, yTop, w, 5); }
+        ctx.fillStyle = isHeld ? 'rgba(200, 230, 255, 0.2)' : 'rgba(200, 220, 240, 0.1)';
         ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
       } else {
         const y = yFor(note.time);
