@@ -1176,6 +1176,12 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame }) => {
                           }} className="flex-1 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
                             START GAME
                           </Button>
+                          <Button onClick={() => {
+                            const chart = parseCloudChart(selChart);
+                            onStartGame(chart, null, selChart.id, selChart.jacket_url || undefined, true);
+                          }} className="px-4 py-3 font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                            PRACTICE
+                          </Button>
                           {selChart.user_id === user.id && (
                             <Button onClick={() => handleDeleteCloud(selChart.id)} className="px-4 py-3" style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}>
                               <Trash2 className="w-4 h-4" />
