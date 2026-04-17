@@ -259,7 +259,7 @@ export function parseKSH(content: string): Chart {
           const val = laserCharToValue(c);
           if (val !== null) {
             if (!activeLasers[side]) {
-              activeLasers[side] = { points: [], side: side as 0 | 1 };
+              activeLasers[side] = { points: [], side: side as 0 | 1, wide: laserRange[side] };
             }
             const prevTime = lastValueTickTime[side];
             const continuedBefore = hadContinuationSinceLastValue[side];
