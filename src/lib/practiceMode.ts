@@ -117,9 +117,9 @@ export function getStartTime(chart: Chart, s: PracticeSettings): number {
   return (chart.bars[bar] ?? 0) + s.startBarOffsetMs;
 }
 
-/** Get end time in ms (chart time). If endBar <= startBar, return Infinity. */
+/** Get end time in ms (chart time). If endBar is 0 (or ≤ startBar), play to end of chart. */
 export function getEndTime(chart: Chart, s: PracticeSettings): number {
-  if (s.endBar <= s.startBar) return Infinity;
+  if (s.endBar <= 0 || s.endBar <= s.startBar) return Infinity;
   const bar = Math.min(s.endBar, Math.max(0, chart.bars.length - 1));
   return (chart.bars[bar] ?? 0) + s.endBarOffsetMs;
 }

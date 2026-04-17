@@ -62,7 +62,7 @@ const PracticeMenu: React.FC<Props> = ({
           <div className="grid grid-cols-2 gap-2">
             <NumberRow label="Start bar" value={settings.startBar} min={0} max={maxBar}
               onChange={(v) => set('startBar', v)} />
-            <NumberRow label="End bar" value={settings.endBar} min={0} max={maxBar}
+            <NumberRow label="End bar (0 = end of song)" value={settings.endBar} min={0} max={maxBar}
               onChange={(v) => set('endBar', v)} />
             <NumberRow label="Start ±ms" value={settings.startBarOffsetMs} min={-2000} max={2000} step={10}
               onChange={(v) => set('startBarOffsetMs', v)} />
