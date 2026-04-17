@@ -536,16 +536,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, on
           ctx.fillStyle = 'rgba(255, 200, 100, 0.15)';
           ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
         }
-      } else {
-        const y = yFor(note.time);
-        if (y < -20 || y > JUDGE_Y) continue;
-        ctx.fillStyle = '#FF7722';
-        ctx.shadowColor = '#FF9944';
-        ctx.shadowBlur = 8;
-        ctx.fillRect(x, y - 6, w, 12);
-        ctx.shadowBlur = 0;
       }
     }
+
     // Pass 2: BT notes (lanes 0-3) on top
     for (let i = 0; i < chart.notes.length; i++) {
       const note = chart.notes[i];
