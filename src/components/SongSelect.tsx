@@ -1520,67 +1520,96 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
             {charts.length > 0 && (
               <>
-                {renderSearchBar(localSearch, setLocalSearch)}
-
-                <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
-                  {localGroups.map(g => {
-                    const isSelected = selectedSongKey === g.key;
-                    const dIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
-                    const sel = g.difficulties[dIdx].chart;
-                    const actions = (
-                      <div className="flex gap-2">
-                        <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl)}
-                          className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
-                          START
-                        </Button>
-                        <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true)}
-                          className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
-                          PRACTICE
-                        </Button>
-                        {user && sel.kshContent && (
-                          <Button
-                            onClick={() => handleSaveGroupToCloud(
-                              g.difficulties
-                                .filter(d => d.chart.kshContent)
-                                .map(d => ({
-                                  kshContent: d.chart.kshContent!,
-                                  chart: d.chart.chart,
-                                  jacketUrl: d.chart.jacketUrl,
-                                  audioFile: d.chart.audioFile,
-                                })),
-                            )}
-                            disabled={cloudSaving}
-                            title={`Upload all ${g.difficulties.length} difficulties to cloud`}
-                            className="px-3 py-2" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
-                            {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                          </Button>
-                        )}
+                {renderSearchBar(localSearch, setLocalSearch, (
+                  <div className="relative">
+                    <button onClick={() => setShowGroupMenu(!showGroupMenu)} className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs" style={{ background: '#111', border: '1px solid #222', color: groupMode !== 'none' ? '#00BBFF' : '#889' }}>
+                      {groupOptions.find(o => o.mode === groupMode)?.label}
+                      <ChevronDown className="w-3 h-3" />
+                    </button>
+                    {showGroupMenu && (
+                      <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[140px]" style={{ background: '#1a1a2e', border: '1px solid #222' }}>
+                        {groupOptions.map(opt => (
+                          <button key={opt.mode} onClick={() => { setGroupMode(opt.mode); setShowGroupMenu(false); }}
+                            className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors"
+                            style={{ color: groupMode === opt.mode ? '#00BBFF' : '#889' }}>
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
-                    );
-                    return viewMode === 'grid' ? (
-                      <SongGridItem
-                        key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
-                        difficulties={g.difficulties} isSelected={isSelected}
-                        selectedDiff={dIdx}
-                        onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                        onSelectDiff={i => setSelectedDiffIdx(i)}
-                        actions={actions}
-                        chart={isSelected ? sel.chart : undefined}
-                      />
-                    ) : (
-                      <SongListItem
-                        key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
-                        difficulties={g.difficulties} isSelected={isSelected}
-                        selectedDiff={dIdx}
-                        onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                        onSelectDiff={i => setSelectedDiffIdx(i)}
-                        extra={g.hasAudio ? <span className="text-[10px]" style={{ color: '#556' }}>🎵 Audio</span> : undefined}
-                        actions={actions}
-                        chart={isSelected ? sel.chart : undefined}
-                      />
-                    );
-                  })}
-                </div>
+                    )}
+                  </div>
+                ))}
+
+                {bucketByMode(localPaged, groupMode).map(bucket => (
+                  <div key={bucket.label || 'all'} className="mb-4">
+                    {bucket.label && (
+                      <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                        {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
+                      </div>
+                    )}
+                    <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
+                      {bucket.items.map(g => {
+                        const isSelected = selectedSongKey === g.key;
+                        const dIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
+                        const sel = g.difficulties[dIdx].chart;
+                        const actions = (
+                          <div className="flex gap-2">
+                            <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl)}
+                              className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
+                              START
+                            </Button>
+                            <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true)}
+                              className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                              PRACTICE
+                            </Button>
+                            {user && sel.kshContent && (
+                              <Button
+                                onClick={() => handleSaveGroupToCloud(
+                                  g.difficulties
+                                    .filter(d => d.chart.kshContent)
+                                    .map(d => ({
+                                      kshContent: d.chart.kshContent!,
+                                      chart: d.chart.chart,
+                                      jacketUrl: d.chart.jacketUrl,
+                                      audioFile: d.chart.audioFile,
+                                    })),
+                                )}
+                                disabled={cloudSaving}
+                                title={`Upload all ${g.difficulties.length} difficulties to cloud`}
+                                className="px-3 py-2" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
+                                {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                              </Button>
+                            )}
+                          </div>
+                        );
+                        return viewMode === 'grid' ? (
+                          <SongGridItem
+                            key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
+                            difficulties={g.difficulties} isSelected={isSelected}
+                            selectedDiff={dIdx}
+                            onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
+                            onSelectDiff={i => setSelectedDiffIdx(i)}
+                            actions={actions}
+                            chart={isSelected ? sel.chart : undefined}
+                          />
+                        ) : (
+                          <SongListItem
+                            key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
+                            difficulties={g.difficulties} isSelected={isSelected}
+                            selectedDiff={dIdx}
+                            onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
+                            onSelectDiff={i => setSelectedDiffIdx(i)}
+                            extra={g.hasAudio ? <span className="text-[10px]" style={{ color: '#556' }}>🎵 Audio</span> : undefined}
+                            actions={actions}
+                            chart={isSelected ? sel.chart : undefined}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <PagerBar page={localPage} totalPages={localTotalPages} onPage={p => { setSelectedSongKey(null); setLocalPage(p); }} />
+                <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{localGroups.length} song{localGroups.length !== 1 ? 's' : ''} loaded</div>
               </>
             )}
           </>
