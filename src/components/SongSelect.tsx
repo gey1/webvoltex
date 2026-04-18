@@ -687,7 +687,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     setCloudSaving(true);
     try {
       await saveChartToCloud(kshContent, chart, sourceUrl, jacketUrl, audioFile ?? null);
-      await loadCloudData();
+      await loadCloudData(cloudPage);
     } catch (err) { console.error('Failed to save to cloud:', err); }
     finally { setCloudSaving(false); }
   };
@@ -702,14 +702,14 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       for (const it of items) {
         await saveChartToCloud(it.kshContent, it.chart, it.sourceUrl, it.jacketUrl, it.audioFile ?? null);
       }
-      await loadCloudData();
+      await loadCloudData(cloudPage);
     } catch (err) { console.error('Failed to save group to cloud:', err); }
     finally { setCloudSaving(false); }
   };
 
   const handleDeleteCloud = async (id: string) => {
     await deleteCloudChart(id);
-    await loadCloudData();
+    await loadCloudData(cloudPage);
     setSelectedSongKey(null);
   };
 
