@@ -1365,26 +1365,45 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
             ) : (
               <>
                 {renderSearchBar(cloudSearch, setCloudSearch, (
-                  <div className="relative">
-                    <button onClick={() => setShowSortMenu(!showSortMenu)} className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs" style={{ background: '#111', border: '1px solid #222', color: '#889' }}>
-                      <ArrowUpDown className="w-3.5 h-3.5" />
-                      {sortOptions.find(o => o.field === cloudSortField)?.label}
-                      <ChevronDown className="w-3 h-3" />
-                    </button>
-                    {showSortMenu && (
-                      <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[160px]" style={{ background: '#1a1a2e', border: '1px solid #222' }}>
-                        {sortOptions.map(opt => (
-                          <button key={opt.field} onClick={() => {
-                            if (cloudSortField === opt.field) setCloudSortDir(d => d === 'asc' ? 'desc' : 'asc');
-                            else { setCloudSortField(opt.field); setCloudSortDir(opt.field === 'created_at' || opt.field === 'score' ? 'desc' : 'asc'); }
-                            setShowSortMenu(false);
-                          }} className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors flex items-center justify-between" style={{ color: cloudSortField === opt.field ? '#00BBFF' : '#889' }}>
-                            {opt.label}
-                            {cloudSortField === opt.field && <span className="text-[10px]">{cloudSortDir === 'asc' ? '↑' : '↓'}</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                  <div className="flex gap-1.5">
+                    <div className="relative">
+                      <button onClick={() => { setShowSortMenu(!showSortMenu); setShowGroupMenu(false); }} className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs" style={{ background: '#111', border: '1px solid #222', color: '#889' }}>
+                        <ArrowUpDown className="w-3.5 h-3.5" />
+                        {sortOptions.find(o => o.field === cloudSortField)?.label}
+                        <ChevronDown className="w-3 h-3" />
+                      </button>
+                      {showSortMenu && (
+                        <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[160px]" style={{ background: '#1a1a2e', border: '1px solid #222' }}>
+                          {sortOptions.map(opt => (
+                            <button key={opt.field} onClick={() => {
+                              if (cloudSortField === opt.field) setCloudSortDir(d => d === 'asc' ? 'desc' : 'asc');
+                              else { setCloudSortField(opt.field); setCloudSortDir(opt.field === 'created_at' || opt.field === 'score' || opt.field === 'last_played' ? 'desc' : 'asc'); }
+                              setShowSortMenu(false);
+                            }} className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors flex items-center justify-between" style={{ color: cloudSortField === opt.field ? '#00BBFF' : '#889' }}>
+                              {opt.label}
+                              {cloudSortField === opt.field && <span className="text-[10px]">{cloudSortDir === 'asc' ? '↑' : '↓'}</span>}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <button onClick={() => { setShowGroupMenu(!showGroupMenu); setShowSortMenu(false); }} className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs" style={{ background: '#111', border: '1px solid #222', color: groupMode !== 'none' ? '#00BBFF' : '#889' }}>
+                        {groupOptions.find(o => o.mode === groupMode)?.label}
+                        <ChevronDown className="w-3 h-3" />
+                      </button>
+                      {showGroupMenu && (
+                        <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[140px]" style={{ background: '#1a1a2e', border: '1px solid #222' }}>
+                          {groupOptions.map(opt => (
+                            <button key={opt.mode} onClick={() => { setGroupMode(opt.mode); setShowGroupMenu(false); }}
+                              className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors"
+                              style={{ color: groupMode === opt.mode ? '#00BBFF' : '#889' }}>
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
 
@@ -1395,69 +1414,80 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                   </div>
                 ) : cloudGroups.length > 0 ? (
                   <>
-                    <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
-                      {cloudGroups.map(g => {
-                        const isSelected = selectedSongKey === g.key;
-                        const diffIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
-                        const selChart = g.difficulties[diffIdx].chart;
-                        const bestScore = cloudScores.get(selChart.id);
-
-                        const scoreExtra = bestScore ? (
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>{bestScore.grade}</span>
-                            <span className="text-[10px] font-mono" style={{ color: '#667' }}>{bestScore.score.toString().padStart(8, '0')}</span>
-                            {bestScore.cleared && <span className="text-[10px]" style={{ color: '#00FF88' }}>✓ CLEAR</span>}
+                    {bucketByMode(cloudGroups, groupMode, g => cloudScores.get(g.difficulties[0]?.chart.id || '')?.grade).map(bucket => (
+                      <div key={bucket.label || 'all'} className="mb-4">
+                        {bucket.label && (
+                          <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                            {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
                           </div>
-                        ) : undefined;
+                        )}
+                        <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
+                          {bucket.items.map(g => {
+                            const isSelected = selectedSongKey === g.key;
+                            const diffIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
+                            const selChart = g.difficulties[diffIdx].chart;
+                            const bestScore = cloudScores.get(selChart.id);
 
-                        const actions = (
-                          <div className="flex gap-2">
-                            <Button onClick={async () => {
-                              const chart = parseCloudChart(selChart);
-                              const audio = await getCloudChartAudio(selChart.id);
-                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
-                            }} className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
-                              START
-                            </Button>
-                            <Button onClick={async () => {
-                              const chart = parseCloudChart(selChart);
-                              const audio = await getCloudChartAudio(selChart.id);
-                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
-                            }} className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
-                              PRACTICE
-                            </Button>
-                            {selChart.user_id === user?.id && (
-                              <Button onClick={() => handleDeleteCloud(selChart.id)} className="px-3 py-2" style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}>
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            )}
-                          </div>
-                        );
+                            const scoreExtra = bestScore ? (
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>{bestScore.grade}</span>
+                                <span className="text-[10px] font-mono" style={{ color: '#667' }}>{bestScore.score.toString().padStart(8, '0')}</span>
+                                {bestScore.cleared && <span className="text-[10px]" style={{ color: '#00FF88' }}>✓ CLEAR</span>}
+                              </div>
+                            ) : undefined;
 
-                        return viewMode === 'grid' ? (
-                          <SongGridItem
-                            key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
-                            difficulties={g.difficulties} isSelected={isSelected}
-                            selectedDiff={diffIdx}
-                            onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                            onSelectDiff={i => setSelectedDiffIdx(i)}
-                            actions={actions}
-                            chart={isSelected ? parseCloudChart(selChart) : undefined}
-                          />
-                        ) : (
-                          <SongListItem
-                            key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
-                            difficulties={g.difficulties} isSelected={isSelected}
-                            selectedDiff={diffIdx}
-                            onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                            onSelectDiff={i => setSelectedDiffIdx(i)}
-                            extra={scoreExtra}
-                            actions={actions}
-                            chart={isSelected ? parseCloudChart(selChart) : undefined}
-                          />
-                        );
-                      })}
-                    </div>
+                            const actions = (
+                              <div className="flex gap-2">
+                                <Button onClick={async () => {
+                                  const chart = parseCloudChart(selChart);
+                                  const audio = await getCloudChartAudio(selChart.id);
+                                  onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
+                                }} className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
+                                  START
+                                </Button>
+                                <Button onClick={async () => {
+                                  const chart = parseCloudChart(selChart);
+                                  const audio = await getCloudChartAudio(selChart.id);
+                                  onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
+                                }} className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                                  PRACTICE
+                                </Button>
+                                {selChart.user_id === user?.id && (
+                                  <Button onClick={() => handleDeleteCloud(selChart.id)} className="px-3 py-2" style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}>
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
+                                )}
+                              </div>
+                            );
+
+                            return viewMode === 'grid' ? (
+                              <SongGridItem
+                                key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
+                                difficulties={g.difficulties} isSelected={isSelected}
+                                selectedDiff={diffIdx}
+                                onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
+                                onSelectDiff={i => setSelectedDiffIdx(i)}
+                                actions={actions}
+                                chart={isSelected ? parseCloudChart(selChart) : undefined}
+                              />
+                            ) : (
+                              <SongListItem
+                                key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
+                                difficulties={g.difficulties} isSelected={isSelected}
+                                selectedDiff={diffIdx}
+                                onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
+                                onSelectDiff={i => setSelectedDiffIdx(i)}
+                                extra={scoreExtra}
+                                actions={actions}
+                                chart={isSelected ? parseCloudChart(selChart) : undefined}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                    <PagerBar page={cloudPage} totalPages={cloudTotalPages} loading={cloudLoading} onPage={p => { setSelectedSongKey(null); loadCloudData(p); }} />
+                    <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{cloudTotal} chart{cloudTotal !== 1 ? 's' : ''} total</div>
                   </>
                 ) : (
                   <div className="text-center py-12">
