@@ -1108,7 +1108,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       >
         <div className="flex items-start gap-3">
           {jacketUrl ? (
-            <img src={jacketUrl} alt="" className={`${jacketSize} rounded object-cover shrink-0 transition-all`} />
+            <LazyJacket src={jacketUrl} className={`${jacketSize} rounded shrink-0 transition-all`} focused={isSelected} />
           ) : (
             <div className={`${jacketSize} rounded shrink-0 flex items-center justify-center transition-all`} style={{ background: '#151528' }}>
               <span className={isSelected ? 'text-4xl' : 'text-lg'} style={{ color: '#334' }}>♪</span>
@@ -1178,7 +1178,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       >
         <div className="relative w-full aspect-square">
           {jacketUrl ? (
-            <img src={jacketUrl} alt="" className="w-full h-full object-cover" />
+            <LazyJacket src={jacketUrl} className="w-full h-full" focused={isSelected} />
           ) : (
             <div className="w-full h-full flex items-center justify-center" style={{ background: '#151528' }}>
               <span className="text-3xl" style={{ color: '#334' }}>♪</span>
