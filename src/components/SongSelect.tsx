@@ -939,6 +939,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     return groups.filter(g => g.title.toLowerCase().includes(q) || g.artist.toLowerCase().includes(q));
   }, [charts, localSearch]);
 
+  // Reset local pagination when filter changes
+  useEffect(() => { setLocalPage(1); }, [localSearch, charts.length]);
+
+  const localPaged = useMemo(() => {
+    const start = (localPage - 1) * LOCAL_PAGE_SIZE;
+    return localGroups.slice(start, start + LOCAL_PAGE_SIZE);
+  }, [localGroups, localPage]);
+  const localTotalPages = Math.max(1, Math.ceil(localGroups.length / LOCAL_PAGE_SIZE));
+
   const filteredCloudCharts = useMemo(() => {
     let filtered = cloudCharts;
     if (cloudSearch.trim()) {
@@ -949,6 +958,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   }, [cloudCharts, cloudSearch, cloudScores, cloudSortField, cloudSortDir]);
 
   const cloudGroups = useMemo(() => groupCloudCharts(filteredCloudCharts), [filteredCloudCharts]);
+  const cloudTotalPages = Math.max(1, Math.ceil(cloudTotal / CLOUD_PAGE_SIZE));
 
   const sortOptions: { field: SortField; label: string }[] = [
     { field: 'created_at', label: 'Date Added' },
@@ -957,6 +967,14 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     { field: 'level', label: 'Level' },
     { field: 'score', label: 'Score' },
     { field: 'grade', label: 'Grade' },
+    { field: 'last_played', label: 'Last Played' },
+  ];
+
+  const groupOptions: { mode: GroupMode; label: string }[] = [
+    { mode: 'none', label: 'No Grouping' },
+    { mode: 'artist', label: 'By Artist' },
+    { mode: 'level', label: 'By Level' },
+    { mode: 'grade', label: 'By Grade' },
   ];
 
   // ─── Render helpers ───
