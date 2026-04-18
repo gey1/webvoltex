@@ -21,6 +21,7 @@ import MenuShell from './menu/MenuShell';
 import HexButton from './menu/HexButton';
 import NeonPanel from './menu/NeonPanel';
 import LazyJacket from './LazyJacket';
+import PagerBar from './PagerBar';
 
 interface SongSelectProps {
   onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
