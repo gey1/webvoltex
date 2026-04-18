@@ -603,6 +603,38 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
   return Array.from(map.values());
 }
 
+// ─── Generic bucketing for song groups (local + cloud share this shape) ───
+type AnyGroup = { key: string; title: string; artist: string; difficulties: { diff: string; level: number }[] };
+function bucketByMode<G extends AnyGroup>(
+  groups: G[],
+  mode: 'none' | 'artist' | 'level' | 'grade',
+  gradeFor?: (g: G) => string | undefined,
+): { label: string; items: G[] }[] {
+  if (mode === 'none') return [{ label: '', items: groups }];
+  const map = new Map<string, G[]>();
+  const labelFor = (g: G): string => {
+    if (mode === 'artist') return g.artist || 'Unknown';
+    if (mode === 'level') {
+      const top = Math.max(...g.difficulties.map(d => d.level || 0), 0);
+      return `Level ${top}`;
+    }
+    if (mode === 'grade') return gradeFor?.(g) || 'No Grade';
+    return '';
+  };
+  for (const g of groups) {
+    const k = labelFor(g);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k)!.push(g);
+  }
+  const buckets = Array.from(map.entries()).map(([label, items]) => ({ label, items }));
+  if (mode === 'level') buckets.sort((a, b) => parseInt(b.label.replace(/\D/g, '') || '0') - parseInt(a.label.replace(/\D/g, '') || '0'));
+  else if (mode === 'grade') {
+    const order = ['S', 'AAA+', 'AAA', 'AA+', 'AA', 'A+', 'A', 'B', 'C', 'D', 'No Grade'];
+    buckets.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+  } else buckets.sort((a, b) => a.label.localeCompare(b.label));
+  return buckets;
+}
+
 const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
