@@ -33,10 +33,12 @@ export interface CloudScore {
   gauge_type: string;
   cleared: boolean;
   created_at: string;
+  last_played_at?: string;
 }
 
-export type SortField = 'title' | 'artist' | 'level' | 'created_at' | 'score' | 'grade';
+export type SortField = 'title' | 'artist' | 'level' | 'created_at' | 'score' | 'grade' | 'last_played';
 export type SortDir = 'asc' | 'desc';
+export type GroupMode = 'none' | 'artist' | 'level' | 'grade';
 
 async function fileToBase64(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
@@ -72,19 +74,15 @@ export async function saveChartToCloud(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
 
-  // If jacket is a blob: URL (local), convert to data URL so it's portable.
   let jacket: string | null = jacketUrl || null;
   if (jacket && jacket.startsWith('blob:')) {
     jacket = (await blobUrlToDataUrl(jacket)) ?? null;
   }
 
-  // Encode audio as base64 (server stores in bytea column via implicit cast).
   let audioPayload: string | null = null;
   if (audioFile) {
     try {
       const b64 = await fileToBase64(audioFile);
-      // postgres bytea hex format requires `\x...` prefix — base64 is simpler via supabase auto-cast
-      // We store as bytea using the `\x` hex form to be safe.
       const bin = atob(b64);
       let hex = '\\x';
       for (let i = 0; i < bin.length; i++) hex += bin.charCodeAt(i).toString(16).padStart(2, '0');
@@ -128,26 +126,73 @@ export function cloudAudioToFile(audio_data: string | null | undefined, name = '
   } catch (e) { console.warn('cloudAudioToFile failed', e); return null; }
 }
 
+const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,source_url,note_count,created_at,updated_at';
+
+/** Paginated cloud chart fetch. Returns charts for the page + total count. */
+export async function getCloudChartsPage(page: number, pageSize: number): Promise<{ data: CloudChart[]; total: number }> {
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+  const { data, error, count } = await supabase
+    .from('charts')
+    .select(CLOUD_LIST_COLS, { count: 'exact' })
+    .order('created_at', { ascending: false })
+    .range(from, to);
+  if (error) { console.error('Fetch charts page error:', error); return { data: [], total: 0 }; }
+  return { data: (data as any[]) || [], total: count || 0 };
+}
+
+/** Legacy: returns every chart (kept for any callers that still want it). */
 export async function getCloudCharts(): Promise<CloudChart[]> {
-  // Exclude heavy `audio_data` from list query.
   const { data, error } = await supabase
     .from('charts')
-    .select('id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,source_url,note_count,created_at,updated_at')
+    .select(CLOUD_LIST_COLS)
     .order('created_at', { ascending: false });
-
   if (error) { console.error('Fetch charts error:', error); return []; }
   return (data as any[]) || [];
 }
 
-/** Fetch the bytea audio for a single cloud chart (lazy loaded). */
+// ───── In-memory audio cache with LRU eviction (≈100MB) ─────
+const AUDIO_CACHE_MAX_BYTES = 100 * 1024 * 1024;
+interface AudioCacheEntry { file: File; bytes: number; lastUsed: number; }
+const audioCache = new Map<string, AudioCacheEntry>();
+let audioCacheBytes = 0;
+
+function touchAudio(id: string) {
+  const e = audioCache.get(id);
+  if (e) e.lastUsed = Date.now();
+}
+
+function evictAudioIfNeeded() {
+  if (audioCacheBytes <= AUDIO_CACHE_MAX_BYTES) return;
+  const entries = Array.from(audioCache.entries()).sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+  for (const [id, e] of entries) {
+    if (audioCacheBytes <= AUDIO_CACHE_MAX_BYTES * 0.85) break;
+    audioCache.delete(id);
+    audioCacheBytes -= e.bytes;
+  }
+}
+
+/** Fetch the bytea audio for a single cloud chart, with LRU caching. */
 export async function getCloudChartAudio(id: string): Promise<File | null> {
+  const hit = audioCache.get(id);
+  if (hit) { touchAudio(id); return hit.file; }
   const { data, error } = await supabase
     .from('charts')
     .select('audio_data')
     .eq('id', id)
     .maybeSingle();
   if (error) { console.warn('audio fetch failed', error); return null; }
-  return cloudAudioToFile((data as any)?.audio_data, `${id}.ogg`);
+  const file = cloudAudioToFile((data as any)?.audio_data, `${id}.ogg`);
+  if (file) {
+    audioCache.set(id, { file, bytes: file.size, lastUsed: Date.now() });
+    audioCacheBytes += file.size;
+    evictAudioIfNeeded();
+  }
+  return file;
+}
+
+export function getAudioCacheStats() {
+  return { entries: audioCache.size, bytes: audioCacheBytes, maxBytes: AUDIO_CACHE_MAX_BYTES };
 }
 
 export async function getMyScores(): Promise<CloudScore[]> {
@@ -186,6 +231,7 @@ export async function saveScore(
     gauge_type: gameState.gaugeType,
     cleared,
     judgments: gameState.judgments,
+    last_played_at: new Date().toISOString(),
   } as any);
 
   if (error) { console.error('Save score error:', error); return false; }
@@ -195,6 +241,9 @@ export async function saveScore(
 export async function deleteCloudChart(id: string): Promise<boolean> {
   const { error } = await supabase.from('charts').delete().eq('id', id);
   if (error) { console.error('Delete chart error:', error); return false; }
+  // drop from caches too
+  const e = audioCache.get(id);
+  if (e) { audioCacheBytes -= e.bytes; audioCache.delete(id); }
   return true;
 }
 
@@ -219,6 +268,14 @@ export function sortCloudCharts(
       case 'artist': cmp = a.artist.localeCompare(b.artist); break;
       case 'level': cmp = a.level - b.level; break;
       case 'created_at': cmp = new Date(a.created_at).getTime() - new Date(b.created_at).getTime(); break;
+      case 'last_played': {
+        const la = scores.get(a.id)?.last_played_at;
+        const lb = scores.get(b.id)?.last_played_at;
+        const ta = la ? new Date(la).getTime() : 0;
+        const tb = lb ? new Date(lb).getTime() : 0;
+        cmp = ta - tb;
+        break;
+      }
       case 'score': {
         const sa = scores.get(a.id)?.score ?? -1;
         const sb = scores.get(b.id)?.score ?? -1;

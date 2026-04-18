@@ -9,8 +9,8 @@ import { Settings, Download, Trash2, Search, RefreshCw, HardDrive, Cloud, Upload
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import {
-  CloudChart, CloudScore, SortField, SortDir,
-  getCloudCharts, getMyScores, saveChartToCloud, deleteCloudChart,
+  CloudChart, CloudScore, SortField, SortDir, GroupMode,
+  getCloudChartsPage, getMyScores, saveChartToCloud, deleteCloudChart,
   parseCloudChart, sortCloudCharts, getCloudChartAudio,
 } from '@/lib/cloudCharts';
 import { pullCloudSettings } from '@/lib/cloudSettings';
@@ -20,6 +20,8 @@ import { computeRadar } from '@/lib/chartRadar';
 import MenuShell from './menu/MenuShell';
 import HexButton from './menu/HexButton';
 import NeonPanel from './menu/NeonPanel';
+import LazyJacket from './LazyJacket';
+import PagerBar from './PagerBar';
 
 interface SongSelectProps {
   onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
@@ -602,6 +604,38 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
   return Array.from(map.values());
 }
 
+// ─── Generic bucketing for song groups (local + cloud share this shape) ───
+type AnyGroup = { key: string; title: string; artist: string; difficulties: { diff: string; level: number }[] };
+function bucketByMode<G extends AnyGroup>(
+  groups: G[],
+  mode: 'none' | 'artist' | 'level' | 'grade',
+  gradeFor?: (g: G) => string | undefined,
+): { label: string; items: G[] }[] {
+  if (mode === 'none') return [{ label: '', items: groups }];
+  const map = new Map<string, G[]>();
+  const labelFor = (g: G): string => {
+    if (mode === 'artist') return g.artist || 'Unknown';
+    if (mode === 'level') {
+      const top = Math.max(...g.difficulties.map(d => d.level || 0), 0);
+      return `Level ${top}`;
+    }
+    if (mode === 'grade') return gradeFor?.(g) || 'No Grade';
+    return '';
+  };
+  for (const g of groups) {
+    const k = labelFor(g);
+    if (!map.has(k)) map.set(k, []);
+    map.get(k)!.push(g);
+  }
+  const buckets = Array.from(map.entries()).map(([label, items]) => ({ label, items }));
+  if (mode === 'level') buckets.sort((a, b) => parseInt(b.label.replace(/\D/g, '') || '0') - parseInt(a.label.replace(/\D/g, '') || '0'));
+  else if (mode === 'grade') {
+    const order = ['S', 'AAA+', 'AAA', 'AA+', 'AA', 'A+', 'A', 'B', 'C', 'D', 'No Grade'];
+    buckets.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+  } else buckets.sort((a, b) => a.label.localeCompare(b.label));
+  return buckets;
+}
+
 const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
@@ -624,7 +658,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
-  // Cloud state
+  // Cloud state — paginated
   const [cloudCharts, setCloudCharts] = useState<CloudChart[]>([]);
   const [cloudScores, setCloudScores] = useState<Map<string, CloudScore>>(new Map());
   const [cloudLoading, setCloudLoading] = useState(false);
@@ -633,6 +667,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [cloudSortDir, setCloudSortDir] = useState<SortDir>('desc');
   const [cloudSaving, setCloudSaving] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
+  const [cloudPage, setCloudPage] = useState(1);
+  const [cloudTotal, setCloudTotal] = useState(0);
+  const CLOUD_PAGE_SIZE = 12;
+  const LOCAL_PAGE_SIZE = 12;
+
+  // Grouping
+  const [groupMode, setGroupMode] = useState<GroupMode>('none');
+  const [showGroupMenu, setShowGroupMenu] = useState(false);
+  const [localPage, setLocalPage] = useState(1);
 
   // View mode & search
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -641,20 +684,28 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   useEffect(() => { loadCachedCharts(); }, []);
 
   useEffect(() => {
-    if (activeTab === 'cloud' && user) loadCloudData();
+    if (activeTab === 'cloud' && user) loadCloudData(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, user]);
 
-  const loadCloudData = async () => {
+  const loadCloudData = async (page: number) => {
     setCloudLoading(true);
     try {
-      const [ch, sc] = await Promise.all([getCloudCharts(), getMyScores()]);
-      setCloudCharts(ch);
-      const bestScores = new Map<string, CloudScore>();
-      for (const s of sc) {
-        const existing = bestScores.get(s.chart_id);
-        if (!existing || s.score > existing.score) bestScores.set(s.chart_id, s);
+      const [pageRes, sc] = await Promise.all([
+        getCloudChartsPage(page, CLOUD_PAGE_SIZE),
+        page === 1 ? getMyScores() : Promise.resolve(null),
+      ]);
+      setCloudCharts(pageRes.data);
+      setCloudPage(page);
+      setCloudTotal(pageRes.total);
+      if (sc) {
+        const bestScores = new Map<string, CloudScore>();
+        for (const s of sc) {
+          const existing = bestScores.get(s.chart_id);
+          if (!existing || s.score > existing.score) bestScores.set(s.chart_id, s);
+        }
+        setCloudScores(bestScores);
       }
-      setCloudScores(bestScores);
     } catch (err) { console.error('Failed to load cloud data:', err); }
     finally { setCloudLoading(false); }
   };
@@ -669,7 +720,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     setCloudSaving(true);
     try {
       await saveChartToCloud(kshContent, chart, sourceUrl, jacketUrl, audioFile ?? null);
-      await loadCloudData();
+      await loadCloudData(cloudPage);
     } catch (err) { console.error('Failed to save to cloud:', err); }
     finally { setCloudSaving(false); }
   };
@@ -684,14 +735,14 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       for (const it of items) {
         await saveChartToCloud(it.kshContent, it.chart, it.sourceUrl, it.jacketUrl, it.audioFile ?? null);
       }
-      await loadCloudData();
+      await loadCloudData(cloudPage);
     } catch (err) { console.error('Failed to save group to cloud:', err); }
     finally { setCloudSaving(false); }
   };
 
   const handleDeleteCloud = async (id: string) => {
     await deleteCloudChart(id);
-    await loadCloudData();
+    await loadCloudData(cloudPage);
     setSelectedSongKey(null);
   };
 
@@ -921,6 +972,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     return groups.filter(g => g.title.toLowerCase().includes(q) || g.artist.toLowerCase().includes(q));
   }, [charts, localSearch]);
 
+  // Reset local pagination when filter changes
+  useEffect(() => { setLocalPage(1); }, [localSearch, charts.length]);
+
+  const localPaged = useMemo(() => {
+    const start = (localPage - 1) * LOCAL_PAGE_SIZE;
+    return localGroups.slice(start, start + LOCAL_PAGE_SIZE);
+  }, [localGroups, localPage]);
+  const localTotalPages = Math.max(1, Math.ceil(localGroups.length / LOCAL_PAGE_SIZE));
+
   const filteredCloudCharts = useMemo(() => {
     let filtered = cloudCharts;
     if (cloudSearch.trim()) {
@@ -931,6 +991,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   }, [cloudCharts, cloudSearch, cloudScores, cloudSortField, cloudSortDir]);
 
   const cloudGroups = useMemo(() => groupCloudCharts(filteredCloudCharts), [filteredCloudCharts]);
+  const cloudTotalPages = Math.max(1, Math.ceil(cloudTotal / CLOUD_PAGE_SIZE));
 
   const sortOptions: { field: SortField; label: string }[] = [
     { field: 'created_at', label: 'Date Added' },
@@ -939,6 +1000,14 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     { field: 'level', label: 'Level' },
     { field: 'score', label: 'Score' },
     { field: 'grade', label: 'Grade' },
+    { field: 'last_played', label: 'Last Played' },
+  ];
+
+  const groupOptions: { mode: GroupMode; label: string }[] = [
+    { mode: 'none', label: 'No Grouping' },
+    { mode: 'artist', label: 'By Artist' },
+    { mode: 'level', label: 'By Level' },
+    { mode: 'grade', label: 'By Grade' },
   ];
 
   // ─── Render helpers ───
@@ -1039,7 +1108,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       >
         <div className="flex items-start gap-3">
           {jacketUrl ? (
-            <img src={jacketUrl} alt="" className={`${jacketSize} rounded object-cover shrink-0 transition-all`} />
+            <LazyJacket src={jacketUrl} className={`${jacketSize} rounded shrink-0 transition-all`} focused={isSelected} />
           ) : (
             <div className={`${jacketSize} rounded shrink-0 flex items-center justify-center transition-all`} style={{ background: '#151528' }}>
               <span className={isSelected ? 'text-4xl' : 'text-lg'} style={{ color: '#334' }}>♪</span>
@@ -1109,7 +1178,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       >
         <div className="relative w-full aspect-square">
           {jacketUrl ? (
-            <img src={jacketUrl} alt="" className="w-full h-full object-cover" />
+            <LazyJacket src={jacketUrl} className="w-full h-full" focused={isSelected} />
           ) : (
             <div className="w-full h-full flex items-center justify-center" style={{ background: '#151528' }}>
               <span className="text-3xl" style={{ color: '#334' }}>♪</span>
@@ -1296,26 +1365,45 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
             ) : (
               <>
                 {renderSearchBar(cloudSearch, setCloudSearch, (
-                  <div className="relative">
-                    <button onClick={() => setShowSortMenu(!showSortMenu)} className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs" style={{ background: '#111', border: '1px solid #222', color: '#889' }}>
-                      <ArrowUpDown className="w-3.5 h-3.5" />
-                      {sortOptions.find(o => o.field === cloudSortField)?.label}
-                      <ChevronDown className="w-3 h-3" />
-                    </button>
-                    {showSortMenu && (
-                      <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[160px]" style={{ background: '#1a1a2e', border: '1px solid #222' }}>
-                        {sortOptions.map(opt => (
-                          <button key={opt.field} onClick={() => {
-                            if (cloudSortField === opt.field) setCloudSortDir(d => d === 'asc' ? 'desc' : 'asc');
-                            else { setCloudSortField(opt.field); setCloudSortDir(opt.field === 'created_at' || opt.field === 'score' ? 'desc' : 'asc'); }
-                            setShowSortMenu(false);
-                          }} className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors flex items-center justify-between" style={{ color: cloudSortField === opt.field ? '#00BBFF' : '#889' }}>
-                            {opt.label}
-                            {cloudSortField === opt.field && <span className="text-[10px]">{cloudSortDir === 'asc' ? '↑' : '↓'}</span>}
-                          </button>
-                        ))}
-                      </div>
-                    )}
+                  <div className="flex gap-1.5">
+                    <div className="relative">
+                      <button onClick={() => { setShowSortMenu(!showSortMenu); setShowGroupMenu(false); }} className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs" style={{ background: '#111', border: '1px solid #222', color: '#889' }}>
+                        <ArrowUpDown className="w-3.5 h-3.5" />
+                        {sortOptions.find(o => o.field === cloudSortField)?.label}
+                        <ChevronDown className="w-3 h-3" />
+                      </button>
+                      {showSortMenu && (
+                        <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[160px]" style={{ background: '#1a1a2e', border: '1px solid #222' }}>
+                          {sortOptions.map(opt => (
+                            <button key={opt.field} onClick={() => {
+                              if (cloudSortField === opt.field) setCloudSortDir(d => d === 'asc' ? 'desc' : 'asc');
+                              else { setCloudSortField(opt.field); setCloudSortDir(opt.field === 'created_at' || opt.field === 'score' || opt.field === 'last_played' ? 'desc' : 'asc'); }
+                              setShowSortMenu(false);
+                            }} className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors flex items-center justify-between" style={{ color: cloudSortField === opt.field ? '#00BBFF' : '#889' }}>
+                              {opt.label}
+                              {cloudSortField === opt.field && <span className="text-[10px]">{cloudSortDir === 'asc' ? '↑' : '↓'}</span>}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <button onClick={() => { setShowGroupMenu(!showGroupMenu); setShowSortMenu(false); }} className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs" style={{ background: '#111', border: '1px solid #222', color: groupMode !== 'none' ? '#00BBFF' : '#889' }}>
+                        {groupOptions.find(o => o.mode === groupMode)?.label}
+                        <ChevronDown className="w-3 h-3" />
+                      </button>
+                      {showGroupMenu && (
+                        <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[140px]" style={{ background: '#1a1a2e', border: '1px solid #222' }}>
+                          {groupOptions.map(opt => (
+                            <button key={opt.mode} onClick={() => { setGroupMode(opt.mode); setShowGroupMenu(false); }}
+                              className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors"
+                              style={{ color: groupMode === opt.mode ? '#00BBFF' : '#889' }}>
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ))}
 
@@ -1326,69 +1414,80 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                   </div>
                 ) : cloudGroups.length > 0 ? (
                   <>
-                    <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
-                      {cloudGroups.map(g => {
-                        const isSelected = selectedSongKey === g.key;
-                        const diffIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
-                        const selChart = g.difficulties[diffIdx].chart;
-                        const bestScore = cloudScores.get(selChart.id);
-
-                        const scoreExtra = bestScore ? (
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>{bestScore.grade}</span>
-                            <span className="text-[10px] font-mono" style={{ color: '#667' }}>{bestScore.score.toString().padStart(8, '0')}</span>
-                            {bestScore.cleared && <span className="text-[10px]" style={{ color: '#00FF88' }}>✓ CLEAR</span>}
+                    {bucketByMode(cloudGroups, groupMode, g => cloudScores.get(g.difficulties[0]?.chart.id || '')?.grade).map(bucket => (
+                      <div key={bucket.label || 'all'} className="mb-4">
+                        {bucket.label && (
+                          <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                            {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
                           </div>
-                        ) : undefined;
+                        )}
+                        <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
+                          {bucket.items.map(g => {
+                            const isSelected = selectedSongKey === g.key;
+                            const diffIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
+                            const selChart = g.difficulties[diffIdx].chart;
+                            const bestScore = cloudScores.get(selChart.id);
 
-                        const actions = (
-                          <div className="flex gap-2">
-                            <Button onClick={async () => {
-                              const chart = parseCloudChart(selChart);
-                              const audio = await getCloudChartAudio(selChart.id);
-                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
-                            }} className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
-                              START
-                            </Button>
-                            <Button onClick={async () => {
-                              const chart = parseCloudChart(selChart);
-                              const audio = await getCloudChartAudio(selChart.id);
-                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
-                            }} className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
-                              PRACTICE
-                            </Button>
-                            {selChart.user_id === user?.id && (
-                              <Button onClick={() => handleDeleteCloud(selChart.id)} className="px-3 py-2" style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}>
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            )}
-                          </div>
-                        );
+                            const scoreExtra = bestScore ? (
+                              <div className="flex items-center gap-2">
+                                <span className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>{bestScore.grade}</span>
+                                <span className="text-[10px] font-mono" style={{ color: '#667' }}>{bestScore.score.toString().padStart(8, '0')}</span>
+                                {bestScore.cleared && <span className="text-[10px]" style={{ color: '#00FF88' }}>✓ CLEAR</span>}
+                              </div>
+                            ) : undefined;
 
-                        return viewMode === 'grid' ? (
-                          <SongGridItem
-                            key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
-                            difficulties={g.difficulties} isSelected={isSelected}
-                            selectedDiff={diffIdx}
-                            onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                            onSelectDiff={i => setSelectedDiffIdx(i)}
-                            actions={actions}
-                            chart={isSelected ? parseCloudChart(selChart) : undefined}
-                          />
-                        ) : (
-                          <SongListItem
-                            key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
-                            difficulties={g.difficulties} isSelected={isSelected}
-                            selectedDiff={diffIdx}
-                            onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                            onSelectDiff={i => setSelectedDiffIdx(i)}
-                            extra={scoreExtra}
-                            actions={actions}
-                            chart={isSelected ? parseCloudChart(selChart) : undefined}
-                          />
-                        );
-                      })}
-                    </div>
+                            const actions = (
+                              <div className="flex gap-2">
+                                <Button onClick={async () => {
+                                  const chart = parseCloudChart(selChart);
+                                  const audio = await getCloudChartAudio(selChart.id);
+                                  onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
+                                }} className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
+                                  START
+                                </Button>
+                                <Button onClick={async () => {
+                                  const chart = parseCloudChart(selChart);
+                                  const audio = await getCloudChartAudio(selChart.id);
+                                  onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
+                                }} className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                                  PRACTICE
+                                </Button>
+                                {selChart.user_id === user?.id && (
+                                  <Button onClick={() => handleDeleteCloud(selChart.id)} className="px-3 py-2" style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}>
+                                    <Trash2 className="w-4 h-4" />
+                                  </Button>
+                                )}
+                              </div>
+                            );
+
+                            return viewMode === 'grid' ? (
+                              <SongGridItem
+                                key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
+                                difficulties={g.difficulties} isSelected={isSelected}
+                                selectedDiff={diffIdx}
+                                onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
+                                onSelectDiff={i => setSelectedDiffIdx(i)}
+                                actions={actions}
+                                chart={isSelected ? parseCloudChart(selChart) : undefined}
+                              />
+                            ) : (
+                              <SongListItem
+                                key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
+                                difficulties={g.difficulties} isSelected={isSelected}
+                                selectedDiff={diffIdx}
+                                onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
+                                onSelectDiff={i => setSelectedDiffIdx(i)}
+                                extra={scoreExtra}
+                                actions={actions}
+                                chart={isSelected ? parseCloudChart(selChart) : undefined}
+                              />
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                    <PagerBar page={cloudPage} totalPages={cloudTotalPages} loading={cloudLoading} onPage={p => { setSelectedSongKey(null); loadCloudData(p); }} />
+                    <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{cloudTotal} chart{cloudTotal !== 1 ? 's' : ''} total</div>
                   </>
                 ) : (
                   <div className="text-center py-12">
@@ -1421,67 +1520,96 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
             {charts.length > 0 && (
               <>
-                {renderSearchBar(localSearch, setLocalSearch)}
-
-                <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
-                  {localGroups.map(g => {
-                    const isSelected = selectedSongKey === g.key;
-                    const dIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
-                    const sel = g.difficulties[dIdx].chart;
-                    const actions = (
-                      <div className="flex gap-2">
-                        <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl)}
-                          className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
-                          START
-                        </Button>
-                        <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true)}
-                          className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
-                          PRACTICE
-                        </Button>
-                        {user && sel.kshContent && (
-                          <Button
-                            onClick={() => handleSaveGroupToCloud(
-                              g.difficulties
-                                .filter(d => d.chart.kshContent)
-                                .map(d => ({
-                                  kshContent: d.chart.kshContent!,
-                                  chart: d.chart.chart,
-                                  jacketUrl: d.chart.jacketUrl,
-                                  audioFile: d.chart.audioFile,
-                                })),
-                            )}
-                            disabled={cloudSaving}
-                            title={`Upload all ${g.difficulties.length} difficulties to cloud`}
-                            className="px-3 py-2" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
-                            {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-                          </Button>
-                        )}
+                {renderSearchBar(localSearch, setLocalSearch, (
+                  <div className="relative">
+                    <button onClick={() => setShowGroupMenu(!showGroupMenu)} className="flex items-center gap-1.5 px-3 py-2.5 rounded-lg text-xs" style={{ background: '#111', border: '1px solid #222', color: groupMode !== 'none' ? '#00BBFF' : '#889' }}>
+                      {groupOptions.find(o => o.mode === groupMode)?.label}
+                      <ChevronDown className="w-3 h-3" />
+                    </button>
+                    {showGroupMenu && (
+                      <div className="absolute right-0 top-full mt-1 rounded-lg py-1 z-50 min-w-[140px]" style={{ background: '#1a1a2e', border: '1px solid #222' }}>
+                        {groupOptions.map(opt => (
+                          <button key={opt.mode} onClick={() => { setGroupMode(opt.mode); setShowGroupMenu(false); }}
+                            className="w-full text-left px-4 py-2 text-xs hover:bg-white/5 transition-colors"
+                            style={{ color: groupMode === opt.mode ? '#00BBFF' : '#889' }}>
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
-                    );
-                    return viewMode === 'grid' ? (
-                      <SongGridItem
-                        key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
-                        difficulties={g.difficulties} isSelected={isSelected}
-                        selectedDiff={dIdx}
-                        onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                        onSelectDiff={i => setSelectedDiffIdx(i)}
-                        actions={actions}
-                        chart={isSelected ? sel.chart : undefined}
-                      />
-                    ) : (
-                      <SongListItem
-                        key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
-                        difficulties={g.difficulties} isSelected={isSelected}
-                        selectedDiff={dIdx}
-                        onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                        onSelectDiff={i => setSelectedDiffIdx(i)}
-                        extra={g.hasAudio ? <span className="text-[10px]" style={{ color: '#556' }}>🎵 Audio</span> : undefined}
-                        actions={actions}
-                        chart={isSelected ? sel.chart : undefined}
-                      />
-                    );
-                  })}
-                </div>
+                    )}
+                  </div>
+                ))}
+
+                {bucketByMode(localPaged, groupMode).map(bucket => (
+                  <div key={bucket.label || 'all'} className="mb-4">
+                    {bucket.label && (
+                      <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                        {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
+                      </div>
+                    )}
+                    <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
+                      {bucket.items.map(g => {
+                        const isSelected = selectedSongKey === g.key;
+                        const dIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
+                        const sel = g.difficulties[dIdx].chart;
+                        const actions = (
+                          <div className="flex gap-2">
+                            <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl)}
+                              className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
+                              START
+                            </Button>
+                            <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true)}
+                              className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                              PRACTICE
+                            </Button>
+                            {user && sel.kshContent && (
+                              <Button
+                                onClick={() => handleSaveGroupToCloud(
+                                  g.difficulties
+                                    .filter(d => d.chart.kshContent)
+                                    .map(d => ({
+                                      kshContent: d.chart.kshContent!,
+                                      chart: d.chart.chart,
+                                      jacketUrl: d.chart.jacketUrl,
+                                      audioFile: d.chart.audioFile,
+                                    })),
+                                )}
+                                disabled={cloudSaving}
+                                title={`Upload all ${g.difficulties.length} difficulties to cloud`}
+                                className="px-3 py-2" style={{ background: '#00BBFF22', color: '#00BBFF', border: '1px solid #00BBFF33' }}>
+                                {cloudSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                              </Button>
+                            )}
+                          </div>
+                        );
+                        return viewMode === 'grid' ? (
+                          <SongGridItem
+                            key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
+                            difficulties={g.difficulties} isSelected={isSelected}
+                            selectedDiff={dIdx}
+                            onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
+                            onSelectDiff={i => setSelectedDiffIdx(i)}
+                            actions={actions}
+                            chart={isSelected ? sel.chart : undefined}
+                          />
+                        ) : (
+                          <SongListItem
+                            key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
+                            difficulties={g.difficulties} isSelected={isSelected}
+                            selectedDiff={dIdx}
+                            onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
+                            onSelectDiff={i => setSelectedDiffIdx(i)}
+                            extra={g.hasAudio ? <span className="text-[10px]" style={{ color: '#556' }}>🎵 Audio</span> : undefined}
+                            actions={actions}
+                            chart={isSelected ? sel.chart : undefined}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+                <PagerBar page={localPage} totalPages={localTotalPages} onPage={p => { setSelectedSongKey(null); setLocalPage(p); }} />
+                <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{localGroups.length} song{localGroups.length !== 1 ? 's' : ''} loaded</div>
               </>
             )}
           </>

@@ -68,32 +68,34 @@ const Index: React.FC = () => {
     return <StartMenu onChoose={handleStartChoice} />;
   }
 
-  if (screen === 'game' && currentChart) {
-    return (
-      <GameCanvas
-        chart={currentChart}
-        audioFile={audioFile}
-        jacketUrl={jacketUrl}
-        practice={practice}
-        onGameEnd={handleGameEnd}
-        onBack={handleBackToSelect}
-      />
-    );
-  }
-
-  if (screen === 'result' && currentChart && gameResult) {
-    return (
-      <ResultScreen
-        state={gameResult}
-        chart={currentChart}
-        cloudChartId={cloudChartId}
-        onReplay={handleReplay}
-        onBack={handleBackToSelect}
-      />
-    );
-  }
-
-  return <SongSelect onStartGame={handleStartGame} onBack={handleBackToStart} />;
+  // Keep SongSelect mounted across game/result so loaded charts + pagination
+  // state are preserved (avoids refetching cloud lists or re-importing locals).
+  return (
+    <>
+      <div style={{ display: screen === 'select' ? 'block' : 'none' }}>
+        <SongSelect onStartGame={handleStartGame} onBack={handleBackToStart} />
+      </div>
+      {screen === 'game' && currentChart && (
+        <GameCanvas
+          chart={currentChart}
+          audioFile={audioFile}
+          jacketUrl={jacketUrl}
+          practice={practice}
+          onGameEnd={handleGameEnd}
+          onBack={handleBackToSelect}
+        />
+      )}
+      {screen === 'result' && currentChart && gameResult && (
+        <ResultScreen
+          state={gameResult}
+          chart={currentChart}
+          cloudChartId={cloudChartId}
+          onReplay={handleReplay}
+          onBack={handleBackToSelect}
+        />
+      )}
+    </>
+  );
 };
 
 export default Index;

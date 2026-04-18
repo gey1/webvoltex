@@ -76,6 +76,7 @@ export type Database = {
           grade: string
           id: string
           judgments: Json
+          last_played_at: string
           max_combo: number
           score: number
           user_id: string
@@ -90,6 +91,7 @@ export type Database = {
           grade?: string
           id?: string
           judgments?: Json
+          last_played_at?: string
           max_combo?: number
           score?: number
           user_id: string
@@ -104,6 +106,7 @@ export type Database = {
           grade?: string
           id?: string
           judgments?: Json
+          last_played_at?: string
           max_combo?: number
           score?: number
           user_id?: string
