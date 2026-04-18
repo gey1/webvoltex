@@ -9,8 +9,8 @@ import { Settings, Download, Trash2, Search, RefreshCw, HardDrive, Cloud, Upload
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import {
-  CloudChart, CloudScore, SortField, SortDir,
-  getCloudCharts, getMyScores, saveChartToCloud, deleteCloudChart,
+  CloudChart, CloudScore, SortField, SortDir, GroupMode,
+  getCloudChartsPage, getMyScores, saveChartToCloud, deleteCloudChart,
   parseCloudChart, sortCloudCharts, getCloudChartAudio,
 } from '@/lib/cloudCharts';
 import { pullCloudSettings } from '@/lib/cloudSettings';
@@ -20,6 +20,7 @@ import { computeRadar } from '@/lib/chartRadar';
 import MenuShell from './menu/MenuShell';
 import HexButton from './menu/HexButton';
 import NeonPanel from './menu/NeonPanel';
+import LazyJacket from './LazyJacket';
 
 interface SongSelectProps {
   onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
