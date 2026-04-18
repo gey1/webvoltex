@@ -237,14 +237,17 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
       g.addColorStop(1, '#100838');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
-      // distant city skyline
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+      // distant city skyline — extends all the way down so no sky shows below buildings
       const baseY = h * 0.85;
+      // Solid foreground fill below baseY (ground)
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, baseY, w, h - baseY);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.95)';
       let x = 0;
       while (x < w) {
         const bw = 30 + ((x * 13) % 60);
         const bh = 30 + ((x * 7) % 100);
-        ctx.fillRect(x, baseY - bh, bw, bh);
+        ctx.fillRect(x, baseY - bh, bw, bh + (h - baseY)); // extends to bottom of screen
         // tiny windows
         ctx.fillStyle = 'rgba(255, 220, 130, 0.5)';
         for (let wy = baseY - bh + 6; wy < baseY - 4; wy += 8) {
@@ -252,7 +255,13 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
             if (((wx + wy) * 7) % 5 < 2) ctx.fillRect(wx, wy, 2, 3);
           }
         }
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+        // Lower-floor windows continuing down
+        for (let wy = baseY + 4; wy < h - 4; wy += 8) {
+          for (let wx = x + 4; wx < x + bw - 4; wx += 6) {
+            if (((wx + wy) * 11) % 6 < 2) ctx.fillRect(wx, wy, 2, 3);
+          }
+        }
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.95)';
         x += bw + 2;
       }
       // stars
@@ -406,25 +415,25 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
       ctx.beginPath();
       ctx.arc(sunX - sunR * 0.05, sunY - sunR * 0.05, sunR * 0.96, 0, Math.PI * 2);
       ctx.fill();
-      // Corona flares — THICK rays extending across whole screen
+      // Corona flares — THIN rays extending across whole screen
       const screenDiag = Math.hypot(w, h);
       ctx.save();
       ctx.translate(sunX, sunY);
       ctx.rotate(t / 6000);
-      const rayCount = 14;
+      const rayCount = 18;
       for (let i = 0; i < rayCount; i++) {
         const a = (i / rayCount) * Math.PI * 2;
         const cosA = Math.cos(a), sinA = Math.sin(a);
         const len = screenDiag * 1.2;
         const pulse = 0.5 + 0.5 * Math.sin(t / 600 + i * 0.7);
-        // Tapered ray: wide at sun, narrow at edge
+        // Tapered ray: narrow at sun, narrower at edge — slim spear shape
         const rayGrad = ctx.createLinearGradient(0, 0, cosA * len, sinA * len);
         rayGrad.addColorStop(0, `rgba(255, 220, 160, ${0.55 + pulse * 0.25})`);
-        rayGrad.addColorStop(0.3, `rgba(255, 180, 100, ${0.28 + pulse * 0.15})`);
+        rayGrad.addColorStop(0.3, `rgba(255, 180, 100, ${0.22 + pulse * 0.12})`);
         rayGrad.addColorStop(1, 'rgba(255, 140, 60, 0)');
         ctx.fillStyle = rayGrad;
-        // Triangle ray — wide base at sun edge
-        const baseHalfW = sunR * 0.55;
+        // Triangle ray — much thinner base
+        const baseHalfW = sunR * 0.12;
         const px = -sinA * baseHalfW;
         const py = cosA * baseHalfW;
         ctx.beginPath();
@@ -435,8 +444,8 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
         ctx.fill();
       }
       ctx.restore();
-      // Distant horizon mountains silhouette
-      ctx.fillStyle = 'rgba(10, 4, 20, 0.85)';
+      // Distant horizon mountains silhouette — drawn AFTER rays so it occludes them
+      ctx.fillStyle = 'rgba(10, 4, 20, 0.96)';
       ctx.beginPath();
       ctx.moveTo(0, horizonY);
       for (let x = 0; x <= w; x += 30) {
@@ -446,6 +455,13 @@ function drawBackdrop(ctx: CanvasRenderingContext2D, theme: BgTheme, w: number, 
       ctx.lineTo(w, horizonY);
       ctx.closePath();
       ctx.fill();
+      // Ground also occludes — redraw ground over rays that extend below horizon
+      const groundOcc = ctx.createLinearGradient(0, horizonY, 0, h);
+      groundOcc.addColorStop(0, '#3a1a18');
+      groundOcc.addColorStop(0.5, '#180a14');
+      groundOcc.addColorStop(1, '#04020a');
+      ctx.fillStyle = groundOcc;
+      ctx.fillRect(0, horizonY, w, h - horizonY);
       break;
     }
   }
