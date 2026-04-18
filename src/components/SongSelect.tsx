@@ -625,7 +625,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
-  // Cloud state
+  // Cloud state — paginated
   const [cloudCharts, setCloudCharts] = useState<CloudChart[]>([]);
   const [cloudScores, setCloudScores] = useState<Map<string, CloudScore>>(new Map());
   const [cloudLoading, setCloudLoading] = useState(false);
@@ -634,6 +634,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [cloudSortDir, setCloudSortDir] = useState<SortDir>('desc');
   const [cloudSaving, setCloudSaving] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
+  const [cloudPage, setCloudPage] = useState(1);
+  const [cloudTotal, setCloudTotal] = useState(0);
+  const CLOUD_PAGE_SIZE = 12;
+  const LOCAL_PAGE_SIZE = 12;
+
+  // Grouping
+  const [groupMode, setGroupMode] = useState<GroupMode>('none');
+  const [showGroupMenu, setShowGroupMenu] = useState(false);
+  const [localPage, setLocalPage] = useState(1);
 
   // View mode & search
   const [viewMode, setViewMode] = useState<ViewMode>('list');
@@ -642,20 +651,28 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   useEffect(() => { loadCachedCharts(); }, []);
 
   useEffect(() => {
-    if (activeTab === 'cloud' && user) loadCloudData();
+    if (activeTab === 'cloud' && user) loadCloudData(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, user]);
 
-  const loadCloudData = async () => {
+  const loadCloudData = async (page: number) => {
     setCloudLoading(true);
     try {
-      const [ch, sc] = await Promise.all([getCloudCharts(), getMyScores()]);
-      setCloudCharts(ch);
-      const bestScores = new Map<string, CloudScore>();
-      for (const s of sc) {
-        const existing = bestScores.get(s.chart_id);
-        if (!existing || s.score > existing.score) bestScores.set(s.chart_id, s);
+      const [pageRes, sc] = await Promise.all([
+        getCloudChartsPage(page, CLOUD_PAGE_SIZE),
+        page === 1 ? getMyScores() : Promise.resolve(null),
+      ]);
+      setCloudCharts(pageRes.data);
+      setCloudPage(page);
+      setCloudTotal(pageRes.total);
+      if (sc) {
+        const bestScores = new Map<string, CloudScore>();
+        for (const s of sc) {
+          const existing = bestScores.get(s.chart_id);
+          if (!existing || s.score > existing.score) bestScores.set(s.chart_id, s);
+        }
+        setCloudScores(bestScores);
       }
-      setCloudScores(bestScores);
     } catch (err) { console.error('Failed to load cloud data:', err); }
     finally { setCloudLoading(false); }
   };
