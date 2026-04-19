@@ -52,7 +52,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const cameraEventsRef = useRef<CameraEvent[]>([]);
   const cameraGroupedRef = useRef<EventsByType | null>(null);
   const laserRollRef = useRef<LaserRollState>(createLaserRollState());
-  const [countdown, setCountdown] = useState<number | null>(3);
+  const [countdown, setCountdown] = useState<number | null>(null);
+  // Audio preload progress 0-1 (or null when no audio / already started).
+  const [preloadProgress, setPreloadProgress] = useState<number | null>(0);
   const judgmentTimeRef = useRef(0);
   const knobPositionsRef = useRef<[number, number]>([0.5, 0.5]);
   const knobDeltasRef = useRef<[number, number]>([0, 0]);
@@ -1528,26 +1530,55 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     let cancelled = false;
 
     const startCountdown = async () => {
-      setCountdown(3);
-      await new Promise(r => setTimeout(r, 1000)); if (cancelled) return;
-      setCountdown(2);
-      await new Promise(r => setTimeout(r, 1000)); if (cancelled) return;
-      setCountdown(1);
-      await new Promise(r => setTimeout(r, 1000)); if (cancelled) return;
-      setCountdown(null);
-
       // Tear down any prior audio defensively before creating a new one.
       if (audioRef.current) {
         try { audioRef.current.pause(); } catch {}
         audioRef.current = null;
       }
 
+      // Preload audio with progress, then start. No 3-2-1 countdown — the
+      // loading bar serves as the "wait" gate. If there's no audio file we
+      // start instantly.
       if (audioFile) {
+        setPreloadProgress(0);
         const url = URL.createObjectURL(audioFile);
-        const audio = new Audio(url);
+        const audio = new Audio();
+        audio.preload = 'auto';
         audio.volume = settingsRef.current.masterVolume / 100;
+        audio.src = url;
         audioRef.current = audio;
+
+        // Track buffered ratio. Use 'progress' + final 'canplaythrough'.
+        const updateProgress = () => {
+          try {
+            if (audio.duration && audio.buffered.length) {
+              const end = audio.buffered.end(audio.buffered.length - 1);
+              setPreloadProgress(Math.max(0, Math.min(1, end / audio.duration)));
+            }
+          } catch {}
+        };
+        audio.addEventListener('progress', updateProgress);
+
+        await new Promise<void>((resolve) => {
+          let done = false;
+          const finish = () => { if (done) return; done = true; resolve(); };
+          audio.addEventListener('canplaythrough', finish, { once: true });
+          audio.addEventListener('error', finish, { once: true });
+          // Safety fallback: 20s hard cap so a stuck preload still starts.
+          setTimeout(finish, 20000);
+          // Kick the load
+          try { audio.load(); } catch {}
+        });
+        audio.removeEventListener('progress', updateProgress);
+        setPreloadProgress(1);
+        if (cancelled) return;
+        // Tiny gap so the full bar paints before we vanish the overlay.
+        await new Promise(r => setTimeout(r, 80));
+        if (cancelled) return;
+        setPreloadProgress(null);
         try { await audio.play(); } catch (err) { console.warn('Audio play failed:', err); }
+      } else {
+        setPreloadProgress(null);
       }
 
       const settings = settingsRef.current;
