@@ -1171,7 +1171,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   // ─── Song card (list mode) ───
   const SongListItem: React.FC<{
-    title: string; artist: string; bpm: string; jacketUrl?: string;
+    title: string; artist: string; bpm: string; jacketUrl?: string; jacketThumb?: string;
     difficulties: { diff: string; level: number }[];
     isSelected: boolean; selectedDiff: number;
     onSelect: () => void; onSelectDiff: (i: number) => void;
@@ -1179,7 +1179,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     actions?: React.ReactNode;
     /** Parsed chart for the currently-selected difficulty (for radar). */
     chart?: Chart;
-  }> = ({ title, artist, bpm, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, extra, actions, chart }) => {
+  }> = ({ title, artist, bpm, jacketUrl, jacketThumb, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, extra, actions, chart }) => {
     const radar = useMemo(() => (isSelected && chart ? computeRadar(chart) : null), [isSelected, chart]);
     const accent = isSelected
       ? getDiffColor(difficulties[selectedDiff]?.diff || 'NOV')
@@ -1199,7 +1199,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       >
         <div className="flex items-start gap-3">
           {jacketUrl ? (
-            <LazyJacket src={jacketUrl} className={`${jacketSize} rounded shrink-0 transition-all`} focused={isSelected} />
+            <LazyJacket thumbSrc={jacketThumb} src={jacketUrl} className={`${jacketSize} rounded shrink-0 transition-all`} focused={isSelected} />
           ) : (
             <div className={`${jacketSize} rounded shrink-0 flex items-center justify-center transition-all`} style={{ background: '#151528' }}>
               <span className={isSelected ? 'text-4xl' : 'text-lg'} style={{ color: '#334' }}>♪</span>
