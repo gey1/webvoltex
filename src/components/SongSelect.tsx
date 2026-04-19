@@ -57,6 +57,7 @@ interface CloudSongGroup {
   artist: string;
   bpm: string;
   jacketUrl?: string;
+  jacketThumb?: string;
   difficulties: { diff: string; level: number; chart: CloudChart }[];
 }
 
