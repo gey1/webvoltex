@@ -557,6 +557,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const isLastTail = next && (i + 2 === laser.points.length - 1);
         const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
         const nextIsStraight = next && !isSlam(b, next!) && !nextIsStationaryTail && Math.abs(next!.value - b.value) < 0.001;
+        const nextIsSweep = next && !isSlam(b, next!) && Math.abs(next!.value - b.value) >= 0.001;
 
         const slamTopY = yA - SLAM_BODY_H / 2;
         if (!next) {
@@ -572,6 +573,27 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           if (bridgeBottom > bridgeTop) {
             ctx.fillRect(xB - HW, bridgeTop, HW * 2, bridgeBottom - bridgeTop);
           }
+        } else if (nextIsSweep) {
+          // Short angled nub joining slam end to the sweep's first point.
+          // Follows sweep angle so curved continuations look connected.
+          const NUB_PX = 14;
+          const yNext = yFor(next!.time);
+          const xNext = laserToX(next!.value, wide);
+          const dy = yNext - slamTopY; // negative (going up)
+          const dx = xNext - xB;
+          const len = Math.hypot(dx, dy) || 1;
+          const t = Math.min(1, NUB_PX / len);
+          const nx = xB + dx * t;
+          const ny = slamTopY + dy * t;
+          const perpX = (-dy / len) * HW;
+          const perpY = (dx / len) * HW;
+          ctx.beginPath();
+          ctx.moveTo(xB - HW, slamTopY);
+          ctx.lineTo(xB + HW, slamTopY);
+          ctx.lineTo(nx + perpX, ny + perpY);
+          ctx.lineTo(nx - perpX, ny - perpY);
+          ctx.closePath();
+          ctx.fill();
         }
       }
 
