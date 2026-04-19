@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { getAllCachedCharts, cacheChart, deleteCachedChart, CachedChart } from '@/lib/chartCache';
 import SettingsMenu from './SettingsMenu';
 import { GameSettings, loadSettings } from '@/lib/settings';
-import { Settings, Download, Trash2, Search, RefreshCw, HardDrive, Cloud, Upload, LogIn, LogOut, ArrowUpDown, ChevronDown, LayoutGrid, List, FolderOpen } from 'lucide-react';
+import { Settings, Download, Trash2, Search, RefreshCw, HardDrive, Cloud, Upload, LogIn, LogOut, ArrowUpDown, ChevronDown, ChevronRight, LayoutGrid, List, FolderOpen, Folder } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -16,7 +16,7 @@ import {
 import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
 import RadarChart from './RadarChart';
-import { computeRadar } from '@/lib/chartRadar';
+import { computeRadar, dominantAxis, RADAR_LABELS } from '@/lib/chartRadar';
 import MenuShell from './menu/MenuShell';
 import HexButton from './menu/HexButton';
 import NeonPanel from './menu/NeonPanel';
@@ -1104,6 +1104,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     { mode: 'artist', label: 'By Artist' },
     { mode: 'level', label: 'By Level' },
     { mode: 'grade', label: 'By Grade' },
+    { mode: 'radar', label: 'By Radar' },
   ];
 
   // ─── Render helpers ───
