@@ -81,6 +81,13 @@ export async function saveChartToCloud(
   if (jacket && jacket.startsWith('blob:')) {
     jacket = (await blobUrlToDataUrl(jacket)) ?? null;
   }
+  // Compress a small thumbnail for fast list rendering. Fall back to the full
+  // jacket if compression fails (cross-origin without CORS, decode error, etc).
+  let jacketThumb: string | null = null;
+  if (jacket) {
+    try { jacketThumb = await compressJacket(jacket, { maxSize: 96, quality: 0.7 }); }
+    catch { jacketThumb = jacket; }
+  }
 
   let audioPayload: string | null = null;
   if (audioFile) {
@@ -102,6 +109,7 @@ export async function saveChartToCloud(
     bpm: chart.meta.bpm || '',
     ksh_content: kshContent,
     jacket_url: jacket,
+    jacket_thumb: jacketThumb,
     source_url: sourceUrl || null,
     note_count: chart.notes.length,
     audio_data: audioPayload,
@@ -127,6 +135,23 @@ export function cloudAudioToFile(audio_data: string | null | undefined, name = '
     }
     return new File([bytes as BlobPart], name, { type: 'audio/ogg' });
   } catch (e) { console.warn('cloudAudioToFile failed', e); return null; }
+}
+
+/** Returns the raw bytes of cloud audio (no File wrapper). */
+export function cloudAudioToBytes(audio_data: string | null | undefined): Uint8Array | null {
+  if (!audio_data) return null;
+  try {
+    if (audio_data.startsWith('\\x')) {
+      const hex = audio_data.slice(2);
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+      return bytes;
+    }
+    const bin = atob(audio_data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  } catch { return null; }
 }
 
 const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,source_url,note_count,created_at,updated_at';
