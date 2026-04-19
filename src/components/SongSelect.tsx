@@ -613,11 +613,13 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
         artist: c.artist,
         bpm: c.bpm,
         jacketUrl: c.jacket_url || undefined,
+        jacketThumb: c.jacket_thumb || c.jacket_url || undefined,
         difficulties: [],
       });
     }
     const group = map.get(key)!;
     if (c.jacket_url && !group.jacketUrl) group.jacketUrl = c.jacket_url;
+    if ((c.jacket_thumb || c.jacket_url) && !group.jacketThumb) group.jacketThumb = c.jacket_thumb || c.jacket_url || undefined;
     group.difficulties.push({
       diff: c.difficulty || 'NOV',
       level: c.level || 1,
