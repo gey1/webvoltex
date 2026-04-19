@@ -1,35 +1,58 @@
 import React, { useState, useEffect, useRef } from 'react';
 
 interface Props {
+  /** Small thumbnail (always shown immediately for fast paint). */
+  thumbSrc?: string;
+  /** Full-quality source. Loaded only when focused. */
   src?: string;
   alt?: string;
   className?: string;
-  /** When true, renders full-resolution image. When false, renders downscaled/blurred low-quality preview. */
+  /** When true, swap the thumb for the full-res src once it's loaded. */
   focused?: boolean;
 }
 
 /**
- * Lazy + low-quality jacket. Uses native loading="lazy" for off-screen images
- * and downscales / blurs the rendered bitmap until the parent marks it focused.
+ * Two-tier jacket renderer:
+ *  - Always shows the (small) thumbSrc immediately.
+ *  - When `focused`, fetches the full src and swaps in once it has decoded.
+ *  - The blur is removed as soon as the visible image actually finishes loading,
+ *    so once a jacket is on screen it stays sharp even if the user re-hovers.
  *
- * For data: URLs (cloud charts), we still hand the browser the full source —
- * but render at small size with blur until focused, so memory + paint stay cheap.
+ * Falls back to `src` for thumbnail if no thumbSrc is provided.
  */
-const LazyJacket: React.FC<Props> = ({ src, alt = '', className = '', focused = false }) => {
-  const [revealed, setRevealed] = useState(focused);
-  const ref = useRef<HTMLImageElement>(null);
+const LazyJacket: React.FC<Props> = ({ thumbSrc, src, alt = '', className = '', focused = false }) => {
+  const initialThumb = thumbSrc || src;
+  const [displaySrc, setDisplaySrc] = useState<string | undefined>(initialThumb);
+  const [loaded, setLoaded] = useState(false);
+  const [hiResLoaded, setHiResLoaded] = useState(false);
+  const lastSrcRef = useRef<string | undefined>(initialThumb);
 
-  // When focused, fade in full-quality after a tick (lets the small img paint first)
+  // Reset when src identity changes (e.g. different chart selected).
   useEffect(() => {
-    if (focused) {
-      const t = window.setTimeout(() => setRevealed(true), 16);
-      return () => clearTimeout(t);
-    } else {
-      setRevealed(false);
+    const next = thumbSrc || src;
+    if (next !== lastSrcRef.current) {
+      lastSrcRef.current = next;
+      setDisplaySrc(next);
+      setLoaded(false);
+      setHiResLoaded(false);
     }
-  }, [focused]);
+  }, [thumbSrc, src]);
 
-  if (!src) {
+  // When focused, preload the full-res src in the background then swap.
+  useEffect(() => {
+    if (!focused || !src || src === thumbSrc || hiResLoaded) return;
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = () => {
+      setDisplaySrc(src);
+      setHiResLoaded(true);
+      setLoaded(true);
+    };
+    img.src = src;
+    return () => { img.onload = null; };
+  }, [focused, src, thumbSrc, hiResLoaded]);
+
+  if (!displaySrc) {
     return (
       <div className={`${className} flex items-center justify-center`} style={{ background: '#151528' }}>
         <span style={{ color: '#334' }}>♪</span>
@@ -37,17 +60,20 @@ const LazyJacket: React.FC<Props> = ({ src, alt = '', className = '', focused = 
     );
   }
 
+  // Blur the thumb only until the bitmap actually paints. After that, never
+  // reapply blur — the image is already in memory.
+  const showBlur = !loaded && !hiResLoaded;
+
   return (
     <img
-      ref={ref}
-      src={src}
+      src={displaySrc}
       alt={alt}
       loading="lazy"
       decoding="async"
+      onLoad={() => setLoaded(true)}
       className={`${className} object-cover`}
       style={{
-        filter: revealed ? 'none' : 'blur(2px) saturate(0.85)',
-        imageRendering: revealed ? 'auto' : 'auto',
+        filter: showBlur ? 'blur(2px) saturate(0.85)' : 'none',
         transition: 'filter 200ms ease-out',
       }}
     />
