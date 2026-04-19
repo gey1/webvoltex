@@ -154,7 +154,7 @@ export function cloudAudioToBytes(audio_data: string | null | undefined): Uint8A
   } catch { return null; }
 }
 
-const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,source_url,note_count,created_at,updated_at';
+const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,jacket_thumb,source_url,note_count,created_at,updated_at';
 
 /** Paginated cloud chart fetch. Returns charts for the page + total count. */
 export async function getCloudChartsPage(page: number, pageSize: number): Promise<{ data: CloudChart[]; total: number }> {
