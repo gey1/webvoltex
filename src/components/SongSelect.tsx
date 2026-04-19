@@ -1101,6 +1101,22 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const cloudGroups = useMemo(() => groupCloudCharts(filteredCloudCharts), [filteredCloudCharts]);
   const cloudTotalPages = Math.max(1, Math.ceil(cloudTotal / CLOUD_PAGE_SIZE));
 
+  /**
+   * Cache of dominant radar axis label per song key. Computing the radar parses
+   * the chart, so we memo per group key — invalidated when the group set changes.
+   */
+  const cloudRadarLabels = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of cloudGroups) {
+      try {
+        const top = g.difficulties.reduce((a, b) => (a.level > b.level ? a : b));
+        const profile = computeRadar(parseCloudChart(top.chart));
+        m.set(g.key, RADAR_LABELS[dominantAxis(profile)]);
+      } catch { m.set(g.key, 'Unknown'); }
+    }
+    return m;
+  }, [cloudGroups]);
+
   const sortOptions: { field: SortField; label: string }[] = [
     { field: 'created_at', label: 'Date Added' },
     { field: 'title', label: 'Title' },
