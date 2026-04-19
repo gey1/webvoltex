@@ -1698,10 +1698,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           style={{ pointerEvents: 'none', zIndex: 10 }}
         />
 
-        {/* Countdown */}
+        {/* Countdown (used for the in-game start key skip overlay only). */}
         {countdown !== null && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70 rounded-lg" style={{ zIndex: 20 }}>
             <span className="text-7xl font-bold text-white animate-pulse">{countdown}</span>
+          </div>
+        )}
+
+        {/* Audio preload progress — shown before the song starts. */}
+        {preloadProgress !== null && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center" style={{ zIndex: 25, background: 'rgba(4,4,12,0.88)', backdropFilter: 'blur(6px)' }}>
+            <div className="text-[10px] tracking-[0.4em] font-bold mb-3" style={{ color: '#00BBFF' }}>LOADING MUSIC</div>
+            <div className="text-base font-bold text-white mb-1 max-w-[80%] truncate text-center px-4">{chart.meta.title || 'Untitled'}</div>
+            <div className="text-xs mb-6" style={{ color: '#778' }}>{chart.meta.artist || ''}</div>
+            <div className="w-[60%] max-w-[420px] h-2 rounded-full overflow-hidden" style={{ background: '#11142a', border: '1px solid #1d2244' }}>
+              <div className="h-full transition-[width] duration-150 ease-out"
+                style={{
+                  width: `${Math.round(preloadProgress * 100)}%`,
+                  background: 'linear-gradient(90deg, #00BBFF, #FF00AA)',
+                  boxShadow: '0 0 12px #00BBFFaa',
+                }} />
+            </div>
+            <div className="text-[10px] font-mono mt-2" style={{ color: '#556' }}>{Math.round(preloadProgress * 100)}%</div>
           </div>
         )}
 
