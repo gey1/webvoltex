@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { parseKSH, Chart } from './kshParser';
 import { GameState, calculateScore, getGrade, calculateExScore, getTotalObjects } from './gameEngine';
+import { compressJacket } from './imageCompress';
 
 export interface CloudChart {
   id: string;
@@ -12,6 +13,8 @@ export interface CloudChart {
   bpm: string;
   ksh_content: string;
   jacket_url: string | null;
+  /** Tiny WebP thumbnail (data URL) for fast list rendering. Falls back to jacket_url. */
+  jacket_thumb?: string | null;
   source_url: string | null;
   note_count: number;
   audio_data?: string | null;
