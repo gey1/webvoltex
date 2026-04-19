@@ -1702,13 +1702,30 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                   </div>
                 ))}
 
-                {bucketByMode(localPaged, groupMode).map(bucket => (
-                  <div key={bucket.label || 'all'} className="mb-4">
+                {bucketByMode(localPaged, groupMode, undefined, g => localRadarLabels.get(g.key)).map(bucket => {
+                  const isFolder = viewMode === 'list' && groupMode !== 'none' && !!bucket.label;
+                  const folderKey = `local:${bucket.label}`;
+                  const open = !isFolder || expandedFolders.has(folderKey);
+                  return (
+                  <div key={bucket.label || 'all'} className="mb-3">
                     {bucket.label && (
-                      <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
-                        {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
-                      </div>
+                      isFolder ? (
+                        <button
+                          onClick={() => toggleFolder('local', bucket.label)}
+                          className="w-full flex items-center gap-2 text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-2 rounded transition-colors hover:bg-white/5"
+                          style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                          {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                          {open ? <FolderOpen className="w-3.5 h-3.5" /> : <Folder className="w-3.5 h-3.5" />}
+                          <span className="flex-1 text-left">{bucket.label.toUpperCase()}</span>
+                          <span style={{ color: '#445' }}>{bucket.items.length}</span>
+                        </button>
+                      ) : (
+                        <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                          {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
+                        </div>
+                      )
                     )}
+                    {open && (
                     <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
                       {bucket.items.map(g => {
                         const isSelected = selectedSongKey === g.key;
@@ -1768,8 +1785,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         );
                       })}
                     </div>
+                    )}
                   </div>
-                ))}
+                );})}
                 <PagerBar page={localPage} totalPages={localTotalPages} onPage={p => { setSelectedSongKey(null); setLocalPage(p); }} />
                 <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{localGroups.length} song{localGroups.length !== 1 ? 's' : ''} loaded</div>
               </>
