@@ -41,7 +41,7 @@ export interface CloudScore {
 
 export type SortField = 'title' | 'artist' | 'level' | 'created_at' | 'score' | 'grade' | 'last_played';
 export type SortDir = 'asc' | 'desc';
-export type GroupMode = 'none' | 'artist' | 'level' | 'grade';
+export type GroupMode = 'none' | 'artist' | 'level' | 'grade' | 'radar';
 
 async function fileToBase64(file: File): Promise<string> {
   const buf = await file.arrayBuffer();
