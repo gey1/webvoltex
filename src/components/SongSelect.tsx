@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { getAllCachedCharts, cacheChart, deleteCachedChart, CachedChart } from '@/lib/chartCache';
 import SettingsMenu from './SettingsMenu';
 import { GameSettings, loadSettings } from '@/lib/settings';
-import { Settings, Download, Trash2, Search, RefreshCw, HardDrive, Cloud, Upload, LogIn, LogOut, ArrowUpDown, ChevronDown, LayoutGrid, List, FolderOpen } from 'lucide-react';
+import { Settings, Download, Trash2, Search, RefreshCw, HardDrive, Cloud, Upload, LogIn, LogOut, ArrowUpDown, ChevronDown, ChevronRight, LayoutGrid, List, FolderOpen, Folder } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -16,7 +16,7 @@ import {
 import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
 import RadarChart from './RadarChart';
-import { computeRadar } from '@/lib/chartRadar';
+import { computeRadar, dominantAxis, RADAR_LABELS } from '@/lib/chartRadar';
 import MenuShell from './menu/MenuShell';
 import HexButton from './menu/HexButton';
 import NeonPanel from './menu/NeonPanel';
@@ -636,8 +636,9 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
 type AnyGroup = { key: string; title: string; artist: string; difficulties: { diff: string; level: number }[] };
 function bucketByMode<G extends AnyGroup>(
   groups: G[],
-  mode: 'none' | 'artist' | 'level' | 'grade',
+  mode: GroupMode,
   gradeFor?: (g: G) => string | undefined,
+  radarLabelFor?: (g: G) => string | undefined,
 ): { label: string; items: G[] }[] {
   if (mode === 'none') return [{ label: '', items: groups }];
   const map = new Map<string, G[]>();
@@ -648,6 +649,7 @@ function bucketByMode<G extends AnyGroup>(
       return `Level ${top}`;
     }
     if (mode === 'grade') return gradeFor?.(g) || 'No Grade';
+    if (mode === 'radar') return radarLabelFor?.(g) || 'Unknown';
     return '';
   };
   for (const g of groups) {
@@ -659,6 +661,9 @@ function bucketByMode<G extends AnyGroup>(
   if (mode === 'level') buckets.sort((a, b) => parseInt(b.label.replace(/\D/g, '') || '0') - parseInt(a.label.replace(/\D/g, '') || '0'));
   else if (mode === 'grade') {
     const order = ['S', 'AAA+', 'AAA', 'AA+', 'AA', 'A+', 'A', 'B', 'C', 'D', 'No Grade'];
+    buckets.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+  } else if (mode === 'radar') {
+    const order = ['Notes', 'Peak', 'Tsumami', 'Tricky', 'Hand-Trip', 'One-Hand', 'Unknown'];
     buckets.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
   } else buckets.sort((a, b) => a.label.localeCompare(b.label));
   return buckets;
@@ -703,6 +708,18 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   // Grouping
   const [groupMode, setGroupMode] = useState<GroupMode>('none');
   const [showGroupMenu, setShowGroupMenu] = useState(false);
+  /** Folders that are currently expanded (list-view only). Keyed by `<tab>:<label>`. */
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+  const toggleFolder = useCallback((tab: string, label: string) => {
+    setExpandedFolders(prev => {
+      const next = new Set(prev);
+      const k = `${tab}:${label}`;
+      next.has(k) ? next.delete(k) : next.add(k);
+      return next;
+    });
+  }, []);
+  // Reset expanded folders when the group mode changes — old labels may not exist.
+  useEffect(() => { setExpandedFolders(new Set()); }, [groupMode]);
   const [localPage, setLocalPage] = useState(1);
 
   // View mode & search
@@ -1072,6 +1089,19 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   }, [localGroups, localPage]);
   const localTotalPages = Math.max(1, Math.ceil(localGroups.length / LOCAL_PAGE_SIZE));
 
+  /** Same as cloudRadarLabels but for local charts — already-parsed, so cheap. */
+  const localRadarLabels = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of localPaged) {
+      try {
+        const top = g.difficulties.reduce((a, b) => (a.level > b.level ? a : b));
+        const profile = computeRadar(top.chart.chart);
+        m.set(g.key, RADAR_LABELS[dominantAxis(profile)]);
+      } catch { m.set(g.key, 'Unknown'); }
+    }
+    return m;
+  }, [localPaged]);
+
   const filteredCloudCharts = useMemo(() => {
     let filtered = cloudCharts;
     if (cloudSearch.trim()) {
@@ -1083,6 +1113,22 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   const cloudGroups = useMemo(() => groupCloudCharts(filteredCloudCharts), [filteredCloudCharts]);
   const cloudTotalPages = Math.max(1, Math.ceil(cloudTotal / CLOUD_PAGE_SIZE));
+
+  /**
+   * Cache of dominant radar axis label per song key. Computing the radar parses
+   * the chart, so we memo per group key — invalidated when the group set changes.
+   */
+  const cloudRadarLabels = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of cloudGroups) {
+      try {
+        const top = g.difficulties.reduce((a, b) => (a.level > b.level ? a : b));
+        const profile = computeRadar(parseCloudChart(top.chart));
+        m.set(g.key, RADAR_LABELS[dominantAxis(profile)]);
+      } catch { m.set(g.key, 'Unknown'); }
+    }
+    return m;
+  }, [cloudGroups]);
 
   const sortOptions: { field: SortField; label: string }[] = [
     { field: 'created_at', label: 'Date Added' },
@@ -1099,6 +1145,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     { mode: 'artist', label: 'By Artist' },
     { mode: 'level', label: 'By Level' },
     { mode: 'grade', label: 'By Grade' },
+    { mode: 'radar', label: 'By Radar' },
   ];
 
   // ─── Render helpers ───
@@ -1505,13 +1552,36 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                   </div>
                 ) : cloudGroups.length > 0 ? (
                   <>
-                    {bucketByMode(cloudGroups, groupMode, g => cloudScores.get(g.difficulties[0]?.chart.id || '')?.grade).map(bucket => (
-                      <div key={bucket.label || 'all'} className="mb-4">
+                    {bucketByMode(
+                      cloudGroups,
+                      groupMode,
+                      g => cloudScores.get(g.difficulties[0]?.chart.id || '')?.grade,
+                      g => cloudRadarLabels.get(g.key),
+                    ).map(bucket => {
+                      // In list view + a real grouping, the bucket is a collapsible folder.
+                      const isFolder = viewMode === 'list' && groupMode !== 'none' && !!bucket.label;
+                      const folderKey = `cloud:${bucket.label}`;
+                      const open = !isFolder || expandedFolders.has(folderKey);
+                      return (
+                      <div key={bucket.label || 'all'} className="mb-3">
                         {bucket.label && (
-                          <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
-                            {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
-                          </div>
+                          isFolder ? (
+                            <button
+                              onClick={() => toggleFolder('cloud', bucket.label)}
+                              className="w-full flex items-center gap-2 text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-2 rounded transition-colors hover:bg-white/5"
+                              style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                              {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                              {open ? <FolderOpen className="w-3.5 h-3.5" /> : <Folder className="w-3.5 h-3.5" />}
+                              <span className="flex-1 text-left">{bucket.label.toUpperCase()}</span>
+                              <span style={{ color: '#445' }}>{bucket.items.length}</span>
+                            </button>
+                          ) : (
+                            <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                              {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
+                            </div>
+                          )
                         )}
+                        {open && (
                         <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
                           {bucket.items.map(g => {
                             const isSelected = selectedSongKey === g.key;
@@ -1553,7 +1623,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
                             return viewMode === 'grid' ? (
                               <SongGridItem
-                                key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
+                                key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl} jacketThumb={g.jacketThumb}
                                 difficulties={g.difficulties} isSelected={isSelected}
                                 selectedDiff={diffIdx}
                                 onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
@@ -1563,7 +1633,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                               />
                             ) : (
                               <SongListItem
-                                key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
+                                key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl} jacketThumb={g.jacketThumb}
                                 difficulties={g.difficulties} isSelected={isSelected}
                                 selectedDiff={diffIdx}
                                 onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
@@ -1575,8 +1645,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                             );
                           })}
                         </div>
+                        )}
                       </div>
-                    ))}
+                    );})}
                     <PagerBar page={cloudPage} totalPages={cloudTotalPages} loading={cloudLoading} onPage={p => { setSelectedSongKey(null); loadCloudData(p); }} />
                     <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{cloudTotal} chart{cloudTotal !== 1 ? 's' : ''} total</div>
                   </>
@@ -1631,13 +1702,30 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                   </div>
                 ))}
 
-                {bucketByMode(localPaged, groupMode).map(bucket => (
-                  <div key={bucket.label || 'all'} className="mb-4">
+                {bucketByMode(localPaged, groupMode, undefined, g => localRadarLabels.get(g.key)).map(bucket => {
+                  const isFolder = viewMode === 'list' && groupMode !== 'none' && !!bucket.label;
+                  const folderKey = `local:${bucket.label}`;
+                  const open = !isFolder || expandedFolders.has(folderKey);
+                  return (
+                  <div key={bucket.label || 'all'} className="mb-3">
                     {bucket.label && (
-                      <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
-                        {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
-                      </div>
+                      isFolder ? (
+                        <button
+                          onClick={() => toggleFolder('local', bucket.label)}
+                          className="w-full flex items-center gap-2 text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-2 rounded transition-colors hover:bg-white/5"
+                          style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                          {open ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                          {open ? <FolderOpen className="w-3.5 h-3.5" /> : <Folder className="w-3.5 h-3.5" />}
+                          <span className="flex-1 text-left">{bucket.label.toUpperCase()}</span>
+                          <span style={{ color: '#445' }}>{bucket.items.length}</span>
+                        </button>
+                      ) : (
+                        <div className="text-[10px] font-mono tracking-[0.3em] mb-2 px-2 py-1 rounded" style={{ color: '#00BBFF', background: 'rgba(0,187,255,0.05)', borderLeft: '3px solid #00BBFF' }}>
+                          {bucket.label.toUpperCase()} <span style={{ color: '#445' }}>· {bucket.items.length}</span>
+                        </div>
+                      )
                     )}
+                    {open && (
                     <div className={viewMode === 'grid' ? 'grid grid-cols-2 sm:grid-cols-3 gap-3' : 'flex flex-col gap-2'}>
                       {bucket.items.map(g => {
                         const isSelected = selectedSongKey === g.key;
@@ -1697,8 +1785,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         );
                       })}
                     </div>
+                    )}
                   </div>
-                ))}
+                );})}
                 <PagerBar page={localPage} totalPages={localTotalPages} onPage={p => { setSelectedSongKey(null); setLocalPage(p); }} />
                 <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{localGroups.length} song{localGroups.length !== 1 ? 's' : ''} loaded</div>
               </>

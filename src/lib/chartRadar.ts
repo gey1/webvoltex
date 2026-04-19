@@ -135,3 +135,25 @@ export function computeRadar(chart: Chart): RadarProfile {
     onehand: smooth(oneHandAxis),
   };
 }
+
+export type RadarAxis = keyof RadarProfile;
+
+/** Display labels for the radar axes (SDVX-style). */
+export const RADAR_LABELS: Record<RadarAxis, string> = {
+  notes: 'Notes',
+  peak: 'Peak',
+  tsumami: 'Tsumami',
+  tricky: 'Tricky',
+  handtrip: 'Hand-Trip',
+  onehand: 'One-Hand',
+};
+
+/** Returns the radar axis with the highest value (the chart's "character"). */
+export function dominantAxis(profile: RadarProfile): RadarAxis {
+  let best: RadarAxis = 'notes';
+  let bestVal = -Infinity;
+  (Object.keys(profile) as RadarAxis[]).forEach(k => {
+    if (profile[k] > bestVal) { bestVal = profile[k]; best = k; }
+  });
+  return best;
+}
