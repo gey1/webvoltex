@@ -1089,6 +1089,19 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   }, [localGroups, localPage]);
   const localTotalPages = Math.max(1, Math.ceil(localGroups.length / LOCAL_PAGE_SIZE));
 
+  /** Same as cloudRadarLabels but for local charts — already-parsed, so cheap. */
+  const localRadarLabels = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const g of localPaged) {
+      try {
+        const top = g.difficulties.reduce((a, b) => (a.level > b.level ? a : b));
+        const profile = computeRadar(top.chart.chart);
+        m.set(g.key, RADAR_LABELS[dominantAxis(profile)]);
+      } catch { m.set(g.key, 'Unknown'); }
+    }
+    return m;
+  }, [localPaged]);
+
   const filteredCloudCharts = useMemo(() => {
     let filtered = cloudCharts;
     if (cloudSearch.trim()) {
