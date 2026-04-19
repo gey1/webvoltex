@@ -1,6 +1,7 @@
 import { supabase } from '@/integrations/supabase/client';
 import { parseKSH, Chart } from './kshParser';
 import { GameState, calculateScore, getGrade, calculateExScore, getTotalObjects } from './gameEngine';
+import { compressJacket } from './imageCompress';
 
 export interface CloudChart {
   id: string;
@@ -12,6 +13,8 @@ export interface CloudChart {
   bpm: string;
   ksh_content: string;
   jacket_url: string | null;
+  /** Tiny WebP thumbnail (data URL) for fast list rendering. Falls back to jacket_url. */
+  jacket_thumb?: string | null;
   source_url: string | null;
   note_count: number;
   audio_data?: string | null;
@@ -78,6 +81,13 @@ export async function saveChartToCloud(
   if (jacket && jacket.startsWith('blob:')) {
     jacket = (await blobUrlToDataUrl(jacket)) ?? null;
   }
+  // Compress a small thumbnail for fast list rendering. Fall back to the full
+  // jacket if compression fails (cross-origin without CORS, decode error, etc).
+  let jacketThumb: string | null = null;
+  if (jacket) {
+    try { jacketThumb = await compressJacket(jacket, { maxSize: 96, quality: 0.7 }); }
+    catch { jacketThumb = jacket; }
+  }
 
   let audioPayload: string | null = null;
   if (audioFile) {
@@ -99,6 +109,7 @@ export async function saveChartToCloud(
     bpm: chart.meta.bpm || '',
     ksh_content: kshContent,
     jacket_url: jacket,
+    jacket_thumb: jacketThumb,
     source_url: sourceUrl || null,
     note_count: chart.notes.length,
     audio_data: audioPayload,
@@ -126,7 +137,24 @@ export function cloudAudioToFile(audio_data: string | null | undefined, name = '
   } catch (e) { console.warn('cloudAudioToFile failed', e); return null; }
 }
 
-const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,source_url,note_count,created_at,updated_at';
+/** Returns the raw bytes of cloud audio (no File wrapper). */
+export function cloudAudioToBytes(audio_data: string | null | undefined): Uint8Array | null {
+  if (!audio_data) return null;
+  try {
+    if (audio_data.startsWith('\\x')) {
+      const hex = audio_data.slice(2);
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+      return bytes;
+    }
+    const bin = atob(audio_data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes;
+  } catch { return null; }
+}
+
+const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,jacket_thumb,source_url,note_count,created_at,updated_at';
 
 /** Paginated cloud chart fetch. Returns charts for the page + total count. */
 export async function getCloudChartsPage(page: number, pageSize: number): Promise<{ data: CloudChart[]; total: number }> {
@@ -193,6 +221,25 @@ export async function getCloudChartAudio(id: string): Promise<File | null> {
 
 export function getAudioCacheStats() {
   return { entries: audioCache.size, bytes: audioCacheBytes, maxBytes: AUDIO_CACHE_MAX_BYTES };
+}
+
+/** Fetch the full chart row (incl. audio + jacket) for export bundling. */
+export async function getCloudChartFull(id: string): Promise<{
+  ksh: string; audio: Uint8Array | null; jacket: string | null; meta: { title: string; artist: string; difficulty: string };
+} | null> {
+  const { data, error } = await supabase
+    .from('charts')
+    .select('ksh_content,audio_data,jacket_url,title,artist,difficulty')
+    .eq('id', id)
+    .maybeSingle();
+  if (error || !data) { console.warn('getCloudChartFull failed', error); return null; }
+  const d = data as any;
+  return {
+    ksh: d.ksh_content,
+    audio: cloudAudioToBytes(d.audio_data),
+    jacket: d.jacket_url || null,
+    meta: { title: d.title, artist: d.artist, difficulty: d.difficulty },
+  };
 }
 
 export async function getMyScores(): Promise<CloudScore[]> {

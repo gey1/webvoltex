@@ -11,7 +11,7 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   CloudChart, CloudScore, SortField, SortDir, GroupMode,
   getCloudChartsPage, getMyScores, saveChartToCloud, deleteCloudChart,
-  parseCloudChart, sortCloudCharts, getCloudChartAudio,
+  parseCloudChart, sortCloudCharts, getCloudChartAudio, getCloudChartFull,
 } from '@/lib/cloudCharts';
 import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
@@ -57,6 +57,7 @@ interface CloudSongGroup {
   artist: string;
   bpm: string;
   jacketUrl?: string;
+  jacketThumb?: string;
   difficulties: { diff: string; level: number; chart: CloudChart }[];
 }
 
@@ -466,6 +467,31 @@ tilt=normal
 --
 `;
 
+// Trigger a browser download from a Blob.
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function sanitizeFilename(s: string): string {
+  return (s || 'chart').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
 // Helpers
 const getDiffColor = (diff: string) => {
   switch ((diff || '').toUpperCase()) {
@@ -587,11 +613,13 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
         artist: c.artist,
         bpm: c.bpm,
         jacketUrl: c.jacket_url || undefined,
+        jacketThumb: c.jacket_thumb || c.jacket_url || undefined,
         difficulties: [],
       });
     }
     const group = map.get(key)!;
     if (c.jacket_url && !group.jacketUrl) group.jacketUrl = c.jacket_url;
+    if ((c.jacket_thumb || c.jacket_url) && !group.jacketThumb) group.jacketThumb = c.jacket_thumb || c.jacket_url || undefined;
     group.difficulties.push({
       diff: c.difficulty || 'NOV',
       level: c.level || 1,
@@ -693,7 +721,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     try {
       const [pageRes, sc] = await Promise.all([
         getCloudChartsPage(page, CLOUD_PAGE_SIZE),
-        page === 1 ? getMyScores() : Promise.resolve(null),
+        getMyScores(),
       ]);
       setCloudCharts(pageRes.data);
       setCloudPage(page);
@@ -903,15 +931,65 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   useEffect(() => { if (ksmFetched) filterKsmCharts(ksmAllCharts, ksmSearch); }, [ksmSearch]);
 
+  /**
+   * Extract a usable .ksh + (optionally) audio + jacket from a Nautica response.
+   * Nautica returns either raw ksh text OR a base64 zip bundle. The zip can
+   * contain multiple .ksh files (one per difficulty).
+   */
+  const extractNauticaPayload = async (data: any): Promise<{
+    kshContent: string;
+    audioBlob?: Blob;
+    jacketBlob?: Blob;
+    jacketName?: string;
+  } | null> => {
+    if (data?.kshContent) return { kshContent: data.kshContent };
+    if (data?.format === 'zip' && data?.data) {
+      try {
+        const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
+        const zip = await JSZip.loadAsync(bytes);
+        // Pick the first .ksh found, prefer EXH/MXM if multiple
+        let kshEntry: { path: string; content: string } | null = null;
+        const candidates: { path: string; content: string }[] = [];
+        for (const [path, entry] of Object.entries(zip.files)) {
+          if (entry.dir) continue;
+          if (path.toLowerCase().endsWith('.ksh')) {
+            candidates.push({ path, content: await entry.async('string') });
+          }
+        }
+        if (candidates.length === 0) return null;
+        kshEntry = candidates[0];
+        let audioBlob: Blob | undefined;
+        let jacketBlob: Blob | undefined;
+        let jacketName: string | undefined;
+        for (const [path, entry] of Object.entries(zip.files)) {
+          if (entry.dir) continue;
+          const lower = path.toLowerCase();
+          if (!audioBlob && /\.(ogg|mp3|wav|m4a|flac)$/.test(lower)) {
+            audioBlob = await entry.async('blob');
+          } else if (!jacketBlob && /\.(png|jpg|jpeg|webp|bmp|gif)$/.test(lower)) {
+            jacketBlob = await entry.async('blob');
+            jacketName = path.split('/').pop();
+          }
+        }
+        return { kshContent: kshEntry.content, audioBlob, jacketBlob, jacketName };
+      } catch (err) {
+        console.error('Failed to parse Nautica zip:', err);
+        return null;
+      }
+    }
+    return null;
+  };
+
   const downloadKSMChart = async (ksmChart: KSMChart) => {
     setKsmDownloading(ksmChart.id);
     try {
       const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
       if (error) throw error;
-      if (data?.kshContent) {
-        const chart = parseKSH(data.kshContent);
+      const payload = await extractNauticaPayload(data);
+      if (payload) {
+        const chart = parseKSH(payload.kshContent);
         const cached: CachedChart = {
-          id: ksmChart.id, kshContent: data.kshContent, chart,
+          id: ksmChart.id, kshContent: payload.kshContent, chart,
           title: chart.meta.title || ksmChart.title,
           artist: chart.meta.artist || ksmChart.artist,
           difficulty: chart.meta.difficulty || ksmChart.difficulty,
@@ -919,10 +997,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
           bpm: chart.meta.bpm || ksmChart.bpm,
           cachedAt: Date.now(), sourceUrl: ksmChart.downloadUrl, jacketUrl: ksmChart.jacketUrl,
         };
-        if (data.audioData) {
-          const audioBytes = Uint8Array.from(atob(data.audioData), c => c.charCodeAt(0));
-          cached.audioBlob = new Blob([audioBytes], { type: 'audio/ogg' });
-        }
+        if (payload.audioBlob) cached.audioBlob = payload.audioBlob;
         await cacheChart(cached);
         await loadCachedCharts();
       }
@@ -935,16 +1010,18 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     try {
       const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
       if (error) throw error;
-      if (data?.kshContent) {
-        const blob = new Blob([data.kshContent], { type: 'text/plain' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${ksmChart.title} [${ksmChart.difficulty}].ksh`;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
+      // If the response is a zip, save the original zip directly so the user
+      // gets the full song bundle (multiple difficulties + audio + jacket).
+      if (data?.format === 'zip' && data?.data) {
+        const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
+        const blob = new Blob([bytes as BlobPart], { type: 'application/zip' });
+        triggerDownload(blob, `${sanitizeFilename(ksmChart.title)}.zip`);
+        return;
+      }
+      const payload = await extractNauticaPayload(data);
+      if (payload) {
+        const blob = new Blob([payload.kshContent], { type: 'text/plain' });
+        triggerDownload(blob, `${sanitizeFilename(ksmChart.title)} [${ksmChart.difficulty}].ksh`);
       }
     } catch (err) { console.error('KSM download failed:', err); }
     finally { setKsmDownloading(null); }
@@ -956,10 +1033,24 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     try {
       const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
       if (error) throw error;
-      if (data?.kshContent) {
-        const chart = parseKSH(data.kshContent);
-        await handleSaveToCloud(data.kshContent, chart, ksmChart.downloadUrl, ksmChart.jacketUrl);
+      const payload = await extractNauticaPayload(data);
+      if (!payload) {
+        console.warn('No usable chart in Nautica response', data);
+        return;
       }
+      const chart = parseKSH(payload.kshContent);
+      // Build playable File for audio + jacket data URL so saveChartToCloud
+      // can persist them just like a local upload would.
+      const audioFile = payload.audioBlob
+        ? new File([payload.audioBlob], 'audio.ogg', { type: payload.audioBlob.type || 'audio/ogg' })
+        : null;
+      let jacket: string | undefined = ksmChart.jacketUrl;
+      if (payload.jacketBlob) {
+        try {
+          jacket = await blobToDataUrl(payload.jacketBlob);
+        } catch { /* keep ksmChart.jacketUrl */ }
+      }
+      await handleSaveToCloud(payload.kshContent, chart, ksmChart.downloadUrl, jacket, audioFile);
     } catch (err) { console.error('KSM cloud save failed:', err); }
     finally { setKsmDownloading(null); }
   };
@@ -1080,7 +1171,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   // ─── Song card (list mode) ───
   const SongListItem: React.FC<{
-    title: string; artist: string; bpm: string; jacketUrl?: string;
+    title: string; artist: string; bpm: string; jacketUrl?: string; jacketThumb?: string;
     difficulties: { diff: string; level: number }[];
     isSelected: boolean; selectedDiff: number;
     onSelect: () => void; onSelectDiff: (i: number) => void;
@@ -1088,7 +1179,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     actions?: React.ReactNode;
     /** Parsed chart for the currently-selected difficulty (for radar). */
     chart?: Chart;
-  }> = ({ title, artist, bpm, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, extra, actions, chart }) => {
+  }> = ({ title, artist, bpm, jacketUrl, jacketThumb, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, extra, actions, chart }) => {
     const radar = useMemo(() => (isSelected && chart ? computeRadar(chart) : null), [isSelected, chart]);
     const accent = isSelected
       ? getDiffColor(difficulties[selectedDiff]?.diff || 'NOV')
@@ -1108,7 +1199,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       >
         <div className="flex items-start gap-3">
           {jacketUrl ? (
-            <LazyJacket src={jacketUrl} className={`${jacketSize} rounded shrink-0 transition-all`} focused={isSelected} />
+            <LazyJacket thumbSrc={jacketThumb} src={jacketUrl} className={`${jacketSize} rounded shrink-0 transition-all`} focused={isSelected} />
           ) : (
             <div className={`${jacketSize} rounded shrink-0 flex items-center justify-center transition-all`} style={{ background: '#151528' }}>
               <span className={isSelected ? 'text-4xl' : 'text-lg'} style={{ color: '#334' }}>♪</span>
@@ -1140,13 +1231,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   // ─── Song card (grid mode) ───
   const SongGridItem: React.FC<{
-    title: string; artist: string; jacketUrl?: string;
+    title: string; artist: string; jacketUrl?: string; jacketThumb?: string;
     difficulties: { diff: string; level: number }[];
     isSelected: boolean; selectedDiff: number;
     onSelect: () => void; onSelectDiff: (i: number) => void;
     actions?: React.ReactNode;
     chart?: Chart;
-  }> = ({ title, artist, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, actions, chart }) => {
+  }> = ({ title, artist, jacketUrl, jacketThumb, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, actions, chart }) => {
     const radar = useMemo(() => (isSelected && chart ? computeRadar(chart) : null), [isSelected, chart]);
     const accent = isSelected ? getDiffColor(difficulties[selectedDiff]?.diff || 'NOV') : '#00BBFF';
     // Intermittent fade for radar overlay (3s cycle: 1s in, 1s hold, 1s out, 1s gone)
@@ -1178,7 +1269,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       >
         <div className="relative w-full aspect-square">
           {jacketUrl ? (
-            <LazyJacket src={jacketUrl} className="w-full h-full" focused={isSelected} />
+            <LazyJacket thumbSrc={jacketThumb} src={jacketUrl} className="w-full h-full" focused={isSelected} />
           ) : (
             <div className="w-full h-full flex items-center justify-center" style={{ background: '#151528' }}>
               <span className="text-3xl" style={{ color: '#334' }}>♪</span>
