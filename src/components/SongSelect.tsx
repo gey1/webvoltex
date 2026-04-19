@@ -466,6 +466,31 @@ tilt=normal
 --
 `;
 
+// Trigger a browser download from a Blob.
+function triggerDownload(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function sanitizeFilename(s: string): string {
+  return (s || 'chart').replace(/[\\/:*?"<>|]+/g, '_').slice(0, 80);
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as string);
+    r.onerror = reject;
+    r.readAsDataURL(blob);
+  });
+}
+
 // Helpers
 const getDiffColor = (diff: string) => {
   switch ((diff || '').toUpperCase()) {
