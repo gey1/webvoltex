@@ -636,8 +636,9 @@ function groupCloudCharts(charts: CloudChart[]): CloudSongGroup[] {
 type AnyGroup = { key: string; title: string; artist: string; difficulties: { diff: string; level: number }[] };
 function bucketByMode<G extends AnyGroup>(
   groups: G[],
-  mode: 'none' | 'artist' | 'level' | 'grade',
+  mode: GroupMode,
   gradeFor?: (g: G) => string | undefined,
+  radarLabelFor?: (g: G) => string | undefined,
 ): { label: string; items: G[] }[] {
   if (mode === 'none') return [{ label: '', items: groups }];
   const map = new Map<string, G[]>();
@@ -648,6 +649,7 @@ function bucketByMode<G extends AnyGroup>(
       return `Level ${top}`;
     }
     if (mode === 'grade') return gradeFor?.(g) || 'No Grade';
+    if (mode === 'radar') return radarLabelFor?.(g) || 'Unknown';
     return '';
   };
   for (const g of groups) {
@@ -659,6 +661,9 @@ function bucketByMode<G extends AnyGroup>(
   if (mode === 'level') buckets.sort((a, b) => parseInt(b.label.replace(/\D/g, '') || '0') - parseInt(a.label.replace(/\D/g, '') || '0'));
   else if (mode === 'grade') {
     const order = ['S', 'AAA+', 'AAA', 'AA+', 'AA', 'A+', 'A', 'B', 'C', 'D', 'No Grade'];
+    buckets.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
+  } else if (mode === 'radar') {
+    const order = ['Notes', 'Peak', 'Tsumami', 'Tricky', 'Hand-Trip', 'One-Hand', 'Unknown'];
     buckets.sort((a, b) => order.indexOf(a.label) - order.indexOf(b.label));
   } else buckets.sort((a, b) => a.label.localeCompare(b.label));
   return buckets;
