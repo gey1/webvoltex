@@ -708,6 +708,18 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   // Grouping
   const [groupMode, setGroupMode] = useState<GroupMode>('none');
   const [showGroupMenu, setShowGroupMenu] = useState(false);
+  /** Folders that are currently expanded (list-view only). Keyed by `<tab>:<label>`. */
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+  const toggleFolder = useCallback((tab: string, label: string) => {
+    setExpandedFolders(prev => {
+      const next = new Set(prev);
+      const k = `${tab}:${label}`;
+      next.has(k) ? next.delete(k) : next.add(k);
+      return next;
+    });
+  }, []);
+  // Reset expanded folders when the group mode changes — old labels may not exist.
+  useEffect(() => { setExpandedFolders(new Set()); }, [groupMode]);
   const [localPage, setLocalPage] = useState(1);
 
   // View mode & search
