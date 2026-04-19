@@ -194,7 +194,15 @@ export function processLaserTick(
     laserScores: [...state.laserScores] as [number, number],
     ticksHit: state.ticksHit,
     ticksTotal: state.ticksTotal,
+    lastInputDir: [...(state.lastInputDir ?? [0, 0])] as [number, number],
+    lastInputAge: [...(state.lastInputAge ?? [Infinity, Infinity])] as [number, number],
+    lastLaserDir: [...(state.lastLaserDir ?? [0, 0])] as [number, number],
   };
+
+  // Grace window for treating recent correct input as still active (slow sweeps).
+  // Does NOT move the cursor — only used to recharge assist so combo doesn't drop
+  // during input gaps. Doing nothing still drains assist normally.
+  const INPUT_GRACE_S = 0.08; // 80ms
 
   for (let side = 0; side < 2; side++) {
     const target = getLaserValueAtTime(lasers, side, time);
