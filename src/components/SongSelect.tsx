@@ -718,7 +718,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     try {
       const [pageRes, sc] = await Promise.all([
         getCloudChartsPage(page, CLOUD_PAGE_SIZE),
-        page === 1 ? getMyScores() : Promise.resolve(null),
+        getMyScores(),
       ]);
       setCloudCharts(pageRes.data);
       setCloudPage(page);
