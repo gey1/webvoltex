@@ -29,6 +29,12 @@ export interface LaserState {
   laserScores: [number, number];
   ticksHit: number;
   ticksTotal: number;
+  // Last non-zero input direction per side and how long ago (seconds).
+  // Used as a grace window so slow sweeps with input gaps still recharge assist.
+  lastInputDir: [number, number];
+  lastInputAge: [number, number];
+  // Last laser direction per side, used to detect direction change.
+  lastLaserDir: [number, number];
 }
 
 export function createLaserState(): LaserState {
@@ -42,6 +48,9 @@ export function createLaserState(): LaserState {
     laserScores: [0, 0],
     ticksHit: 0,
     ticksTotal: 0,
+    lastInputDir: [0, 0],
+    lastInputAge: [Infinity, Infinity],
+    lastLaserDir: [0, 0],
   };
 }
 
