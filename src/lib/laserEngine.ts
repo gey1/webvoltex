@@ -229,6 +229,27 @@ export function processLaserTick(
     const input = knobDeltas[side];
     const inputDir = Math.sign(input);
 
+    // Track recent input direction for slow-sweep grace.
+    if (inputDir !== 0) {
+      newState.lastInputDir[side] = inputDir;
+      newState.lastInputAge[side] = 0;
+    } else {
+      newState.lastInputAge[side] = (state.lastInputAge?.[side] ?? Infinity) + dt;
+    }
+    const recentInputDir =
+      newState.lastInputAge[side] <= INPUT_GRACE_S ? newState.lastInputDir[side] : 0;
+
+    // Detect laser direction reversal: grant a fresh assist window if the player
+    // is already pushing in the new direction (or has done so in the last 80ms).
+    // Doesn't trivialize zigzags — wrong/no input still drains assist as usual.
+    const prevLaserDir = state.lastLaserDir?.[side] ?? 0;
+    if (laserDir !== 0 && prevLaserDir !== 0 && laserDir !== prevLaserDir) {
+      if (recentInputDir === laserDir) {
+        newState.autoLaserTime[side] = ASSIST_TIME;
+      }
+    }
+    if (laserDir !== 0) newState.lastLaserDir[side] = laserDir;
+
     // ── USC laser movement logic (Scoring.cpp lines 1601-1662) ──
 
     // Always snap to target on straight sections at root
@@ -295,6 +316,17 @@ export function processLaserTick(
       if (inputDir !== 0 && inputDir !== laserDir) {
         newState.autoLaserTime[side] -= dt * ASSIST_PUNISH * punishMult;
       }
+    }
+    // ── Slow-sweep grace: no input THIS frame, but recent input was correct
+    // direction AND cursor is within leniency → keep assist topped up so combo
+    // doesn't break during input gaps. Cursor is NOT moved by this — if the
+    // player truly does nothing, assist still decays once recent input expires.
+    else if (
+      recentInputDir !== 0 &&
+      recentInputDir === moveDir &&
+      Math.abs(positionDelta) < LASER_DISTANCE_LENIENCY
+    ) {
+      newState.autoLaserTime[side] = ASSIST_TIME;
     }
 
     // ── Auto-tracking: when assist timer > 0, snap to target ──
