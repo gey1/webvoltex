@@ -22,6 +22,7 @@ export type Database = {
           created_at: string
           difficulty: string
           id: string
+          jacket_thumb: string | null
           jacket_url: string | null
           ksh_content: string
           level: number
@@ -38,6 +39,7 @@ export type Database = {
           created_at?: string
           difficulty?: string
           id?: string
+          jacket_thumb?: string | null
           jacket_url?: string | null
           ksh_content: string
           level?: number
@@ -54,6 +56,7 @@ export type Database = {
           created_at?: string
           difficulty?: string
           id?: string
+          jacket_thumb?: string | null
           jacket_url?: string | null
           ksh_content?: string
           level?: number
