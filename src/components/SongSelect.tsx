@@ -1231,13 +1231,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   // ─── Song card (grid mode) ───
   const SongGridItem: React.FC<{
-    title: string; artist: string; jacketUrl?: string;
+    title: string; artist: string; jacketUrl?: string; jacketThumb?: string;
     difficulties: { diff: string; level: number }[];
     isSelected: boolean; selectedDiff: number;
     onSelect: () => void; onSelectDiff: (i: number) => void;
     actions?: React.ReactNode;
     chart?: Chart;
-  }> = ({ title, artist, jacketUrl, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, actions, chart }) => {
+  }> = ({ title, artist, jacketUrl, jacketThumb, difficulties, isSelected, selectedDiff, onSelect, onSelectDiff, actions, chart }) => {
     const radar = useMemo(() => (isSelected && chart ? computeRadar(chart) : null), [isSelected, chart]);
     const accent = isSelected ? getDiffColor(difficulties[selectedDiff]?.diff || 'NOV') : '#00BBFF';
     // Intermittent fade for radar overlay (3s cycle: 1s in, 1s hold, 1s out, 1s gone)
@@ -1269,7 +1269,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       >
         <div className="relative w-full aspect-square">
           {jacketUrl ? (
-            <LazyJacket src={jacketUrl} className="w-full h-full" focused={isSelected} />
+            <LazyJacket thumbSrc={jacketThumb} src={jacketUrl} className="w-full h-full" focused={isSelected} />
           ) : (
             <div className="w-full h-full flex items-center justify-center" style={{ background: '#151528' }}>
               <span className="text-3xl" style={{ color: '#334' }}>♪</span>
