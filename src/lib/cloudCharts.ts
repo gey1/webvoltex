@@ -223,6 +223,25 @@ export function getAudioCacheStats() {
   return { entries: audioCache.size, bytes: audioCacheBytes, maxBytes: AUDIO_CACHE_MAX_BYTES };
 }
 
+/** Fetch the full chart row (incl. audio + jacket) for export bundling. */
+export async function getCloudChartFull(id: string): Promise<{
+  ksh: string; audio: Uint8Array | null; jacket: string | null; meta: { title: string; artist: string; difficulty: string };
+} | null> {
+  const { data, error } = await supabase
+    .from('charts')
+    .select('ksh_content,audio_data,jacket_url,title,artist,difficulty')
+    .eq('id', id)
+    .maybeSingle();
+  if (error || !data) { console.warn('getCloudChartFull failed', error); return null; }
+  const d = data as any;
+  return {
+    ksh: d.ksh_content,
+    audio: cloudAudioToBytes(d.audio_data),
+    jacket: d.jacket_url || null,
+    meta: { title: d.title, artist: d.artist, difficulty: d.difficulty },
+  };
+}
+
 export async function getMyScores(): Promise<CloudScore[]> {
   const { data, error } = await supabase
     .from('scores')
