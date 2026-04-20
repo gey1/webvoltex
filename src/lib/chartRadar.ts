@@ -58,7 +58,8 @@ export function computeRadar(chart: Chart): RadarProfile {
   const peakNps = peakCount / 4;
   const peakAxis = clamp01(peakNps / 20);
 
-  // ── tsumami: laser point density + slam weight
+  // ── tsumami: laser content. SDVX charts have lots of lasers; only true
+  // laser-spam charts max this out. Use a higher denominator + lower slam weight.
   let laserPoints = 0;
   let slams = 0;
   for (const seg of lasers) {
@@ -67,16 +68,15 @@ export function computeRadar(chart: Chart): RadarProfile {
       const a = seg.points[i - 1], b = seg.points[i];
       const dt = b.time - a.time;
       const dv = Math.abs(b.value - a.value);
-      // Slam: large value change in a very short time (<=60ms)
       if (dt <= 60 && dv >= 0.25) slams++;
     }
   }
   const lps = laserPoints / durSec;
-  const tsumamiAxis = clamp01((lps / 6) * 0.7 + (slams / durSec) * 0.6);
+  // Was: (lps/6)*0.7 + (slams/durSec)*0.6  → maxed easily.
+  // New: lps≈14 ⇒ 0.7, slams≈1/s ⇒ 0.3.
+  const tsumamiAxis = clamp01((lps / 14) * 0.7 + (slams / durSec) * 0.3);
 
-  // ── tricky: fraction of notes that don't sit on a "clean" 1/4 or 1/8 beat
-  // Approximates SDVX "tricky" by counting non-grid hits using nearest BPM.
-  // Use median BPM for a simple estimate.
+  // ── tricky: stricter off-grid threshold so straight 16th charts don't read tricky.
   const bpms = chart.bpmChanges.map(b => b.bpm).sort((a, b) => a - b);
   const bpm = bpms.length ? bpms[Math.floor(bpms.length / 2)] : 120;
   const beatMs = 60000 / bpm;
@@ -85,12 +85,11 @@ export function computeRadar(chart: Chart): RadarProfile {
   for (const n of notes) {
     const phase = ((n.time % eighth) + eighth) % eighth;
     const dist = Math.min(phase, eighth - phase);
-    if (dist > 18) irregular++; // >18ms off the 1/8 grid
+    if (dist > 25) irregular++; // wider grace; was 18ms
   }
-  const trickyAxis = notes.length ? clamp01((irregular / notes.length) * 1.6) : 0;
+  const trickyAxis = notes.length ? clamp01((irregular / notes.length) * 1.0) : 0;
 
-  // ── handtrip: BT/FX hits that occur while a laser is actively moving
-  // Build laser "active" intervals (first to last point per segment).
+  // ── handtrip: cap weight (was *2) so any laser activity didn't max it.
   const laserIntervals = lasers
     .map(seg => seg.points.length ? [seg.points[0].time, seg.points[seg.points.length - 1].time] as const : null)
     .filter((x): x is readonly [number, number] => !!x)
@@ -103,9 +102,9 @@ export function computeRadar(chart: Chart): RadarProfile {
       if (n.time >= laserIntervals[k][0] && n.time <= laserIntervals[k][1]) { trips++; break; }
     }
   }
-  const handtripAxis = notes.length ? clamp01((trips / notes.length) * 2) : 0;
+  const handtripAxis = notes.length ? clamp01((trips / notes.length) * 1.1) : 0;
 
-  // ── onehand: long lasers (>= 1s) with concurrent BT/FX hits
+  // ── onehand: lower weight for both span and concurrent hits.
   let oneHandHits = 0;
   let oneHandSpan = 0;
   for (const seg of lasers) {
@@ -119,8 +118,8 @@ export function computeRadar(chart: Chart): RadarProfile {
     }
   }
   const oneHandAxis = clamp01(
-    (oneHandSpan / 1000 / durSec) * 0.6 +
-    (oneHandHits / Math.max(1, notes.length)) * 1.0,
+    (oneHandSpan / 1000 / durSec) * 0.35 +
+    (oneHandHits / Math.max(1, notes.length)) * 0.55,
   );
 
   // Smooth: floor each axis so no segment reads as zero volume.
