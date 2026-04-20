@@ -576,24 +576,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             ctx.fillRect(xB - HW, bridgeTop, HW * 2, bridgeBottom - bridgeTop);
           }
         } else if (nextIsSweep) {
-          // Short angled nub joining slam end to the sweep's first point.
-          // Follows sweep angle so curved continuations look connected.
-          const NUB_PX = 14;
+          // Direct connection: build a quad from slam top to the first sweep point
+          // (matches USC — no separate nub). Width follows the standard body half-width
+          // perpendicular to the sweep direction, so curved continuations stay flush.
           const yNext = yFor(next!.time);
           const xNext = laserToX(next!.value, wide);
-          const dy = yNext - slamTopY; // negative (going up)
+          const dy = yNext - slamTopY;
           const dx = xNext - xB;
           const len = Math.hypot(dx, dy) || 1;
-          const t = Math.min(1, NUB_PX / len);
-          const nx = xB + dx * t;
-          const ny = slamTopY + dy * t;
           const perpX = (-dy / len) * HW;
           const perpY = (dx / len) * HW;
           ctx.beginPath();
           ctx.moveTo(xB - HW, slamTopY);
           ctx.lineTo(xB + HW, slamTopY);
-          ctx.lineTo(nx + perpX, ny + perpY);
-          ctx.lineTo(nx - perpX, ny - perpY);
+          ctx.lineTo(xNext + perpX, yNext + perpY);
+          ctx.lineTo(xNext - perpX, yNext - perpY);
           ctx.closePath();
           ctx.fill();
         }
