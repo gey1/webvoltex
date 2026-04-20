@@ -1816,7 +1816,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         );
                         return viewMode === 'grid' ? (
                           <SongGridItem
-                            key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl}
+                            key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl} jacketThumb={g.jacketUrl}
                             difficulties={g.difficulties} isSelected={isSelected}
                             selectedDiff={dIdx}
                             onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
@@ -1826,7 +1826,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                           />
                         ) : (
                           <SongListItem
-                            key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl}
+                            key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl} jacketThumb={g.jacketUrl}
                             difficulties={g.difficulties} isSelected={isSelected}
                             selectedDiff={dIdx}
                             onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}

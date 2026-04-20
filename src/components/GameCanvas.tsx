@@ -325,10 +325,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
   const getCurrentTime = useCallback((): number => {
     const settings = settingsRef.current;
-    // KSH spec: `o=` is the audio offset in ms — larger o makes notes judged
-    // LATER. So chartTime = audioTime - o (NOT plus). Previous code had the
-    // sign inverted, causing N-bar desync on charts with non-zero offsets.
-    if (audioRef.current && !audioRef.current.paused) {
+    // KSH `o=` is the audio offset in ms — chartTime = audioTime - o.
+    // Use audio.currentTime as the truth source as long as the element exists,
+    // not just while playing — when the song ends `paused` flips true and
+    // currentTime stops advancing, but it stays valid (no jump). Previously we
+    // fell through to performance.now()-startTimeRef which produced a stale
+    // value and froze the last few bars until the 3s end-of-chart timeout hit.
+    if (audioRef.current) {
       return audioRef.current.currentTime * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
     }
     if (!gameActiveRef.current) return 0;
