@@ -323,7 +323,19 @@ export async function deleteCloudChart(id: string): Promise<boolean> {
   return true;
 }
 
+/** Sync parse — only works after the ksh has been lazy-loaded into the row. */
 export function parseCloudChart(cloudChart: CloudChart): Chart {
+  if (!cloudChart.ksh_content) throw new Error('ksh_content not loaded for chart ' + cloudChart.id);
+  return parseKSH(cloudChart.ksh_content);
+}
+
+/** Async parse — fetches ksh on demand, caches result on the chart row. */
+export async function parseCloudChartAsync(cloudChart: CloudChart): Promise<Chart> {
+  if (!cloudChart.ksh_content) {
+    const ksh = await getCloudChartKsh(cloudChart.id);
+    if (!ksh) throw new Error('failed to load ksh');
+    cloudChart.ksh_content = ksh;
+  }
   return parseKSH(cloudChart.ksh_content);
 }
 
