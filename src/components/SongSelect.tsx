@@ -705,6 +705,10 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [cloudTotal, setCloudTotal] = useState(0);
   const CLOUD_PAGE_SIZE = 12;
   const LOCAL_PAGE_SIZE = 12;
+  /** Parsed Charts for the currently-selected cloud difficulty (key = chart id). */
+  const [parsedCloudCharts, setParsedCloudCharts] = useState<Map<string, Chart>>(new Map());
+  /** Lazy radar labels for cloud groups, computed in the background after ksh loads. */
+  const [cloudRadarLabelMap, setCloudRadarLabelMap] = useState<Map<string, string>>(new Map());
 
   // Grouping
   const [groupMode, setGroupMode] = useState<GroupMode>('none');
