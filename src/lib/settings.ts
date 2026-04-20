@@ -118,6 +118,8 @@ const DEFAULT_MENU_BINDINGS: MenuBindings = {
   gpConfirm: 0, gpBack: 1, gpStart: 9,
 };
 
+export const DEFAULT_LASER_COLORS = { left: '#00BBFF', right: '#FF00AA' } as const;
+
 const DEFAULT_SETTINGS: GameSettings = {
   audioOffset: 0,
   inputOffset: 0,
@@ -153,7 +155,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   framerateCap: 0,
   landscapeZoom: 1.3,
   menuBindings: DEFAULT_MENU_BINDINGS,
-  laserColors: { left: '#00BBFF', right: '#FF00AA' },
+  laserColors: { ...DEFAULT_LASER_COLORS },
   chainPosition: 'center',
 };
 

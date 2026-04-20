@@ -60,21 +60,33 @@ export function computeRadar(chart: Chart): RadarProfile {
 
   // ── tsumami: laser content. SDVX charts have lots of lasers; only true
   // laser-spam charts max this out. Use a higher denominator + lower slam weight.
-  let laserPoints = 0;
+  const laserSideMs = [0, 0];
+  let laserTravel = 0;
   let slams = 0;
   for (const seg of lasers) {
-    laserPoints += seg.points.length;
+    if (seg.points.length >= 2) {
+      const start = seg.points[0].time;
+      const end = seg.points[seg.points.length - 1].time;
+      laserSideMs[seg.side] += Math.max(0, end - start);
+    }
     for (let i = 1; i < seg.points.length; i++) {
       const a = seg.points[i - 1], b = seg.points[i];
       const dt = b.time - a.time;
       const dv = Math.abs(b.value - a.value);
       if (dt <= 60 && dv >= 0.25) slams++;
+      else laserTravel += dv;
     }
   }
-  const lps = laserPoints / durSec;
-  // Was: (lps/6)*0.7 + (slams/durSec)*0.6  → maxed easily.
-  // New: lps≈14 ⇒ 0.7, slams≈1/s ⇒ 0.3.
-  const tsumamiAxis = clamp01((lps / 14) * 0.7 + (slams / durSec) * 0.3);
+  const knobOccupancy = ((laserSideMs[0] + laserSideMs[1]) / 2) / (durSec * 1000);
+  const travelRate = laserTravel / durSec;
+  const slamRate = slams / durSec;
+  // Point-count based weighting inflated dense curves. Use knob occupancy + actual
+  // travel + light slam bonus so only true laser-heavy charts approach max.
+  const tsumamiAxis = clamp01(
+    (knobOccupancy / 0.7) * 0.65 +
+    (travelRate / 2.8) * 0.25 +
+    (slamRate / 1.4) * 0.1,
+  );
 
   // ── tricky: stricter off-grid threshold so straight 16th charts don't read tricky.
   const bpms = chart.bpmChanges.map(b => b.bpm).sort((a, b) => a - b);
