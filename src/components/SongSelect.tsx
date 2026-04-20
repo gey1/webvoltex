@@ -1120,20 +1120,38 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const cloudTotalPages = Math.max(1, Math.ceil(cloudTotal / CLOUD_PAGE_SIZE));
 
   /**
-   * Cache of dominant radar axis label per song key. Computing the radar parses
-   * the chart, so we memo per group key — invalidated when the group set changes.
+   * Lazy radar labels for cloud groups. Initially empty; once a chart's ksh has
+   * been fetched (e.g. when the user selects it), we compute the dominant axis
+   * in the background. Groups without a label sort under "Unknown".
    */
-  const cloudRadarLabels = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const g of cloudGroups) {
-      try {
-        const top = g.difficulties.reduce((a, b) => (a.level > b.level ? a : b));
-        const profile = computeRadar(parseCloudChart(top.chart));
-        m.set(g.key, RADAR_LABELS[dominantAxis(profile)]);
-      } catch { m.set(g.key, 'Unknown'); }
-    }
-    return m;
-  }, [cloudGroups]);
+  const cloudRadarLabels = cloudRadarLabelMap;
+
+  /** Kick off ksh + parse for a cloud chart; populates parsedCloudCharts + radar map. */
+  const ensureCloudParsed = useCallback(async (c: CloudChart, groupKey?: string) => {
+    if (parsedCloudCharts.has(c.id)) return parsedCloudCharts.get(c.id)!;
+    try {
+      const chart = await parseCloudChartAsync(c);
+      setParsedCloudCharts(prev => {
+        if (prev.has(c.id)) return prev;
+        const next = new Map(prev);
+        next.set(c.id, chart);
+        return next;
+      });
+      if (groupKey) {
+        try {
+          const profile = computeRadar(chart);
+          const label = RADAR_LABELS[dominantAxis(profile)];
+          setCloudRadarLabelMap(prev => {
+            if (prev.get(groupKey) === label) return prev;
+            const next = new Map(prev);
+            next.set(groupKey, label);
+            return next;
+          });
+        } catch { /* ignore */ }
+      }
+      return chart;
+    } catch (err) { console.warn('parse cloud chart failed', err); return null; }
+  }, [parsedCloudCharts]);
 
   const sortOptions: { field: SortField; label: string }[] = [
     { field: 'created_at', label: 'Date Added' },
