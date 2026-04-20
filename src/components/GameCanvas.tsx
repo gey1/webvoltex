@@ -505,13 +505,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
         const xA = laserToX(a.value, wide);
         const yA = yFor(a.time);
+        const xB = laserToX(b.value, wide);
+        const yB = yFor(b.time);
         const runStartY = prevWasSlam
           ? Math.min(yA, yFor(prev!.time) - SLAM_BODY_H / 2)
           : yA;
-        const xB = laserToX(b.value, wide);
-        const yB = yFor(b.time);
+        const runStartT = prevWasSlam && Math.abs(yB - yA) > 0.001
+          ? (runStartY - yA) / (yB - yA)
+          : 0;
+        const runStartX = prevWasSlam
+          ? xA + (xB - xA) * runStartT
+          : xA;
         if (!currentRun) {
-          currentRun = { pts: [{ x: xA, y: runStartY }] };
+          currentRun = { pts: [{ x: runStartX, y: runStartY }] };
           runs.push(currentRun);
         }
         currentRun.pts.push({ x: xB, y: yB });
