@@ -505,10 +505,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
         const xA = laserToX(a.value, wide);
         const yA = yFor(a.time);
+        const runStartY = prevWasSlam
+          ? Math.min(yA, yFor(prev!.time) - SLAM_BODY_H / 2)
+          : yA;
         const xB = laserToX(b.value, wide);
         const yB = yFor(b.time);
         if (!currentRun) {
-          currentRun = { pts: [{ x: xA, y: yA }] };
+          currentRun = { pts: [{ x: xA, y: runStartY }] };
           runs.push(currentRun);
         }
         currentRun.pts.push({ x: xB, y: yB });
@@ -562,7 +565,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const isLastTail = next && (i + 2 === laser.points.length - 1);
         const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
         const nextIsStraight = next && !isSlam(b, next!) && !nextIsStationaryTail && Math.abs(next!.value - b.value) < 0.001;
-        const nextIsSweep = next && !isSlam(b, next!) && Math.abs(next!.value - b.value) >= 0.001;
 
         const slamTopY = yA - SLAM_BODY_H / 2;
         if (!next) {
@@ -578,24 +580,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           if (bridgeBottom > bridgeTop) {
             ctx.fillRect(xB - HW, bridgeTop, HW * 2, bridgeBottom - bridgeTop);
           }
-        } else if (nextIsSweep) {
-          // Direct connection: build a quad from slam top to the first sweep point
-          // (matches USC — no separate nub). Width follows the standard body half-width
-          // perpendicular to the sweep direction, so curved continuations stay flush.
-          const yNext = yFor(next!.time);
-          const xNext = laserToX(next!.value, wide);
-          const dy = yNext - slamTopY;
-          const dx = xNext - xB;
-          const len = Math.hypot(dx, dy) || 1;
-          const perpX = (-dy / len) * HW;
-          const perpY = (dx / len) * HW;
-          ctx.beginPath();
-          ctx.moveTo(xB - HW, slamTopY);
-          ctx.lineTo(xB + HW, slamTopY);
-          ctx.lineTo(xNext + perpX, yNext + perpY);
-          ctx.lineTo(xNext - perpX, yNext - perpY);
-          ctx.closePath();
-          ctx.fill();
         }
       }
 
@@ -645,17 +629,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const next = laser.points[i + 2];
         const isLastTail = next && (i + 2 === laser.points.length - 1);
         const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
-        const nextIsSweep = next && !isSlam(b, next!) && Math.abs(next!.value - b.value) >= 0.001;
         if (nextIsStationaryTail) {
           ctx.beginPath();
           ctx.moveTo(xB, yB);
           ctx.lineTo(xB, yB - SLAM_TAIL_PX);
-          ctx.stroke();
-        } else if (nextIsSweep) {
-          // Bridge centerline from slam horizontal up to sweep start
-          ctx.beginPath();
-          ctx.moveTo(xB, yA);
-          ctx.lineTo(xB, yB);
           ctx.stroke();
         }
       }

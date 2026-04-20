@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, MenuBindings, loadSettings, saveSettings, getDefaultSettings, switchInputMode } from '@/lib/settings';
+import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, MenuBindings, loadSettings, saveSettings, getDefaultSettings, switchInputMode, DEFAULT_LASER_COLORS } from '@/lib/settings';
 import { pushCloudSettings } from '@/lib/cloudSettings';
 import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse, Navigation } from 'lucide-react';
 
@@ -403,6 +403,16 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <input type="color" value={settings.laserColors.right}
                   onChange={(e) => updateSetting('laserColors', { ...settings.laserColors, right: e.target.value })}
                   className="w-12 h-8 rounded cursor-pointer bg-transparent" />
+              </div>
+              <div className="flex justify-end pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => updateSetting('laserColors', { ...DEFAULT_LASER_COLORS })}
+                >
+                  Reset laser colors
+                </Button>
               </div>
 
               {/* Mouse sensitivity for mouse+keyboard modes */}
