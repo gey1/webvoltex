@@ -1611,6 +1611,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                             const diffIdx = isSelected ? Math.min(selectedDiffIdx, g.difficulties.length - 1) : 0;
                             const selChart = g.difficulties[diffIdx].chart;
                             const bestScore = cloudScores.get(selChart.id);
+                            const parsedSel = parsedCloudCharts.get(selChart.id);
 
                             const scoreExtra = bestScore ? (
                               <div className="flex items-center gap-2">
@@ -1620,21 +1621,43 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                               </div>
                             ) : undefined;
 
+                            const launchCloud = async (practiceMode: boolean) => {
+                              const chart = parsedSel ?? await ensureCloudParsed(selChart, g.key);
+                              if (!chart) return;
+                              const audio = await getCloudChartAudio(selChart.id);
+                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, practiceMode);
+                            };
+                            const downloadZip = async () => {
+                              const full = await getCloudChartFull(selChart.id);
+                              if (!full) return;
+                              const zip = new JSZip();
+                              const stem = sanitizeFilename(`${full.meta.title} [${full.meta.difficulty}]`);
+                              zip.file(`${stem}.ksh`, full.ksh);
+                              if (full.audio) zip.file('audio.ogg', full.audio as any);
+                              if (full.jacket && full.jacket.startsWith('data:')) {
+                                const m = full.jacket.match(/^data:(.+?);base64,(.+)$/);
+                                if (m) {
+                                  const bin = atob(m[2]);
+                                  const bytes = new Uint8Array(bin.length);
+                                  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                                  const ext = m[1].split('/')[1] || 'png';
+                                  zip.file(`jacket.${ext}`, bytes);
+                                }
+                              }
+                              const blob = await zip.generateAsync({ type: 'blob' });
+                              triggerDownload(blob, `${stem}.zip`);
+                            };
+
                             const actions = (
                               <div className="flex gap-2">
-                                <Button onClick={async () => {
-                                  const chart = parseCloudChart(selChart);
-                                  const audio = await getCloudChartAudio(selChart.id);
-                                  onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined);
-                                }} className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
+                                <Button onClick={() => launchCloud(false)} className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
                                   START
                                 </Button>
-                                <Button onClick={async () => {
-                                  const chart = parseCloudChart(selChart);
-                                  const audio = await getCloudChartAudio(selChart.id);
-                                  onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, true);
-                                }} className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
+                                <Button onClick={() => launchCloud(true)} className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
                                   PRACTICE
+                                </Button>
+                                <Button onClick={downloadZip} className="px-3 py-2" style={{ background: '#00FF8822', color: '#00FF88', border: '1px solid #00FF8833' }} title="Download chart bundle (.zip)">
+                                  <Download className="w-4 h-4" />
                                 </Button>
                                 {selChart.user_id === user?.id && (
                                   <Button onClick={() => handleDeleteCloud(selChart.id)} className="px-3 py-2" style={{ background: '#FF222222', color: '#FF4444', border: '1px solid #FF222233' }}>
@@ -1644,26 +1667,33 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                               </div>
                             );
 
+                            const onSelect = () => {
+                              const next = isSelected ? null : g.key;
+                              setSelectedSongKey(next);
+                              setSelectedDiffIdx(0);
+                              if (next) ensureCloudParsed(selChart, g.key);
+                            };
+
                             return viewMode === 'grid' ? (
                               <SongGridItem
                                 key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl} jacketThumb={g.jacketThumb}
                                 difficulties={g.difficulties} isSelected={isSelected}
                                 selectedDiff={diffIdx}
-                                onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                                onSelectDiff={i => setSelectedDiffIdx(i)}
+                                onSelect={onSelect}
+                                onSelectDiff={i => { setSelectedDiffIdx(i); ensureCloudParsed(g.difficulties[i].chart, g.key); }}
                                 actions={actions}
-                                chart={isSelected ? parseCloudChart(selChart) : undefined}
+                                chart={isSelected ? parsedSel : undefined}
                               />
                             ) : (
                               <SongListItem
                                 key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl} jacketThumb={g.jacketThumb}
                                 difficulties={g.difficulties} isSelected={isSelected}
                                 selectedDiff={diffIdx}
-                                onSelect={() => { setSelectedSongKey(isSelected ? null : g.key); setSelectedDiffIdx(0); }}
-                                onSelectDiff={i => setSelectedDiffIdx(i)}
+                                onSelect={onSelect}
+                                onSelectDiff={i => { setSelectedDiffIdx(i); ensureCloudParsed(g.difficulties[i].chart, g.key); }}
                                 extra={scoreExtra}
                                 actions={actions}
-                                chart={isSelected ? parseCloudChart(selChart) : undefined}
+                                chart={isSelected ? parsedSel : undefined}
                               />
                             );
                           })}
