@@ -154,7 +154,9 @@ export function cloudAudioToBytes(audio_data: string | null | undefined): Uint8A
   } catch { return null; }
 }
 
-const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,ksh_content,jacket_url,jacket_thumb,source_url,note_count,created_at,updated_at';
+// Slim list query: NO ksh_content (50-130KB each) and NO jacket_thumb in initial
+// fetch — those bloat payload massively. Thumbs come from a separate small fetch.
+const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,jacket_url,source_url,note_count,created_at,updated_at';
 
 /** Paginated cloud chart fetch. Returns charts for the page + total count. */
 export async function getCloudChartsPage(page: number, pageSize: number): Promise<{ data: CloudChart[]; total: number }> {
@@ -167,6 +169,33 @@ export async function getCloudChartsPage(page: number, pageSize: number): Promis
     .range(from, to);
   if (error) { console.error('Fetch charts page error:', error); return { data: [], total: 0 }; }
   return { data: (data as any[]) || [], total: count || 0 };
+}
+
+// ───── Per-chart caches for on-demand fetches ─────
+const kshCache = new Map<string, string>();
+const thumbCache = new Map<string, string | null>();
+
+/** Lazy-load ksh_content for a single chart (cached). Needed before play / radar. */
+export async function getCloudChartKsh(id: string): Promise<string | null> {
+  const hit = kshCache.get(id);
+  if (hit) return hit;
+  const { data, error } = await supabase.from('charts').select('ksh_content').eq('id', id).maybeSingle();
+  if (error || !data) return null;
+  const ksh = (data as any).ksh_content as string;
+  kshCache.set(id, ksh);
+  return ksh;
+}
+
+/** Lazy-load jacket_thumb for a single chart. Falls back to jacket_url when no thumb. */
+export async function getCloudChartThumb(id: string, fallbackJacketUrl?: string | null): Promise<string | null> {
+  if (thumbCache.has(id)) return thumbCache.get(id) ?? fallbackJacketUrl ?? null;
+  const { data } = await supabase.from('charts').select('jacket_thumb').eq('id', id).maybeSingle();
+  const t = (data as any)?.jacket_thumb as string | null | undefined;
+  // Treat oversized "thumbs" (legacy backfill kept full image) as no-thumb so
+  // we render the URL directly and skip the megabyte payload entirely.
+  const usable = t && t.length < 30_000 ? t : null;
+  thumbCache.set(id, usable);
+  return usable ?? fallbackJacketUrl ?? null;
 }
 
 /** Legacy: returns every chart (kept for any callers that still want it). */
@@ -294,7 +323,19 @@ export async function deleteCloudChart(id: string): Promise<boolean> {
   return true;
 }
 
+/** Sync parse — only works after the ksh has been lazy-loaded into the row. */
 export function parseCloudChart(cloudChart: CloudChart): Chart {
+  if (!cloudChart.ksh_content) throw new Error('ksh_content not loaded for chart ' + cloudChart.id);
+  return parseKSH(cloudChart.ksh_content);
+}
+
+/** Async parse — fetches ksh on demand, caches result on the chart row. */
+export async function parseCloudChartAsync(cloudChart: CloudChart): Promise<Chart> {
+  if (!cloudChart.ksh_content) {
+    const ksh = await getCloudChartKsh(cloudChart.id);
+    if (!ksh) throw new Error('failed to load ksh');
+    cloudChart.ksh_content = ksh;
+  }
   return parseKSH(cloudChart.ksh_content);
 }
 

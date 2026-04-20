@@ -325,10 +325,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
   const getCurrentTime = useCallback((): number => {
     const settings = settingsRef.current;
-    // KSH spec: `o=` is the audio offset in ms — larger o makes notes judged
-    // LATER. So chartTime = audioTime - o (NOT plus). Previous code had the
-    // sign inverted, causing N-bar desync on charts with non-zero offsets.
-    if (audioRef.current && !audioRef.current.paused) {
+    // KSH `o=` is the audio offset in ms — chartTime = audioTime - o.
+    // Use audio.currentTime as the truth source as long as the element exists,
+    // not just while playing — when the song ends `paused` flips true and
+    // currentTime stops advancing, but it stays valid (no jump). Previously we
+    // fell through to performance.now()-startTimeRef which produced a stale
+    // value and froze the last few bars until the 3s end-of-chart timeout hit.
+    if (audioRef.current) {
       return audioRef.current.currentTime * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
     }
     if (!gameActiveRef.current) return 0;
@@ -576,24 +579,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             ctx.fillRect(xB - HW, bridgeTop, HW * 2, bridgeBottom - bridgeTop);
           }
         } else if (nextIsSweep) {
-          // Short angled nub joining slam end to the sweep's first point.
-          // Follows sweep angle so curved continuations look connected.
-          const NUB_PX = 14;
+          // Direct connection: build a quad from slam top to the first sweep point
+          // (matches USC — no separate nub). Width follows the standard body half-width
+          // perpendicular to the sweep direction, so curved continuations stay flush.
           const yNext = yFor(next!.time);
           const xNext = laserToX(next!.value, wide);
-          const dy = yNext - slamTopY; // negative (going up)
+          const dy = yNext - slamTopY;
           const dx = xNext - xB;
           const len = Math.hypot(dx, dy) || 1;
-          const t = Math.min(1, NUB_PX / len);
-          const nx = xB + dx * t;
-          const ny = slamTopY + dy * t;
           const perpX = (-dy / len) * HW;
           const perpY = (dx / len) * HW;
           ctx.beginPath();
           ctx.moveTo(xB - HW, slamTopY);
           ctx.lineTo(xB + HW, slamTopY);
-          ctx.lineTo(nx + perpX, ny + perpY);
-          ctx.lineTo(nx - perpX, ny - perpY);
+          ctx.lineTo(xNext + perpX, yNext + perpY);
+          ctx.lineTo(xNext - perpX, yNext - perpY);
           ctx.closePath();
           ctx.fill();
         }
