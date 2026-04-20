@@ -11,7 +11,8 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   CloudChart, CloudScore, SortField, SortDir, GroupMode,
   getCloudChartsPage, getMyScores, saveChartToCloud, deleteCloudChart,
-  parseCloudChart, sortCloudCharts, getCloudChartAudio, getCloudChartFull,
+  parseCloudChart, parseCloudChartAsync, sortCloudCharts, getCloudChartAudio, getCloudChartFull,
+  getCloudChartKsh,
 } from '@/lib/cloudCharts';
 import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
