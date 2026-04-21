@@ -1673,6 +1673,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           style={{ pointerEvents: 'none', zIndex: 10 }}
         />
 
+        {/* Nemsys controller booth — sits just below the judgment line.
+            Visualises BT/FX presses (light up) and active lasers (knob glow). */}
+        <div
+          className="absolute left-1/2 -translate-x-1/2"
+          style={{
+            top: isLandscape ? '62%' : '58%',
+            width: Math.min(HUD_W * 0.72, 520),
+            zIndex: 8,
+            pointerEvents: 'none',
+          }}
+        >
+          <NemsysHud
+            btHeldRef={btHeldRef}
+            fxHeldRef={fxHeldRef}
+            laserActiveRef={laserActiveRef}
+            width={Math.min(HUD_W * 0.72, 520)}
+          />
+        </div>
+
         {/* Countdown (used for the in-game start key skip overlay only). */}
         {countdown !== null && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/70 rounded-lg" style={{ zIndex: 20 }}>
