@@ -481,7 +481,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       // --- Build sweep runs (continuous non-slam segments) for smooth rendering ---
       // Each run is rendered as ONE continuous polygon (left edge down, right edge up)
       // so dense curves don't show per-segment seams or jagged joins.
-      type Run = { pts: { x: number; y: number }[] };
+      type Run = { pts: { x: number; y: number }[]; flatCap?: boolean };
       const runs: Run[] = [];
       let currentRun: Run | null = null;
       const slamSegs: { i: number }[] = [];
@@ -507,13 +507,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const yA = yFor(a.time);
         const xB = laserToX(b.value, wide);
         const yB = yFor(b.time);
-        // When following a slam, anchor the sweep's start exactly at the slam's
-        // top edge (xA matches slam end column) so there is no visible gap and
-        // the sweep angle is computed from the slam top, not from below it.
+        // When following a slam, anchor sweep start at slam top edge AND mark a
+        // flat HW-wide cap so the polygon top spans the slam body width (no
+        // triangular gap at the join).
         const runStartY = prevWasSlam ? yA - SLAM_BODY_H / 2 : yA;
         const runStartX = xA;
         if (!currentRun) {
-          currentRun = { pts: [{ x: runStartX, y: runStartY }] };
+          currentRun = { pts: [{ x: runStartX, y: runStartY }], flatCap: prevWasSlam };
           runs.push(currentRun);
         }
         currentRun.pts.push({ x: xB, y: yB });
@@ -534,8 +534,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         if (!anyVisible) continue;
 
         ctx.beginPath();
-        // Right edge top→bottom (low y → high y in our coord, but pts are time-ordered with low y = far)
-        ctx.moveTo(run.pts[0].x + HW, run.pts[0].y);
+        // Flat HW-wide cap at top when following a slam (closes triangular gap)
+        if (run.flatCap) {
+          ctx.moveTo(run.pts[0].x - HW, run.pts[0].y);
+          ctx.lineTo(run.pts[0].x + HW, run.pts[0].y);
+        } else {
+          ctx.moveTo(run.pts[0].x + HW, run.pts[0].y);
+        }
         for (let k = 1; k < run.pts.length; k++) {
           ctx.lineTo(run.pts[k].x + HW, run.pts[k].y);
         }
@@ -1628,7 +1633,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             style={{
               imageRendering: 'crisp-edges',
               transformOrigin: '50% 100%',
-              transform: 'rotateX(48deg)',
+              // Lower angle = closer to horizon (USC-style). In landscape, flatten
+              // further to compensate for highway zoom (otherwise lanes get cut top/bottom).
+              transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
             }}
           />
         </div>
