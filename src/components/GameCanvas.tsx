@@ -1413,21 +1413,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const inputManager = new InputManager(settings);
 
     inputManager.onBTPress = (lane) => {
+      btHeldRef.current[lane] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
       const ct = getCurrentTime() + settingsRef.current.inputOffset;
       stateRef.current = processInput(stateRef.current, chart, ct, lane, true);
       judgmentTimeRef.current = getCurrentTime();
     };
     inputManager.onBTRelease = (lane) => {
+      btHeldRef.current[lane] = false;
       if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
     };
     inputManager.onFXPress = (lane) => {
+      fxHeldRef.current[lane - 4] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, true);
       judgmentTimeRef.current = getCurrentTime();
     };
     inputManager.onFXRelease = (lane) => {
+      fxHeldRef.current[lane - 4] = false;
       if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
     };
