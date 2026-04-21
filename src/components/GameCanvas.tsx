@@ -10,6 +10,7 @@ import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } f
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
 import SongBackground, { pickTheme } from './SongBackground';
+import NemsysHud from './NemsysHud';
 import PracticeMenu from './PracticeMenu';
 import {
   PracticeSettings, PracticeRun, DEFAULT_PRACTICE, makeInitialRun,
