@@ -507,15 +507,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const yA = yFor(a.time);
         const xB = laserToX(b.value, wide);
         const yB = yFor(b.time);
-        const runStartY = prevWasSlam
-          ? Math.min(yA, yFor(prev!.time) - SLAM_BODY_H / 2)
-          : yA;
-        const runStartT = prevWasSlam && Math.abs(yB - yA) > 0.001
-          ? (runStartY - yA) / (yB - yA)
-          : 0;
-        const runStartX = prevWasSlam
-          ? xA + (xB - xA) * runStartT
-          : xA;
+        // When following a slam, anchor the sweep's start exactly at the slam's
+        // top edge (xA matches slam end column) so there is no visible gap and
+        // the sweep angle is computed from the slam top, not from below it.
+        const runStartY = prevWasSlam ? yA - SLAM_BODY_H / 2 : yA;
+        const runStartX = xA;
         if (!currentRun) {
           currentRun = { pts: [{ x: runStartX, y: runStartY }] };
           runs.push(currentRun);
