@@ -1633,7 +1633,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             style={{
               imageRendering: 'crisp-edges',
               transformOrigin: '50% 100%',
-              transform: 'rotateX(48deg)',
+              // Lower angle = closer to horizon (USC-style). In landscape, flatten
+              // further to compensate for highway zoom (otherwise lanes get cut top/bottom).
+              transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
             }}
           />
         </div>
