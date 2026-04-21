@@ -117,7 +117,7 @@ export function computeRadar(chart: Chart): RadarProfile {
       if (n.time >= laserIntervals[k][0] && n.time <= laserIntervals[k][1]) { trips++; break; }
     }
   }
-  const handtripAxis = notes.length ? clamp01((trips / notes.length) * 2.0) : 0;
+  const handtripAxis = notes.length ? clamp01((trips / notes.length) * 1.1) : 0;
 
   // ── onehand: long laser holds with chips landing inside them.
   let oneHandHits = 0;
@@ -133,8 +133,8 @@ export function computeRadar(chart: Chart): RadarProfile {
     }
   }
   const oneHandAxis = clamp01(
-    (oneHandSpan / 1000 / durSec) * 0.6 +
-    (oneHandHits / Math.max(1, notes.length)) * 1.0,
+    (oneHandSpan / 1000 / durSec) * 0.35 +
+    (oneHandHits / Math.max(1, notes.length)) * 0.55,
   );
 
   // Smooth: floor each axis so no segment reads as zero volume.

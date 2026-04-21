@@ -287,7 +287,8 @@ export function cameraToTransform(
   scaleY: number;
   translateY: number;
 } {
-  const baseRotateX = 48;
+  // Lowered base pitch — highway sits closer to the horizon (USC-like flatter view).
+  const baseRotateX = 56;
   const basePerspective = 620;
 
   const pitchFromZoomTop = state.zoomTop * 2.5;
