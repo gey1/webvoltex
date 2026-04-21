@@ -1258,6 +1258,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const prevLaserState = laserStateRef.current;
     laserStateRef.current = processLaserTick(laserStateRef.current, chart.lasers, currentTime, dt, deltas);
     const newLaserState = laserStateRef.current;
+    // Mirror active state for Nemsys HUD knob glow
+    laserActiveRef.current = [newLaserState.laserActive[0], newLaserState.laserActive[1]];
     // Apply laser tick judgments to game state scoring
     for (let side = 0; side < 2; side++) {
       if (newLaserState.laserActive[side]) {
