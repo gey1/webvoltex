@@ -10,6 +10,7 @@ import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } f
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
 import SongBackground, { pickTheme } from './SongBackground';
+import NemsysHud from './NemsysHud';
 import PracticeMenu from './PracticeMenu';
 import {
   PracticeSettings, PracticeRun, DEFAULT_PRACTICE, makeInitialRun,
@@ -69,6 +70,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const audioCtxRef = useRef<AudioContext | null>(null);
   const lastMetronomeBeatRef = useRef<number>(-1);
   const jacketImgRef = useRef<HTMLImageElement | null>(null);
+  // Nemsys HUD live state — mutated by input handlers, polled by NemsysHud via RAF.
+  const btHeldRef = useRef<boolean[]>([false, false, false, false]);
+  const fxHeldRef = useRef<boolean[]>([false, false]);
+  const laserActiveRef = useRef<[boolean, boolean]>([false, false]);
 
   // Practice mode state
   const initialEnd = Math.max(1, Math.min((chart.bars?.length ?? 1) - 1, 8));
@@ -1254,6 +1259,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const prevLaserState = laserStateRef.current;
     laserStateRef.current = processLaserTick(laserStateRef.current, chart.lasers, currentTime, dt, deltas);
     const newLaserState = laserStateRef.current;
+    // Mirror active state for Nemsys HUD knob glow
+    laserActiveRef.current = [newLaserState.laserActive[0], newLaserState.laserActive[1]];
     // Apply laser tick judgments to game state scoring
     for (let side = 0; side < 2; side++) {
       if (newLaserState.laserActive[side]) {
@@ -1409,21 +1416,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const inputManager = new InputManager(settings);
 
     inputManager.onBTPress = (lane) => {
+      btHeldRef.current[lane] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
       const ct = getCurrentTime() + settingsRef.current.inputOffset;
       stateRef.current = processInput(stateRef.current, chart, ct, lane, true);
       judgmentTimeRef.current = getCurrentTime();
     };
     inputManager.onBTRelease = (lane) => {
+      btHeldRef.current[lane] = false;
       if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
     };
     inputManager.onFXPress = (lane) => {
+      fxHeldRef.current[lane - 4] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, true);
       judgmentTimeRef.current = getCurrentTime();
     };
     inputManager.onFXRelease = (lane) => {
+      fxHeldRef.current[lane - 4] = false;
       if (!gameActiveRef.current || pausedRef.current) return;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
     };
@@ -1661,6 +1672,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           className="absolute inset-0"
           style={{ pointerEvents: 'none', zIndex: 10 }}
         />
+
+        {/* Nemsys controller booth — sits just below the judgment line.
+            Visualises BT/FX presses (light up) and active lasers (knob glow). */}
+        <div
+          className="absolute left-1/2 -translate-x-1/2"
+          style={{
+            top: isLandscape ? '62%' : '58%',
+            width: Math.min(HUD_W * 0.72, 520),
+            zIndex: 8,
+            pointerEvents: 'none',
+          }}
+        >
+          <NemsysHud
+            btHeldRef={btHeldRef}
+            fxHeldRef={fxHeldRef}
+            laserActiveRef={laserActiveRef}
+            width={Math.min(HUD_W * 0.72, 520)}
+          />
+        </div>
 
         {/* Countdown (used for the in-game start key skip overlay only). */}
         {countdown !== null && (
