@@ -69,6 +69,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const audioCtxRef = useRef<AudioContext | null>(null);
   const lastMetronomeBeatRef = useRef<number>(-1);
   const jacketImgRef = useRef<HTMLImageElement | null>(null);
+  // Nemsys HUD live state — mutated by input handlers, polled by NemsysHud via RAF.
+  const btHeldRef = useRef<boolean[]>([false, false, false, false]);
+  const fxHeldRef = useRef<boolean[]>([false, false]);
+  const laserActiveRef = useRef<[boolean, boolean]>([false, false]);
 
   // Practice mode state
   const initialEnd = Math.max(1, Math.min((chart.bars?.length ?? 1) - 1, 8));
