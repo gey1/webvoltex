@@ -88,20 +88,23 @@ export function computeRadar(chart: Chart): RadarProfile {
     (slamRate / 1.4) * 0.1,
   );
 
-  // ── tricky: stricter off-grid threshold so straight 16th charts don't read tricky.
+  // ── tricky: off-grid against the finest common SDVX subdivision (16th notes).
+  // Using an 8th grid mis-flags any straight 16th stream as tricky; using 16th
+  // means only true syncopation/triplets/24ths register.
   const bpms = chart.bpmChanges.map(b => b.bpm).sort((a, b) => a - b);
   const bpm = bpms.length ? bpms[Math.floor(bpms.length / 2)] : 120;
   const beatMs = 60000 / bpm;
-  const eighth = beatMs / 2;
+  const sixteenth = beatMs / 4;
+  const grace = Math.max(8, sixteenth * 0.18); // ~18% of a 16th, floored at 8ms
   let irregular = 0;
   for (const n of notes) {
-    const phase = ((n.time % eighth) + eighth) % eighth;
-    const dist = Math.min(phase, eighth - phase);
-    if (dist > 25) irregular++; // wider grace; was 18ms
+    const phase = ((n.time % sixteenth) + sixteenth) % sixteenth;
+    const dist = Math.min(phase, sixteenth - phase);
+    if (dist > grace) irregular++;
   }
-  const trickyAxis = notes.length ? clamp01((irregular / notes.length) * 1.0) : 0;
+  const trickyAxis = notes.length ? clamp01((irregular / notes.length) * 1.6) : 0;
 
-  // ── handtrip: cap weight (was *2) so any laser activity didn't max it.
+  // ── handtrip: simultaneous BT/FX during active laser intervals.
   const laserIntervals = lasers
     .map(seg => seg.points.length ? [seg.points[0].time, seg.points[seg.points.length - 1].time] as const : null)
     .filter((x): x is readonly [number, number] => !!x)
@@ -114,9 +117,9 @@ export function computeRadar(chart: Chart): RadarProfile {
       if (n.time >= laserIntervals[k][0] && n.time <= laserIntervals[k][1]) { trips++; break; }
     }
   }
-  const handtripAxis = notes.length ? clamp01((trips / notes.length) * 1.1) : 0;
+  const handtripAxis = notes.length ? clamp01((trips / notes.length) * 2.0) : 0;
 
-  // ── onehand: lower weight for both span and concurrent hits.
+  // ── onehand: long laser holds with chips landing inside them.
   let oneHandHits = 0;
   let oneHandSpan = 0;
   for (const seg of lasers) {
@@ -130,8 +133,8 @@ export function computeRadar(chart: Chart): RadarProfile {
     }
   }
   const oneHandAxis = clamp01(
-    (oneHandSpan / 1000 / durSec) * 0.35 +
-    (oneHandHits / Math.max(1, notes.length)) * 0.55,
+    (oneHandSpan / 1000 / durSec) * 0.6 +
+    (oneHandHits / Math.max(1, notes.length)) * 1.0,
   );
 
   // Smooth: floor each axis so no segment reads as zero volume.
