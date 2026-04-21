@@ -639,29 +639,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
       }
 
-      // --- Slam direction arrow (no white flash overlay) ---
-      for (let i = 0; i < laser.points.length - 1; i++) {
-        const a = laser.points[i], b = laser.points[i + 1];
-        if (!isSlam(a, b)) continue;
-        const y = yFor(a.time);
-        if (y < -50 || y > HW_H + 50) continue;
-        const xA = laserToX(a.value, wide);
-        const xB = laserToX(b.value, wide);
-        const minX = Math.min(xA, xB) - HW;
-        const maxX = Math.max(xA, xB) + HW;
-        const dir = b.value > a.value ? 1 : -1;
-        const arrowX = dir > 0 ? maxX + 8 : minX - 8;
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(arrowX, y);
-        ctx.lineTo(arrowX - dir * 10, y - 8);
-        ctx.lineTo(arrowX - dir * 10, y + 8);
-        ctx.closePath();
-        ctx.fillStyle = color;
-        ctx.globalAlpha = 0.95;
-        ctx.fill();
-        ctx.restore();
-      }
+      // (Slam direction arrow removed — USC does not draw an end-arrow on slams)
 
       // --- Detached lead-in indicator below laser start (always points up) ---
       const headPt = laser.points[0];
