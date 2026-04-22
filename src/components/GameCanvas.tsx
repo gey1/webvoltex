@@ -1623,7 +1623,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         style={{
           width: HUD_W,
           height: HUD_H,
-          top: isLandscape ? '40%' : '44%',
+          top: isLandscape ? '48%' : '52%',
           transform: `translate(-50%, -50%) scale(${hwScale})`,
           transformOrigin: 'center center',
           zIndex: 1,
@@ -1661,7 +1661,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             style={{
               position: 'absolute',
               left: '50%',
-              bottom: -HW_W * 0.35,
+              top: '100%', // Top of nemsys aligns with bottom of highway (judge line)
               transformOrigin: '50% 0%',
               width: HW_W * 0.55,
               pointerEvents: 'none',
