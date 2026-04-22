@@ -486,7 +486,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       // --- Build sweep runs (continuous non-slam segments) for smooth rendering ---
       // Each run is rendered as ONE continuous polygon (left edge down, right edge up)
       // so dense curves don't show per-segment seams or jagged joins.
-      type Run = { pts: { x: number; y: number }[]; flatCap?: boolean };
+      type Run = { pts: { x: number; y: number }[] };
       const runs: Run[] = [];
       let currentRun: Run | null = null;
       const slamSegs: { i: number }[] = [];
@@ -500,7 +500,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
         // Suppress only the trailing stationary tail at the very end of a laser
         // that immediately follows a slam (the short tail nub renders that case).
-        // Mid-laser stationary segments between slams MUST still render.
         const prev = i > 0 ? laser.points[i - 1] : null;
         const prevWasSlam = prev !== null && isSlam(prev, a);
         const isLastSeg = i === laser.points.length - 2;
@@ -512,13 +511,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const yA = yFor(a.time);
         const xB = laserToX(b.value, wide);
         const yB = yFor(b.time);
-        // When following a slam, anchor sweep start at slam top edge AND mark a
-        // flat HW-wide cap so the polygon top spans the slam body width (no
-        // triangular gap at the join).
-        const runStartY = prevWasSlam ? yA - SLAM_BODY_H / 2 : yA;
-        const runStartX = xA;
         if (!currentRun) {
-          currentRun = { pts: [{ x: runStartX, y: runStartY }], flatCap: prevWasSlam };
+          currentRun = { pts: [{ x: xA, y: yA }] };
           runs.push(currentRun);
         }
         currentRun.pts.push({ x: xB, y: yB });
@@ -539,13 +533,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         if (!anyVisible) continue;
 
         ctx.beginPath();
-        // Flat HW-wide cap at top when following a slam (closes triangular gap)
-        if (run.flatCap) {
-          ctx.moveTo(run.pts[0].x - HW, run.pts[0].y);
-          ctx.lineTo(run.pts[0].x + HW, run.pts[0].y);
-        } else {
-          ctx.moveTo(run.pts[0].x + HW, run.pts[0].y);
-        }
+        ctx.moveTo(run.pts[0].x + HW, run.pts[0].y);
         for (let k = 1; k < run.pts.length; k++) {
           ctx.lineTo(run.pts[k].x + HW, run.pts[k].y);
         }
