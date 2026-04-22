@@ -1602,7 +1602,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   }, [getCurrentBPM, getCurrentTime]);
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
+    <div className="flex flex-col items-center justify-center w-screen h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
       <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} dim={settingsRef.current.bgDim} />
 
       {/* Highway layer — independently scaled (USC-style zoom in landscape).
@@ -1633,19 +1633,29 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             overflow: 'hidden',
           }}
         >
-          {/* Nemsys controller booth — coupled with highway camera (same rotateX/rotateZ
-              applied each frame). Rendered BEFORE the highway canvas so the judgment
-              line drawn on the canvas sits ON TOP of the booth (booth peeks up from
-              behind the judgment line). */}
+          <canvas
+            ref={highwayCanvasRef}
+            width={HW_W}
+            height={HW_H}
+            style={{
+              imageRendering: 'crisp-edges',
+              transformOrigin: '50% 100%',
+              transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
+              position: 'relative',
+            }}
+          />
+          {/* Nemsys controller booth — coupled with highway camera. Rendered ON TOP
+              of highway, pushed up behind judgment line so upper ~1/3 is clipped by it. */}
           <div
             ref={nemsysContainerRef}
             style={{
               position: 'absolute',
               left: '50%',
-              bottom: -20,
+              bottom: 80,
               transformOrigin: '50% 0%',
               width: HW_W * 0.55,
               pointerEvents: 'none',
+              zIndex: 5,
             }}
           >
             <NemsysHud
@@ -1655,19 +1665,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
               width={HW_W * 0.55}
             />
           </div>
-          <canvas
-            ref={highwayCanvasRef}
-            width={HW_W}
-            height={HW_H}
-            style={{
-              imageRendering: 'crisp-edges',
-              transformOrigin: '50% 100%',
-              // Lower angle = closer to horizon (USC-style). In landscape, flatten
-              // further to compensate for highway zoom (otherwise lanes get cut top/bottom).
-              transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
-              position: 'relative',
-            }}
-          />
         </div>
       </div>
 
@@ -1777,13 +1774,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           </div>
         )}
       </div>
-      <button
-        onClick={onBack}
-        className="mt-2 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        style={{ zIndex: 30 }}
-      >
-        ← Back to Menu
-      </button>
     </div>
   );
 };
