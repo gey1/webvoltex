@@ -1774,13 +1774,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           </div>
         )}
       </div>
-      <button
-        onClick={onBack}
-        className="mt-2 px-4 py-2 text-sm text-muted-foreground hover:text-foreground transition-colors"
-        style={{ zIndex: 30 }}
-      >
-        ← Back to Menu
-      </button>
     </div>
   );
 };
