@@ -1633,19 +1633,29 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             overflow: 'hidden',
           }}
         >
-          {/* Nemsys controller booth — coupled with highway camera (same rotateX/rotateZ
-              applied each frame). Rendered BEFORE the highway canvas so the judgment
-              line drawn on the canvas sits ON TOP of the booth (booth peeks up from
-              behind the judgment line). */}
+          <canvas
+            ref={highwayCanvasRef}
+            width={HW_W}
+            height={HW_H}
+            style={{
+              imageRendering: 'crisp-edges',
+              transformOrigin: '50% 100%',
+              transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
+              position: 'relative',
+            }}
+          />
+          {/* Nemsys controller booth — coupled with highway camera. Rendered ON TOP
+              of highway, pushed up behind judgment line so upper ~1/3 is clipped by it. */}
           <div
             ref={nemsysContainerRef}
             style={{
               position: 'absolute',
               left: '50%',
-              bottom: -20,
+              bottom: 80,
               transformOrigin: '50% 0%',
               width: HW_W * 0.55,
               pointerEvents: 'none',
+              zIndex: 5,
             }}
           >
             <NemsysHud
@@ -1655,19 +1665,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
               width={HW_W * 0.55}
             />
           </div>
-          <canvas
-            ref={highwayCanvasRef}
-            width={HW_W}
-            height={HW_H}
-            style={{
-              imageRendering: 'crisp-edges',
-              transformOrigin: '50% 100%',
-              // Lower angle = closer to horizon (USC-style). In landscape, flatten
-              // further to compensate for highway zoom (otherwise lanes get cut top/bottom).
-              transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
-              position: 'relative',
-            }}
-          />
         </div>
       </div>
 
