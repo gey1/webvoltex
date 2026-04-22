@@ -847,9 +847,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
       }
 
+      // Up-pointing arrow cursor (apex above judge line, base below)
       ctx.fillStyle = color;
       ctx.globalAlpha = isActive ? (isHit ? 1.0 : 0.5) : 0.3;
-      ctx.beginPath(); ctx.arc(knobX, JUDGE_Y, isHit ? 10 : 7, 0, Math.PI * 2); ctx.fill();
+      const aw = isHit ? 14 : 10;   // half-width of arrow base
+      const ah = isHit ? 18 : 14;   // total arrow height
+      const apexY = JUDGE_Y - ah * 0.6;
+      const baseY = JUDGE_Y + ah * 0.4;
+      ctx.beginPath();
+      ctx.moveTo(knobX, apexY);
+      ctx.lineTo(knobX + aw, baseY);
+      ctx.lineTo(knobX - aw, baseY);
+      ctx.closePath();
+      ctx.fill();
       if (isHit) { ctx.shadowColor = color; ctx.shadowBlur = 15; ctx.fill(); ctx.shadowBlur = 0; }
       ctx.globalAlpha = 1;
     }
