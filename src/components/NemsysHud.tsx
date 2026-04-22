@@ -211,10 +211,10 @@ const NemsysHud: React.FC<NemsysHudProps> = ({ btHeldRef, fxHeldRef, laserActive
           );
         })}
 
-        {/* Center START emblem */}
-        <g transform="translate(500,265)">
-          <polygon points="0,-14 12,0 0,14 -12,0" fill="#0a1024" stroke="#22D3FF" strokeWidth="1" opacity="0.7" />
-          <text y="32" textAnchor="middle" fill="#3a6aa0" fontSize="8" fontFamily="monospace" letterSpacing="3">START</text>
+        {/* Center START emblem — positioned ABOVE the BT pads */}
+        <g transform="translate(500,148)">
+          <polygon points="0,-12 11,0 0,12 -11,0" fill="#0a1024" stroke="#22D3FF" strokeWidth="1.2" opacity="0.85" />
+          <text y="-20" textAnchor="middle" fill="#3a6aa0" fontSize="9" fontFamily="monospace" letterSpacing="3">START</text>
         </g>
 
         {/* Lower bevel highlight */}
