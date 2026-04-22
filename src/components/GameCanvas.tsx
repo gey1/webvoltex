@@ -1602,7 +1602,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   }, [getCurrentBPM, getCurrentTime]);
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
+    <div className="flex flex-col items-center justify-center w-screen h-screen overflow-hidden relative" style={{ background: '#06060e' }}>
       <SongBackground theme={bgTheme} getSpeed={getBgSpeed} paused={paused} dim={settingsRef.current.bgDim} />
 
       {/* Highway layer — independently scaled (USC-style zoom in landscape).
