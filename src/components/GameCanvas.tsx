@@ -1637,6 +1637,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
               transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
             }}
           />
+          {/* Nemsys controller booth — coupled with highway camera (sits inside
+              the 3D container so it inherits the same perspective + roll/tilt).
+              Anchored just below the judgment line at the highway's base. */}
+          <div
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: -10,
+              transform: `translateX(-50%) rotateX(${isLandscape ? 60 : 56}deg)`,
+              transformOrigin: '50% 0%',
+              width: HW_W * 0.95,
+              pointerEvents: 'none',
+              zIndex: 5,
+            }}
+          >
+            <NemsysHud
+              btHeldRef={btHeldRef}
+              fxHeldRef={fxHeldRef}
+              laserActiveRef={laserActiveRef}
+              width={HW_W * 0.95}
+            />
+          </div>
         </div>
       </div>
 
@@ -1660,25 +1682,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           className="absolute inset-0"
           style={{ pointerEvents: 'none', zIndex: 10 }}
         />
-
-        {/* Nemsys controller booth — sits just below the judgment line.
-            Visualises BT/FX presses (light up) and active lasers (knob glow). */}
-        <div
-          className="absolute left-1/2 -translate-x-1/2"
-          style={{
-            top: isLandscape ? '62%' : '58%',
-            width: Math.min(HUD_W * 0.72, 520),
-            zIndex: 8,
-            pointerEvents: 'none',
-          }}
-        >
-          <NemsysHud
-            btHeldRef={btHeldRef}
-            fxHeldRef={fxHeldRef}
-            laserActiveRef={laserActiveRef}
-            width={Math.min(HUD_W * 0.72, 520)}
-          />
-        </div>
 
         {/* Countdown (used for the in-game start key skip overlay only). */}
         {countdown !== null && (
