@@ -42,6 +42,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const highwayCanvasRef = useRef<HTMLCanvasElement>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const nemsysContainerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<GameState>(createInitialState());
   const laserStateRef = useRef<LaserState>(createLaserState());
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -1208,6 +1209,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         `rotateX(${camTransform.rotateX}deg) rotateZ(${camTransform.rotateZ}deg)`;
       highwayCanvasRef.current.style.transformOrigin = '50% 100%';
     }
+    // Nemsys booth follows the same camera transform so it stays glued to the
+    // base of the highway as the camera rolls/tilts.
+    if (nemsysContainerRef.current) {
+      nemsysContainerRef.current.style.transform =
+        `translateX(-50%) rotateX(${camTransform.rotateX}deg) rotateZ(${camTransform.rotateZ}deg)`;
+      nemsysContainerRef.current.style.transformOrigin = '50% 0%';
+    }
 
     const hwCtx = highwayCanvasRef.current?.getContext('2d');
     if (hwCtx) renderHighway(hwCtx, visualTime);
@@ -1625,6 +1633,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             overflow: 'hidden',
           }}
         >
+          {/* Nemsys controller booth — coupled with highway camera (same rotateX/rotateZ
+              applied each frame). Rendered BEFORE the highway canvas so the judgment
+              line drawn on the canvas sits ON TOP of the booth (booth peeks up from
+              behind the judgment line). */}
+          <div
+            ref={nemsysContainerRef}
+            style={{
+              position: 'absolute',
+              left: '50%',
+              bottom: -20,
+              transformOrigin: '50% 0%',
+              width: HW_W * 0.55,
+              pointerEvents: 'none',
+            }}
+          >
+            <NemsysHud
+              btHeldRef={btHeldRef}
+              fxHeldRef={fxHeldRef}
+              laserActiveRef={laserActiveRef}
+              width={HW_W * 0.55}
+            />
+          </div>
           <canvas
             ref={highwayCanvasRef}
             width={HW_W}
@@ -1635,30 +1665,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
               // Lower angle = closer to horizon (USC-style). In landscape, flatten
               // further to compensate for highway zoom (otherwise lanes get cut top/bottom).
               transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
+              position: 'relative',
             }}
           />
-          {/* Nemsys controller booth — coupled with highway camera (sits inside
-              the 3D container so it inherits the same perspective + roll/tilt).
-              Anchored just below the judgment line at the highway's base. */}
-          <div
-            style={{
-              position: 'absolute',
-              left: '50%',
-              bottom: -10,
-              transform: `translateX(-50%) rotateX(${isLandscape ? 60 : 56}deg)`,
-              transformOrigin: '50% 0%',
-              width: HW_W * 0.95,
-              pointerEvents: 'none',
-              zIndex: 5,
-            }}
-          >
-            <NemsysHud
-              btHeldRef={btHeldRef}
-              fxHeldRef={fxHeldRef}
-              laserActiveRef={laserActiveRef}
-              width={HW_W * 0.95}
-            />
-          </div>
         </div>
       </div>
 
