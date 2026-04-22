@@ -1640,7 +1640,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             height: HW_H,
             perspective: '620px',
             perspectiveOrigin: '50% 85%',
-            overflow: 'hidden',
+            overflow: 'visible',
           }}
         >
           <canvas
