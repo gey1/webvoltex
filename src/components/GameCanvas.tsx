@@ -1613,7 +1613,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         style={{
           width: HUD_W,
           height: HUD_H,
-          top: isLandscape ? '46%' : '50%',
+          top: isLandscape ? '40%' : '44%',
           transform: `translate(-50%, -50%) scale(${hwScale})`,
           transformOrigin: 'center center',
           zIndex: 1,
