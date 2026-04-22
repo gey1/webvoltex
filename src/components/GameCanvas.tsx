@@ -1661,7 +1661,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             style={{
               position: 'absolute',
               left: '50%',
-              bottom: 80,
+              bottom: -HW_W * 0.35,
               transformOrigin: '50% 0%',
               width: HW_W * 0.55,
               pointerEvents: 'none',
