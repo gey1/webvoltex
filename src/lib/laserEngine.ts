@@ -84,10 +84,9 @@ export function getLaserValueAtTime(
       const a = laser.points[i];
       const b = laser.points[i + 1];
       if (time >= a.time && time <= b.time) {
-        // Slams snap target instantly so camera/scoring react sharply.
-        if (isSlamSegment(a, b)) return b.value;
         const dt = b.time - a.time;
-        if (dt <= 0) return b.value;
+        // Tick-collapsed / sub-frame slams snap target instantly.
+        if (dt <= 16) return b.value;
         const t = (time - a.time) / dt;
         return a.value + (b.value - a.value) * t;
       }
