@@ -16,13 +16,14 @@ import { LaserSegment, LaserPoint } from './kshParser';
 
 /**
  * Shared slam classifier — single source of truth for renderer, scoring, camera.
- * USC treats a segment as a slam when its duration is ≤ ~1/32 beat (≈15ms at 120 BPM)
- * AND the value actually changes. Parser already collapses adjacent-tick slams to
- * equal time, so the dt threshold catches both that case and tight cross-BPM cases.
+ * USC treats a segment as a slam when its duration is ≤ ~1/32 beat AND value changes.
+ * Threshold scales with BPM so dense charts stay smooth and slow charts still
+ * register wide-spaced slams. Pass bpm (defaults to 120 ⇒ ~62.5ms window).
  */
-export function isSlamSegment(a: LaserPoint, b: LaserPoint): boolean {
+export function isSlamSegment(a: LaserPoint, b: LaserPoint, bpm: number = 120): boolean {
   if (Math.abs(b.value - a.value) < 0.001) return false;
-  return (b.time - a.time) <= 16;
+  const slamMs = (60000 / Math.max(1, bpm)) / 8;
+  return (b.time - a.time) <= slamMs + 0.5;
 }
 
 export interface LaserState {
@@ -83,10 +84,9 @@ export function getLaserValueAtTime(
       const a = laser.points[i];
       const b = laser.points[i + 1];
       if (time >= a.time && time <= b.time) {
-        // Slams snap target instantly so camera/scoring react sharply.
-        if (isSlamSegment(a, b)) return b.value;
         const dt = b.time - a.time;
-        if (dt <= 0) return b.value;
+        // Tick-collapsed / sub-frame slams snap target instantly.
+        if (dt <= 16) return b.value;
         const t = (time - a.time) / dt;
         return a.value + (b.value - a.value) * t;
       }
