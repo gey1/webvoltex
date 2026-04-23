@@ -1207,7 +1207,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       renderDt
     );
     
-    const camTransform = cameraToTransform(camState, laserRollRef.current.currentRoll);
+    const camTransform = cameraToTransform(camState, laserRollRef.current.currentRoll + laserRollRef.current.slamRoll);
     if (containerRef.current) {
       // Scale perspective with viewport scale to maintain consistent 3D appearance
       const scaledPerspective = camTransform.perspective / Math.max(scale, 0.5);
