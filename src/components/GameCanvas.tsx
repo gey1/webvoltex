@@ -457,8 +457,17 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Slam classification — uses shared helper so render, scoring, camera agree.
-    const isSlam = isSlamSegment;
+    // Slam classification — uses shared helper with BPM-scaled threshold so
+    // dense curves stay smooth and slow charts still register wide-spaced slams.
+    const bpmAt = (t: number) => {
+      let bpm = chart.bpmChanges[0]?.bpm ?? 120;
+      for (const bp of chart.bpmChanges) {
+        if (bp.time <= t) bpm = bp.bpm; else break;
+      }
+      return bpm;
+    };
+    const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) =>
+      isSlamSegment(a as any, b as any, bpmAt(a.time));
 
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
     ctx.save();
