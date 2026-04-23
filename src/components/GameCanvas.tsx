@@ -6,7 +6,7 @@ import {
   applyLaserJudgment, processHoldTicks
 } from '@/lib/gameEngine';
 import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform, LaserRollState, createLaserRollState, updateLaserRoll, groupEventsByType, EventsByType } from '@/lib/cameraController';
-import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime } from '@/lib/laserEngine';
+import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime, isSlamSegment } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
 import SongBackground, { pickTheme } from './SongBackground';
