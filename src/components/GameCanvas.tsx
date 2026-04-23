@@ -457,19 +457,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
 
-    // Slam detection — USC uses duration threshold (~1/32 beat), not "no : before".
-    // This keeps dense curves smooth when their point spacing is wider than threshold,
-    // but still makes fast jumps like `o : 0` render as perpendicular slams.
-    const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) => {
-      if (Math.abs(b.value - a.value) < 0.001) return false;
-      let bpm = chart.bpmChanges[0]?.bpm ?? 120;
-      for (const bp of chart.bpmChanges) {
-        if (bp.time <= a.time) bpm = bp.bpm;
-        else break;
-      }
-      const slamThresholdMs = (60000 / bpm) / 8;
-      return (b.time - a.time) <= slamThresholdMs + 0.5;
-    };
+    // Slam classification — uses shared helper so render, scoring, camera agree.
+    const isSlam = isSlamSegment;
 
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
     ctx.save();
@@ -483,35 +472,78 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       const wide = laser.wide ?? 1;
       const HW = LASER_BODY_HALF_W;
       const SLAM_BODY_H = LASER_BODY_HALF_W * 2 + 6; // thick perpendicular bar like USC
+      const SLAM_TAIL_PX = 36; // post-slam visual nub when next section is stationary
 
-      // --- Build sweep runs (continuous non-slam segments) for smooth rendering ---
-      // Each run is rendered as ONE continuous polygon (left edge down, right edge up)
-      // so dense curves don't show per-segment seams or jagged joins.
-      type Run = { pts: { x: number; y: number }[] };
+      // Pre-classify each segment as slam or sweep so join geometry can look ahead.
+      const N = laser.points.length;
+      const segIsSlam: boolean[] = new Array(N - 1);
+      for (let i = 0; i < N - 1; i++) {
+        segIsSlam[i] = isSlam(laser.points[i], laser.points[i + 1]);
+      }
+
+      /**
+       * Compute the join point where a sweep RESUMING after a slam should start.
+       * The slam body is a thick horizontal bar centered on yA. To avoid a visible
+       * notch between the bar and the next sweep, we project the continuation line
+       * (b -> next) back to the bar's TOP edge and start the sweep from there.
+       *
+       * Returns { x, y } with y === slamTopY. Falls back to (xB, slamTopY) when
+       * the continuation cannot reach the top edge (e.g. degenerate timing).
+       */
+      const slamJoinPoint = (slamIdx: number): { x: number; y: number } => {
+        const a = laser.points[slamIdx];
+        const b = laser.points[slamIdx + 1];
+        const yA = yFor(a.time);
+        const slamTopY = yA - SLAM_BODY_H / 2;
+        const xB = laserToX(b.value, wide);
+        const next = laser.points[slamIdx + 2];
+        if (!next) return { x: xB, y: slamTopY };
+        const yNext = yFor(next.time);
+        const xNext = laserToX(next.value, wide);
+        const dy = yNext - yFor(b.time);
+        if (Math.abs(dy) < 0.0001) return { x: xB, y: slamTopY };
+        const t = (slamTopY - yFor(b.time)) / dy;
+        const tc = Math.max(0, Math.min(1, t));
+        const joinX = xB + (xNext - xB) * tc;
+        return { x: joinX, y: slamTopY };
+      };
+
+      // --- Build sweep runs (continuous non-slam segments) ---
+      // A run starts AFTER a slam (or at laser head) and ends at the next slam
+      // (or laser tail). When a run starts after a slam, its first point uses
+      // the projected slam-join coords so the polygon meets the slam bar's top
+      // edge cleanly with no gap.
+      type Pt = { x: number; y: number };
+      type Run = { pts: Pt[] };
       const runs: Run[] = [];
       let currentRun: Run | null = null;
-      const slamSegs: { i: number }[] = [];
 
-      for (let i = 0; i < laser.points.length - 1; i++) {
-        const a = laser.points[i], b = laser.points[i + 1];
-        if (isSlam(a, b)) {
-          slamSegs.push({ i });
-          currentRun = null; // break the sweep run at slams
+      for (let i = 0; i < N - 1; i++) {
+        if (segIsSlam[i]) {
+          currentRun = null; // slam breaks the sweep
           continue;
         }
-        // Suppress only the trailing stationary tail at the very end of a laser
-        // that immediately follows a slam (the short tail nub renders that case).
-        const prev = i > 0 ? laser.points[i - 1] : null;
-        const prevWasSlam = prev !== null && isSlam(prev, a);
-        const isLastSeg = i === laser.points.length - 2;
+        const a = laser.points[i], b = laser.points[i + 1];
+        const prevWasSlam = i > 0 && segIsSlam[i - 1];
+
+        // Drop a stationary tail right after a slam — the slam tail nub renders it.
+        const isLastSeg = i === N - 2;
         if (prevWasSlam && isLastSeg && Math.abs(b.value - a.value) < 0.001) {
           currentRun = null;
           continue;
         }
-        const xA = laserToX(a.value, wide);
-        const yA = yFor(a.time);
+
+        let xA: number, yA: number;
+        if (prevWasSlam) {
+          const join = slamJoinPoint(i - 1);
+          xA = join.x; yA = join.y;
+        } else {
+          xA = laserToX(a.value, wide);
+          yA = yFor(a.time);
+        }
         const xB = laserToX(b.value, wide);
         const yB = yFor(b.time);
+
         if (!currentRun) {
           currentRun = { pts: [{ x: xA, y: yA }] };
           runs.push(currentRun);
@@ -523,10 +555,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.globalAlpha = isHit ? 0.45 : 0.25;
       ctx.fillStyle = color;
 
-      // Sweep runs as single continuous polygons
       for (const run of runs) {
         if (run.pts.length < 2) continue;
-        // Cull if entirely off-screen
         let anyVisible = false;
         for (const p of run.pts) {
           if (p.y > -100 && p.y < HW_H + 100) { anyVisible = true; break; }
@@ -538,7 +568,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         for (let k = 1; k < run.pts.length; k++) {
           ctx.lineTo(run.pts[k].x + HW, run.pts[k].y);
         }
-        // Left edge back
         for (let k = run.pts.length - 1; k >= 0; k--) {
           ctx.lineTo(run.pts[k].x - HW, run.pts[k].y);
         }
@@ -546,15 +575,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.fill();
       }
 
-      // Slam bodies (perpendicular bars + short post-slam tail when laser holds).
-      // USC behavior: post-slam tail is a small fixed visual nub when the laser
-      // is stationary after the slam; if the next segment is a sweep it connects
-      // directly with no vertical tail.
-      const SLAM_TAIL_PX = 36; // post-slam visual nub (USC-like prominent tail)
-      for (const { i } of slamSegs) {
+      // --- Slam bodies + tail/bridge per case ---
+      for (let i = 0; i < N - 1; i++) {
+        if (!segIsSlam[i]) continue;
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
-        const yB = yFor(b.time);
         if (yA < -100 || yA > HW_H + 100) continue;
         const xA = laserToX(a.value, wide);
         const xB = laserToX(b.value, wide);
@@ -562,33 +587,36 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const maxX = Math.max(xA, xB) + HW;
         ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
 
-        const next = laser.points[i + 2];
-        const isLastTail = next && (i + 2 === laser.points.length - 1);
-        const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
-        const nextIsStraight = next && !isSlam(b, next!) && !nextIsStationaryTail && Math.abs(next!.value - b.value) < 0.001;
-
         const slamTopY = yA - SLAM_BODY_H / 2;
+        const next = laser.points[i + 2];
+
         if (!next) {
-          // Isolated/terminal slam — tail nub above body (no overlap)
+          // Terminal slam — short tail nub above body
           ctx.fillRect(xB - HW, slamTopY - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
-        } else if (nextIsStationaryTail) {
-          ctx.fillRect(xB - HW, slamTopY - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
-        } else if (nextIsStraight) {
-          // Bridge straight continuation from slam top up to next point
-          const yNext = yFor(next!.time);
-          const bridgeBottom = slamTopY;
-          const bridgeTop = Math.min(yNext, bridgeBottom);
-          if (bridgeBottom > bridgeTop) {
-            ctx.fillRect(xB - HW, bridgeTop, HW * 2, bridgeBottom - bridgeTop);
+          continue;
+        }
+
+        const nextIsSlam = segIsSlam[i + 1];
+        const nextIsStationary = !nextIsSlam && Math.abs(next.value - b.value) < 0.001;
+
+        if (nextIsStationary) {
+          // Slam → stationary continuation: vertical nub up to (or to nub limit)
+          const yNext = yFor(next.time);
+          const tailLen = Math.min(SLAM_TAIL_PX, Math.max(0, slamTopY - yNext));
+          if (tailLen > 0) {
+            ctx.fillRect(xB - HW, slamTopY - tailLen, HW * 2, tailLen);
           }
         }
+        // Slam → angled sweep or slam → slam: nothing extra. Sweep run polygon
+        // already starts at the projected slam-top join, and chained slam bars
+        // share the same yA when the parser collapsed them to equal time.
       }
 
-      // Start cap only — USC does not draw end indicator on lasers
+      // Start cap only — USC does not draw end indicator
       {
         const firstPt = laser.points[0];
         const nextPt = laser.points[1];
-        if (!isSlam(firstPt, nextPt)) {
+        if (!segIsSlam[0]) {
           const yStart = yFor(firstPt.time);
           if (yStart > -100 && yStart < HW_H + 100) {
             const xStart = laserToX(firstPt.value, wide);
@@ -597,7 +625,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
       }
 
-      // --- Center line (continuous polylines per sweep run, separate strokes for slams) ---
+      // --- Center line strokes ---
       ctx.globalAlpha = isHit ? 0.9 : 0.65;
       ctx.strokeStyle = color;
       ctx.lineWidth = isHit ? 3 : 2;
@@ -614,11 +642,11 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.stroke();
       }
 
-      // Slam centerlines (horizontal perpendicular + short post-slam tail when stationary)
-      for (const { i } of slamSegs) {
+      // Slam centerlines
+      for (let i = 0; i < N - 1; i++) {
+        if (!segIsSlam[i]) continue;
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
-        const yB = yFor(b.time);
         if (yA < -100 || yA > HW_H + 100) continue;
         const xA = laserToX(a.value, wide);
         const xB = laserToX(b.value, wide);
@@ -627,14 +655,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.lineTo(xB, yA);
         ctx.stroke();
 
+        // Stationary post-slam tail centerline matches the body nub
         const next = laser.points[i + 2];
-        const isLastTail = next && (i + 2 === laser.points.length - 1);
-        const nextIsStationaryTail = isLastTail && !isSlam(b, next!) && Math.abs(next!.value - b.value) < 0.001;
-        if (nextIsStationaryTail) {
-          ctx.beginPath();
-          ctx.moveTo(xB, yB);
-          ctx.lineTo(xB, yB - SLAM_TAIL_PX);
-          ctx.stroke();
+        if (next && !segIsSlam[i + 1] && Math.abs(next.value - b.value) < 0.001) {
+          const slamTopY = yA - SLAM_BODY_H / 2;
+          const yNext = yFor(next.time);
+          const tailLen = Math.min(SLAM_TAIL_PX, Math.max(0, slamTopY - yNext));
+          if (tailLen > 0) {
+            ctx.beginPath();
+            ctx.moveTo(xB, slamTopY);
+            ctx.lineTo(xB, slamTopY - tailLen);
+            ctx.stroke();
+          }
         }
       }
 
