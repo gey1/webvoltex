@@ -83,11 +83,10 @@ export function getLaserValueAtTime(
       const a = laser.points[i];
       const b = laser.points[i + 1];
       if (time >= a.time && time <= b.time) {
+        // Slams snap target instantly so camera/scoring react sharply.
+        if (isSlamSegment(a, b)) return b.value;
         const dt = b.time - a.time;
-        // Slam: any segment whose duration is <= ~1/32 beat at 120 BPM (~15ms)
-        // is treated as instant — target jumps to end immediately so camera roll
-        // can react sharply. Without this, slams lerp gradually over their dt.
-        if (dt < 16) return b.value;
+        if (dt <= 0) return b.value;
         const t = (time - a.time) / dt;
         return a.value + (b.value - a.value) * t;
       }
