@@ -214,15 +214,17 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-// Laser roll state with spring inertia for slam impulses
+// Laser roll with USC-style m_slamRoll: instantaneous offset that decays linearly,
+// added on top of the smoothly-following base roll.
 export interface LaserRollState {
-  currentRoll: number;
-  targetRoll: number;
-  velocity: number; // roll velocity, drives slam overshoot + spring-back
+  currentRoll: number;     // smoothed base roll following targetRoll
+  targetRoll: number;      // current target derived from laser cursors
+  slamRoll: number;        // extra impulse offset from slams, decays to 0
+  slamDecayRate: number;   // units per second to subtract from |slamRoll|
 }
 
 export function createLaserRollState(): LaserRollState {
-  return { currentRoll: 0, targetRoll: 0, velocity: 0 };
+  return { currentRoll: 0, targetRoll: 0, slamRoll: 0, slamDecayRate: 0 };
 }
 
 export function updateLaserRoll(
@@ -233,45 +235,52 @@ export function updateLaserRoll(
 ): LaserRollState {
   let targetRoll = 0;
 
-  // USC: both lasers contribute additively in the same direction.
   if (laserActive[0] && laserTargets[0] !== null) {
     targetRoll += (laserTargets[0] - 0.5);
   }
   if (laserActive[1] && laserTargets[1] !== null) {
     targetRoll += (laserTargets[1] - 0.5);
   }
-
   targetRoll = Math.max(-1, Math.min(1, targetRoll));
 
-  // Slam = sudden target jump → inject impulse velocity for overshoot + inertia
-  // (matches USC m_slamRoll behaviour: real kick, then spring back to target).
   const prevTarget = rollState.targetRoll;
   const targetJump = targetRoll - prevTarget;
-  const isSlam = Math.abs(targetJump) > 0.12;
+  const isSlam = Math.abs(targetJump) > 0.10;
 
-  // Spring-damper physics. Tuned so slams produce a visible kick and inertia,
-  // but normal sweeps still feel smooth.
-  const STIFFNESS = 220;
-  const DAMPING = 18;
-  const SLAM_IMPULSE = 8; // velocity units per unit of target-jump
+  // Smoothly follow target (exponential approach) — no spring, no oscillation.
+  const FOLLOW_RATE = 14; // higher = snappier base roll
+  const dtSec = Math.min(0.05, dt);
+  const followAlpha = 1 - Math.exp(-FOLLOW_RATE * dtSec);
+  const currentRoll = rollState.currentRoll + (targetRoll - rollState.currentRoll) * followAlpha;
 
-  let velocity = rollState.velocity;
+  // Slam impulse: set slamRoll directly to a fraction of jump, decay linearly over ~250ms.
+  let slamRoll = rollState.slamRoll;
+  let slamDecayRate = rollState.slamDecayRate;
   if (isSlam) {
-    velocity += targetJump * SLAM_IMPULSE;
+    const SLAM_GAIN = 1.4;          // multiplier on jump magnitude
+    const SLAM_DURATION_S = 0.28;   // time to fully decay
+    const impulse = targetJump * SLAM_GAIN;
+    // Stack with existing slam if same direction, otherwise replace
+    if (Math.sign(impulse) === Math.sign(slamRoll) && slamRoll !== 0) {
+      slamRoll = Math.sign(impulse) * Math.max(Math.abs(impulse), Math.abs(slamRoll));
+    } else {
+      slamRoll = impulse;
+    }
+    slamDecayRate = Math.abs(slamRoll) / SLAM_DURATION_S;
   }
 
-  // dt is in SECONDS (caller already divides by 1000)
-  const dtSec = dt;
-  const accel = STIFFNESS * (targetRoll - rollState.currentRoll) - DAMPING * velocity;
-  velocity += accel * dtSec;
-  let currentRoll = rollState.currentRoll + velocity * dtSec;
-
-  if (Math.abs(targetRoll - currentRoll) < 0.0005 && Math.abs(velocity) < 0.01) {
-    currentRoll = targetRoll;
-    velocity = 0;
+  // Decay slam toward 0
+  if (slamRoll !== 0) {
+    const decay = slamDecayRate * dtSec;
+    if (Math.abs(slamRoll) <= decay) {
+      slamRoll = 0;
+      slamDecayRate = 0;
+    } else {
+      slamRoll -= Math.sign(slamRoll) * decay;
+    }
   }
 
-  return { currentRoll, targetRoll, velocity };
+  return { currentRoll, targetRoll, slamRoll, slamDecayRate };
 }
 
 // Convert camera state + laser roll to CSS transform
