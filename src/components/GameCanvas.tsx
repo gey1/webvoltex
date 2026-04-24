@@ -570,10 +570,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         currentRun.pts.push({ x: xB, y: yB });
       }
 
-      // --- Body fill ---
-      ctx.globalAlpha = isHit ? 0.45 : 0.25;
-      ctx.fillStyle = color;
+      // --- Build single Path2D combining all body geometry for this laser ---
+      // We accumulate sweep run polygons + slam rects + tail nubs + start cap
+      // into one path so we can: (1) fill once, (2) stroke a pulsing outline,
+      // (3) reuse for the intersection-highlight pass after notes are drawn.
+      const bodyPath = new Path2D();
 
+      // Sweep run polygons
       for (const run of runs) {
         if (run.pts.length < 2) continue;
         let anyVisible = false;
@@ -582,19 +585,17 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
         if (!anyVisible) continue;
 
-        ctx.beginPath();
-        ctx.moveTo(run.pts[0].x + HW, run.pts[0].y);
+        bodyPath.moveTo(run.pts[0].x + HW, run.pts[0].y);
         for (let k = 1; k < run.pts.length; k++) {
-          ctx.lineTo(run.pts[k].x + HW, run.pts[k].y);
+          bodyPath.lineTo(run.pts[k].x + HW, run.pts[k].y);
         }
         for (let k = run.pts.length - 1; k >= 0; k--) {
-          ctx.lineTo(run.pts[k].x - HW, run.pts[k].y);
+          bodyPath.lineTo(run.pts[k].x - HW, run.pts[k].y);
         }
-        ctx.closePath();
-        ctx.fill();
+        bodyPath.closePath();
       }
 
-      // --- Slam bodies + tail/bridge per case ---
+      // Slam bodies + tail nubs
       for (let i = 0; i < N - 1; i++) {
         if (!segIsSlam[i]) continue;
         const a = laser.points[i], b = laser.points[i + 1];
@@ -604,90 +605,77 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const xB = laserToX(b.value, wide);
         const minX = Math.min(xA, xB) - HW;
         const maxX = Math.max(xA, xB) + HW;
-        ctx.fillRect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
+        bodyPath.rect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
 
         const slamTopY = yA - SLAM_BODY_H / 2;
         const next = laser.points[i + 2];
-
         if (!next) {
-          // Terminal slam — short tail nub above body
-          ctx.fillRect(xB - HW, slamTopY - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
+          bodyPath.rect(xB - HW, slamTopY - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
           continue;
         }
-
         const nextIsSlam = segIsSlam[i + 1];
         const nextIsStationary = !nextIsSlam && Math.abs(next.value - b.value) < 0.001;
-
         if (nextIsStationary) {
-          // Slam → stationary continuation: vertical nub up to (or to nub limit)
           const yNext = yFor(next.time);
           const tailLen = Math.min(SLAM_TAIL_PX, Math.max(0, slamTopY - yNext));
           if (tailLen > 0) {
-            ctx.fillRect(xB - HW, slamTopY - tailLen, HW * 2, tailLen);
+            bodyPath.rect(xB - HW, slamTopY - tailLen, HW * 2, tailLen);
           }
         }
-        // Slam → angled sweep or slam → slam: nothing extra. Sweep run polygon
-        // already starts at the projected slam-top join, and chained slam bars
-        // share the same yA when the parser collapsed them to equal time.
       }
 
-      // Start cap only — USC does not draw end indicator
+      // Start cap
       {
         const firstPt = laser.points[0];
-        const nextPt = laser.points[1];
         if (!segIsSlam[0]) {
           const yStart = yFor(firstPt.time);
           if (yStart > -100 && yStart < HW_H + 100) {
             const xStart = laserToX(firstPt.value, wide);
-            ctx.fillRect(xStart - HW, yStart - 4, HW * 2, 8);
+            bodyPath.rect(xStart - HW, yStart - 4, HW * 2, 8);
           }
         }
       }
 
-      // --- Center line strokes ---
-      ctx.globalAlpha = isHit ? 0.9 : 0.65;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = isHit ? 3 : 2;
-      ctx.lineCap = 'round';
+      // Fill body
+      ctx.globalAlpha = isHit ? 0.45 : 0.25;
+      ctx.fillStyle = color;
+      ctx.fill(bodyPath);
+
+      // --- Pulsing glow outline (white flash on every 1/16 beat) ---
+      // Base outline = laser color, thin. Pulse mixes toward white + adds
+      // shadowBlur for a glowing flash.
+      ctx.save();
       ctx.lineJoin = 'round';
-
-      for (const run of runs) {
-        if (run.pts.length < 2) continue;
-        ctx.beginPath();
-        ctx.moveTo(run.pts[0].x, run.pts[0].y);
-        for (let k = 1; k < run.pts.length; k++) {
-          ctx.lineTo(run.pts[k].x, run.pts[k].y);
-        }
-        ctx.stroke();
+      ctx.lineCap = 'round';
+      // Outer soft glow (only when pulse is active enough to be visible)
+      if (pulse16 > 0.05) {
+        ctx.globalAlpha = 0.55 * pulse16;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.shadowColor = '#FFFFFF';
+        ctx.shadowBlur = 18 * pulse16;
+        ctx.lineWidth = 4;
+        ctx.stroke(bodyPath);
+        ctx.shadowBlur = 0;
       }
-
-      // Slam centerlines
-      for (let i = 0; i < N - 1; i++) {
-        if (!segIsSlam[i]) continue;
-        const a = laser.points[i], b = laser.points[i + 1];
-        const yA = yFor(a.time);
-        if (yA < -100 || yA > HW_H + 100) continue;
-        const xA = laserToX(a.value, wide);
-        const xB = laserToX(b.value, wide);
-        ctx.beginPath();
-        ctx.moveTo(xA, yA);
-        ctx.lineTo(xB, yA);
-        ctx.stroke();
-
-        // Stationary post-slam tail centerline matches the body nub
-        const next = laser.points[i + 2];
-        if (next && !segIsSlam[i + 1] && Math.abs(next.value - b.value) < 0.001) {
-          const slamTopY = yA - SLAM_BODY_H / 2;
-          const yNext = yFor(next.time);
-          const tailLen = Math.min(SLAM_TAIL_PX, Math.max(0, slamTopY - yNext));
-          if (tailLen > 0) {
-            ctx.beginPath();
-            ctx.moveTo(xB, slamTopY);
-            ctx.lineTo(xB, slamTopY - tailLen);
-            ctx.stroke();
-          }
-        }
+      // Crisp inner outline — laser color, slight white mix on pulse
+      const baseOutlineA = isHit ? 0.85 : 0.6;
+      ctx.globalAlpha = baseOutlineA;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke(bodyPath);
+      if (pulse16 > 0.1) {
+        ctx.globalAlpha = pulse16 * 0.9;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.25;
+        ctx.stroke(bodyPath);
       }
+      ctx.restore();
+
+      // Save body path for intersection-highlight pass after notes are drawn.
+      laserBodyPaths.push({ path: bodyPath, side: laser.side });
+
+      // (Center line strokes removed per design — laser is now defined by its
+      // filled body + pulsing outline. Slam start/lead-in arrow kept below.)
 
       // (Slam direction arrow removed — USC does not draw an end-arrow on slams)
 
