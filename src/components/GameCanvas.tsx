@@ -917,9 +917,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.shadowBlur = 0;
         // Notes ∩ laser
         for (const r of noteRects) ctx.fillRect(r.x, r.y, r.w, r.h);
-        // Other lasers ∩ this laser
+        // Other lasers ∩ this laser — only DIFFERENT color counts (same color
+        // overlapping itself should not flash white; that produced the dark
+        // band artifact).
         for (let lj = 0; lj < laserBodyPaths.length; lj++) {
           if (lj === li) continue;
+          if (laserBodyPaths[lj].side === laserBodyPaths[li].side) continue;
           ctx.fill(laserBodyPaths[lj].path);
         }
         ctx.restore();
