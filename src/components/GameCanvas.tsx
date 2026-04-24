@@ -469,6 +469,16 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const isSlam = (a: { time: number; value: number }, b: { time: number; value: number }) =>
       isSlamSegment(a as any, b as any, bpmAt(a.time));
 
+    // 16th-beat pulse envelope — sharp white pulse on every 1/16 beat boundary,
+    // decays linearly within the beat. Used to flash the laser outline glow white.
+    const beatsNow = beatsAt(currentTime);
+    const sixteenthFrac = (beatsNow * 16) % 1;
+    const pulse16 = Math.max(0, 1 - sixteenthFrac * 1.8); // 0..1, peaks at boundary
+
+    // Per-laser body Path2D collected here so we can do a final intersection-
+    // highlight pass after notes are drawn. Each entry: { path, side }.
+    const laserBodyPaths: { path: Path2D; side: number }[] = [];
+
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
     ctx.save();
     ctx.beginPath();
