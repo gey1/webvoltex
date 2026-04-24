@@ -899,7 +899,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.restore();
     }
 
-
+    // FX hold indicators at judgement line
     for (let fxIdx = 0; fxIdx < 2; fxIdx++) {
       if (fxHeld[fxIdx]) {
         const lane = fxIdx + 4;
