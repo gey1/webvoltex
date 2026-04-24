@@ -477,7 +477,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     // Per-laser body Path2D collected here so we can do a final intersection-
     // highlight pass after notes are drawn. Each entry: { path, side }.
-    const laserBodyPaths: { path: Path2D; side: number }[] = [];
+    const laserBodyPaths: { path: Path2D; side: number; color: string; isHit: boolean; fillAlpha: number }[] = [];
 
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
     ctx.save();
@@ -637,35 +637,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
 
       // Fill body
-      ctx.globalAlpha = isHit ? 0.45 : 0.25;
+      const fillAlpha = isHit ? 0.45 : 0.25;
+      ctx.globalAlpha = fillAlpha;
       ctx.fillStyle = color;
       ctx.fill(bodyPath);
 
-      // --- Pulsing glow outline (laser-color glow, subtle 1/16 beat pulse) ---
-      // Outline always uses the laser's own color so the laser identity stays
-      // strong. Pulse just brightens / thickens it slightly on each 1/16 beat.
-      ctx.save();
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-      // Outer soft colored glow — gentle pulse on top of a constant base.
-      const glowA = 0.18 + 0.22 * pulse16;
-      ctx.globalAlpha = glowA;
-      ctx.strokeStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 6 + 6 * pulse16;
-      ctx.lineWidth = 2.5 + 1.5 * pulse16;
-      ctx.stroke(bodyPath);
-      ctx.shadowBlur = 0;
-      // Crisp inner outline — laser color, gains a touch of brightness on pulse.
-      const baseOutlineA = isHit ? 0.9 : 0.7;
-      ctx.globalAlpha = Math.min(1, baseOutlineA + 0.15 * pulse16);
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.25 + 0.5 * pulse16;
-      ctx.stroke(bodyPath);
-      ctx.restore();
-
-      // Save body path for intersection-highlight pass after notes are drawn.
-      laserBodyPaths.push({ path: bodyPath, side: laser.side });
+      // Save body path. Stroke (glow + outline) is deferred to a second pass
+      // so we can mask out borders that fall INSIDE another same-color laser
+      // body — prevents internal seams when a laser overlaps itself.
+      laserBodyPaths.push({ path: bodyPath, side: laser.side, color, isHit, fillAlpha });
 
       // (Center line strokes removed per design — laser is now defined by its
       // filled body + pulsing outline. Slam start/lead-in arrow kept below.)
@@ -709,6 +689,60 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
       ctx.globalAlpha = 1;
     }
+
+    // ── Laser border / glow pass ──
+    // Drawn after all bodies are filled so we can mask out the stroke that
+    // falls inside another SAME-color laser body — prevents the seam/stripe
+    // artifact when a laser overlaps itself. Glow stays inside the judge clip
+    // (set above) so it can spill into space around the laser without escaping
+    // the highway.
+    for (let li = 0; li < laserBodyPaths.length; li++) {
+      const { path, side, color, isHit, fillAlpha } = laserBodyPaths[li];
+
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+
+      // Outer soft colored glow — pronounced spill, gentle subtle pulse.
+      ctx.globalAlpha = 0.32;
+      ctx.strokeStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 18;
+      ctx.lineWidth = 3.5;
+      ctx.stroke(path);
+      ctx.shadowBlur = 0;
+
+      // Crisp inner outline — laser color.
+      ctx.globalAlpha = isHit ? 0.9 : 0.75;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.5;
+      ctx.stroke(path);
+
+      // Subtle WHITE 1/16-beat pulse on top of the colored outline.
+      if (pulse16 > 0.05) {
+        ctx.globalAlpha = 0.18 * pulse16;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.25;
+        ctx.stroke(path);
+      }
+      ctx.restore();
+
+      // Mask: any portion of the just-drawn border that lies inside another
+      // same-color laser body gets repainted with the body fill, hiding the
+      // internal seam.
+      for (let lj = 0; lj < laserBodyPaths.length; lj++) {
+        if (lj === li) continue;
+        const other = laserBodyPaths[lj];
+        if (other.side !== side) continue;
+        ctx.save();
+        ctx.clip(other.path);
+        ctx.globalAlpha = fillAlpha;
+        ctx.fillStyle = color;
+        ctx.fill(path);
+        ctx.restore();
+      }
+    }
+
     ctx.restore(); // End laser clipping region
 
     // Notes - draw FX first, then BT on top so BT remains readable when overlapping
@@ -883,9 +917,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.shadowBlur = 0;
         // Notes ∩ laser
         for (const r of noteRects) ctx.fillRect(r.x, r.y, r.w, r.h);
-        // Other lasers ∩ this laser
+        // Other lasers ∩ this laser — only DIFFERENT color counts (same color
+        // overlapping itself should not flash white; that produced the dark
+        // band artifact).
         for (let lj = 0; lj < laserBodyPaths.length; lj++) {
           if (lj === li) continue;
+          if (laserBodyPaths[lj].side === laserBodyPaths[li].side) continue;
           ctx.fill(laserBodyPaths[lj].path);
         }
         ctx.restore();
