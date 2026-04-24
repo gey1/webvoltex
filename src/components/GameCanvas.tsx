@@ -641,34 +641,27 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.fillStyle = color;
       ctx.fill(bodyPath);
 
-      // --- Pulsing glow outline (white flash on every 1/16 beat) ---
-      // Base outline = laser color, thin. Pulse mixes toward white + adds
-      // shadowBlur for a glowing flash.
+      // --- Pulsing glow outline (laser-color glow, subtle 1/16 beat pulse) ---
+      // Outline always uses the laser's own color so the laser identity stays
+      // strong. Pulse just brightens / thickens it slightly on each 1/16 beat.
       ctx.save();
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
-      // Outer soft glow (only when pulse is active enough to be visible)
-      if (pulse16 > 0.05) {
-        ctx.globalAlpha = 0.55 * pulse16;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.shadowColor = '#FFFFFF';
-        ctx.shadowBlur = 18 * pulse16;
-        ctx.lineWidth = 4;
-        ctx.stroke(bodyPath);
-        ctx.shadowBlur = 0;
-      }
-      // Crisp inner outline — laser color, slight white mix on pulse
-      const baseOutlineA = isHit ? 0.85 : 0.6;
-      ctx.globalAlpha = baseOutlineA;
+      // Outer soft colored glow — gentle pulse on top of a constant base.
+      const glowA = 0.18 + 0.22 * pulse16;
+      ctx.globalAlpha = glowA;
       ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 6 + 6 * pulse16;
+      ctx.lineWidth = 2.5 + 1.5 * pulse16;
       ctx.stroke(bodyPath);
-      if (pulse16 > 0.1) {
-        ctx.globalAlpha = pulse16 * 0.9;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.25;
-        ctx.stroke(bodyPath);
-      }
+      ctx.shadowBlur = 0;
+      // Crisp inner outline — laser color, gains a touch of brightness on pulse.
+      const baseOutlineA = isHit ? 0.9 : 0.7;
+      ctx.globalAlpha = Math.min(1, baseOutlineA + 0.15 * pulse16);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.25 + 0.5 * pulse16;
+      ctx.stroke(bodyPath);
       ctx.restore();
 
       // Save body path for intersection-highlight pass after notes are drawn.
