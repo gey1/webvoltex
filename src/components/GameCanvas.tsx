@@ -882,11 +882,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const { path } = laserBodyPaths[li];
         ctx.save();
         ctx.clip(path);
-        // Bright white with mild glow — only visible inside the clipped laser.
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
-        ctx.shadowColor = '#FFFFFF';
-        ctx.shadowBlur = 6;
+        // Subtle white tint — only visible inside the clipped laser.
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.shadowBlur = 0;
         // Notes ∩ laser
         for (const r of noteRects) ctx.fillRect(r.x, r.y, r.w, r.h);
         // Other lasers ∩ this laser
