@@ -840,7 +840,66 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.shadowBlur = 0;
     }
 
-    // FX hold indicators at judgement line
+    // ── Intersection highlight pass ──
+    // Draw a bright white shader EXACTLY where laser bodies overlap with BT
+    // notes, FX notes, or other lasers. We clip to each laser body Path2D so
+    // the white can never spill outside the laser shape.
+    if (laserBodyPaths.length > 0) {
+      // Precompute visible note rects once (subset of what was drawn above).
+      type Rect = { x: number; y: number; w: number; h: number };
+      const noteRects: Rect[] = [];
+      for (let i = 0; i < chart.notes.length; i++) {
+        const note = chart.notes[i];
+        if (state.noteStates.has(i)) continue;
+        const noteEndTime = note.time + note.duration;
+        if (noteEndTime < currentTime - 200) continue;
+        if (note.time > currentTime + VISIBLE_MS) continue;
+        const x = getLaneX(note.lane);
+        const w = getLaneW(note.lane);
+        if (note.duration > 0) {
+          const yTop = yFor(noteEndTime);
+          const yBot = yFor(note.time);
+          const cTop = Math.max(0, yTop), cBot = Math.min(JUDGE_Y, yBot);
+          if (cBot <= cTop) continue;
+          noteRects.push({ x, y: cTop, w, h: cBot - cTop });
+        } else {
+          const y = yFor(note.time);
+          if (y < -20 || y > JUDGE_Y) continue;
+          // FX chip is taller than BT chip
+          const isFx = note.lane >= 4;
+          const h = isFx ? 12 : 8;
+          noteRects.push({ x, y: y - h / 2, w, h });
+        }
+      }
+
+      ctx.save();
+      // Clip to overall judge region (lasers were already drawn within this).
+      ctx.beginPath();
+      ctx.rect(0, 0, HW_W, JUDGE_Y);
+      ctx.clip();
+
+      for (let li = 0; li < laserBodyPaths.length; li++) {
+        const { path } = laserBodyPaths[li];
+        ctx.save();
+        ctx.clip(path);
+        // Bright white with mild glow — only visible inside the clipped laser.
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.shadowColor = '#FFFFFF';
+        ctx.shadowBlur = 6;
+        // Notes ∩ laser
+        for (const r of noteRects) ctx.fillRect(r.x, r.y, r.w, r.h);
+        // Other lasers ∩ this laser
+        for (let lj = 0; lj < laserBodyPaths.length; lj++) {
+          if (lj === li) continue;
+          ctx.fill(laserBodyPaths[lj].path);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+
     for (let fxIdx = 0; fxIdx < 2; fxIdx++) {
       if (fxHeld[fxIdx]) {
         const lane = fxIdx + 4;
