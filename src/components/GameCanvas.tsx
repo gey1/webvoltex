@@ -637,10 +637,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
 
       // Fill body
-      ctx.globalAlpha = isHit ? 0.45 : 0.25;
+      const fillAlpha = isHit ? 0.45 : 0.25;
+      ctx.globalAlpha = fillAlpha;
       ctx.fillStyle = color;
       ctx.fill(bodyPath);
 
+      // Stash for second-pass border masking (skip glow inside same-color laser).
+      // We finalize the stroke after collecting all bodies so we can mask cleanly.
       // --- Pulsing glow outline (laser-color glow, subtle 1/16 beat pulse) ---
       // Outline always uses the laser's own color so the laser identity stays
       // strong. Pulse just brightens / thickens it slightly on each 1/16 beat.
