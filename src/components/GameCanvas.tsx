@@ -551,6 +551,35 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
       for (let i = 0; i < N - 1; i++) {
         if (segIsSlam[i]) {
+          // A slam terminates the active sweep run. Before closing, project
+          // the run's final point UP to the slam's TOP edge so the sweep
+          // polygon meets the slam bar at its outer boundary (mirrors the
+          // post-slam slamJoinPoint behaviour). Without this the sweep ends
+          // at slam centre, leaving its top edge stroke visible INSIDE the
+          // slam bar (the "previous segment border in slam" artifact).
+          if (currentRun && currentRun.pts.length >= 1) {
+            const slamA = laser.points[i];
+            const yASlam = yFor(slamA.time);
+            const slamTopY = yASlam - SLAM_BODY_H / 2;
+            const last = currentRun.pts[currentRun.pts.length - 1];
+            // Project from previous run point through `last` up to slamTopY.
+            if (currentRun.pts.length >= 2) {
+              const prev = currentRun.pts[currentRun.pts.length - 2];
+              const dy = last.y - prev.y;
+              if (Math.abs(dy) > 0.0001) {
+                const t = (slamTopY - prev.y) / dy;
+                // Allow extrapolation beyond t=1 so we reach slamTopY even
+                // when the last segment was short. Clamp to a sane range.
+                const tc = Math.max(0, Math.min(2, t));
+                last.x = prev.x + (last.x - prev.x) * tc;
+                last.y = slamTopY;
+              } else {
+                last.y = slamTopY;
+              }
+            } else {
+              last.y = slamTopY;
+            }
+          }
           currentRun = null; // slam breaks the sweep
           continue;
         }
