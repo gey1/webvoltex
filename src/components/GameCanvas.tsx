@@ -331,14 +331,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
   const getCurrentTime = useCallback((): number => {
     const settings = settingsRef.current;
+    const audio = audioRef.current;
     // KSH `o=` is the audio offset in ms — chartTime = audioTime - o.
-    // Use audio.currentTime as the truth source as long as the element exists,
-    // not just while playing — when the song ends `paused` flips true and
-    // currentTime stops advancing, but it stays valid (no jump). Previously we
-    // fell through to performance.now()-startTimeRef which produced a stale
-    // value and froze the last few bars until the 3s end-of-chart timeout hit.
-    if (audioRef.current) {
-      return audioRef.current.currentTime * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
+    // While audio is playing (or paused mid-song) trust audio.currentTime.
+    // When audio.ended fires the element's currentTime gets clamped at duration
+    // and stops advancing — that froze the highway before the 3s end-of-chart
+    // timeout could trigger. Once ended, extrapolate using performance.now()
+    // anchored to the moment we detected the end so time keeps flowing.
+    if (audio) {
+      if (!audio.ended) {
+        audioEndedRef.current = null;
+        return audio.currentTime * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
+      }
+      // audio.ended === true → keep ticking forward
+      const endChartMs = audio.duration * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
+      if (audioEndedRef.current === null) audioEndedRef.current = { wallMs: performance.now(), chartMs: endChartMs };
+      return audioEndedRef.current.chartMs + (performance.now() - audioEndedRef.current.wallMs);
     }
     if (!gameActiveRef.current) return 0;
     return performance.now() - startTimeRef.current - (chart.meta.offset || 0) + settings.audioOffset;
