@@ -810,11 +810,17 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
           // White 1/16-beat pulse — more obvious now.
           if (pulse16 > 0.03) {
-            octx.globalAlpha = 0.55 * pulse16;
+            // Wide soft white halo
+            octx.globalAlpha = 0.65 * pulse16;
             octx.strokeStyle = '#FFFFFF';
             octx.shadowColor = '#FFFFFF';
-            octx.shadowBlur = 10 * pulse16;
-            octx.lineWidth = 1.75;
+            octx.shadowBlur = 22 * pulse16;
+            octx.lineWidth = 4;
+            octx.stroke(path);
+            // Crisp bright core
+            octx.globalAlpha = Math.min(1, 0.95 * pulse16);
+            octx.shadowBlur = 8 * pulse16;
+            octx.lineWidth = 2.25;
             octx.stroke(path);
             octx.shadowBlur = 0;
           }
