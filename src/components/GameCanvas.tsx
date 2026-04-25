@@ -487,6 +487,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     // Per-laser body Path2D collected here so we can do a final intersection-
     // highlight pass after notes are drawn. Each entry: { path, side }.
     const laserBodyPaths: { path: Path2D; side: number; color: string; isHit: boolean; fillAlpha: number }[] = [];
+    // Slam lead-in arrows are deferred until AFTER the stroke / highlight passes
+    // so they always render on top of laser bodies and overlapping geometry.
+    const slamArrows: { x: number; y: number; color: string }[] = [];
 
     // Laser tracks — USC-style fixed horizontal width rendering, clipped at judgement line
     ctx.save();
