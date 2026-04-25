@@ -47,6 +47,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const laserStateRef = useRef<LaserState>(createLaserState());
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const startTimeRef = useRef<number>(0);
+  const audioEndedRef = useRef<{ wallMs: number; chartMs: number } | null>(null);
   const gameActiveRef = useRef(false);
   const animFrameRef = useRef<number>(0);
   const inputManagerRef = useRef<InputManager | null>(null);
@@ -331,14 +332,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
   const getCurrentTime = useCallback((): number => {
     const settings = settingsRef.current;
+    const audio = audioRef.current;
     // KSH `o=` is the audio offset in ms — chartTime = audioTime - o.
-    // Use audio.currentTime as the truth source as long as the element exists,
-    // not just while playing — when the song ends `paused` flips true and
-    // currentTime stops advancing, but it stays valid (no jump). Previously we
-    // fell through to performance.now()-startTimeRef which produced a stale
-    // value and froze the last few bars until the 3s end-of-chart timeout hit.
-    if (audioRef.current) {
-      return audioRef.current.currentTime * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
+    // While audio is playing (or paused mid-song) trust audio.currentTime.
+    // When audio.ended fires the element's currentTime gets clamped at duration
+    // and stops advancing — that froze the highway before the 3s end-of-chart
+    // timeout could trigger. Once ended, extrapolate using performance.now()
+    // anchored to the moment we detected the end so time keeps flowing.
+    if (audio) {
+      if (!audio.ended) {
+        audioEndedRef.current = null;
+        return audio.currentTime * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
+      }
+      // audio.ended === true → keep ticking forward
+      const endChartMs = audio.duration * 1000 - (chart.meta.offset || 0) + settings.audioOffset;
+      if (audioEndedRef.current === null) audioEndedRef.current = { wallMs: performance.now(), chartMs: endChartMs };
+      return audioEndedRef.current.chartMs + (performance.now() - audioEndedRef.current.wallMs);
     }
     if (!gameActiveRef.current) return 0;
     return performance.now() - startTimeRef.current - (chart.meta.offset || 0) + settings.audioOffset;
@@ -579,9 +588,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       // Sweep run polygons
       for (const run of runs) {
         if (run.pts.length < 2) continue;
+        // Visibility: include the run if ANY point is in viewport OR any
+        // segment STRADDLES the viewport (one point above, one below). Pure
+        // "all points off-screen" was incorrectly culling long straight
+        // sweeps whose endpoints were both off-screen but whose body crossed
+        // the highway → laser appeared to vanish during sustained sections.
         let anyVisible = false;
         for (const p of run.pts) {
           if (p.y > -100 && p.y < HW_H + 100) { anyVisible = true; break; }
+        }
+        if (!anyVisible) {
+          for (let k = 0; k < run.pts.length - 1; k++) {
+            const ya = run.pts[k].y, yb = run.pts[k + 1].y;
+            if ((ya < -100 && yb > HW_H + 100) || (yb < -100 && ya > HW_H + 100)) {
+              anyVisible = true; break;
+            }
+          }
         }
         if (!anyVisible) continue;
 
@@ -595,32 +617,56 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         bodyPath.closePath();
       }
 
-      // Slam bodies + tail nubs
+      // Slam bodies + tail nubs — merge into a single rect when a tail
+      // exists so the stroke pass doesn't draw an internal seam between the
+      // slam bar and its tail nub.
       for (let i = 0; i < N - 1; i++) {
         if (!segIsSlam[i]) continue;
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
-        if (yA < -100 || yA > HW_H + 100) continue;
+        if (yA < -200 || yA > HW_H + 200) continue;
         const xA = laserToX(a.value, wide);
         const xB = laserToX(b.value, wide);
-        const minX = Math.min(xA, xB) - HW;
-        const maxX = Math.max(xA, xB) + HW;
-        bodyPath.rect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
-
+        const slamMinX = Math.min(xA, xB) - HW;
+        const slamMaxX = Math.max(xA, xB) + HW;
         const slamTopY = yA - SLAM_BODY_H / 2;
+        const slamBotY = yA + SLAM_BODY_H / 2;
+
+        // Determine tail extent (rises above slamTopY by tailLen)
+        let tailLen = 0;
         const next = laser.points[i + 2];
         if (!next) {
-          bodyPath.rect(xB - HW, slamTopY - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
-          continue;
-        }
-        const nextIsSlam = segIsSlam[i + 1];
-        const nextIsStationary = !nextIsSlam && Math.abs(next.value - b.value) < 0.001;
-        if (nextIsStationary) {
-          const yNext = yFor(next.time);
-          const tailLen = Math.min(SLAM_TAIL_PX, Math.max(0, slamTopY - yNext));
-          if (tailLen > 0) {
-            bodyPath.rect(xB - HW, slamTopY - tailLen, HW * 2, tailLen);
+          tailLen = SLAM_TAIL_PX;
+        } else {
+          const nextIsSlam = segIsSlam[i + 1];
+          const nextIsStationary = !nextIsSlam && Math.abs(next.value - b.value) < 0.001;
+          if (nextIsStationary) {
+            const yNext = yFor(next.time);
+            tailLen = Math.min(SLAM_TAIL_PX, Math.max(0, slamTopY - yNext));
           }
+        }
+
+        if (tailLen > 0) {
+          // Tail width matches slam end (xB), slam bar wider. Build a
+          // single closed polygon: slam rect + tail rect joined on top edge.
+          const tailMinX = xB - HW;
+          const tailMaxX = xB + HW;
+          const tailTopY = slamTopY - tailLen;
+          // Compose as: bottom-left → bottom-right → up to slamTop-right →
+          // jog in to tail right → up to tailTop-right → tailTop-left →
+          // down to slamTop-left → close. Use one moveTo + lineTos so the
+          // sub-path has no internal closePath seam.
+          bodyPath.moveTo(slamMinX, slamBotY);
+          bodyPath.lineTo(slamMaxX, slamBotY);
+          bodyPath.lineTo(slamMaxX, slamTopY);
+          bodyPath.lineTo(tailMaxX, slamTopY);
+          bodyPath.lineTo(tailMaxX, tailTopY);
+          bodyPath.lineTo(tailMinX, tailTopY);
+          bodyPath.lineTo(tailMinX, slamTopY);
+          bodyPath.lineTo(slamMinX, slamTopY);
+          bodyPath.closePath();
+        } else {
+          bodyPath.rect(slamMinX, slamTopY, slamMaxX - slamMinX, SLAM_BODY_H);
         }
       }
 
@@ -637,7 +683,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
 
       // Fill body
-      const fillAlpha = isHit ? 0.45 : 0.25;
+      const fillAlpha = isHit ? 0.55 : 0.32;
       ctx.globalAlpha = fillAlpha;
       ctx.fillStyle = color;
       ctx.fill(bodyPath);
@@ -691,58 +737,81 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     }
 
     // ── Laser border / glow pass ──
-    // Drawn after all bodies are filled so we can mask out the stroke that
-    // falls inside another SAME-color laser body — prevents the seam/stripe
-    // artifact when a laser overlaps itself. Glow stays inside the judge clip
-    // (set above) so it can spill into space around the laser without escaping
-    // the highway.
-    for (let li = 0; li < laserBodyPaths.length; li++) {
-      const { path, side, color, isHit, fillAlpha } = laserBodyPaths[li];
-
-      ctx.save();
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-
-      // Outer soft colored glow — pronounced spill, gentle subtle pulse.
-      ctx.globalAlpha = 0.32;
-      ctx.strokeStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 3.5;
-      ctx.stroke(path);
-      ctx.shadowBlur = 0;
-
-      // Crisp inner outline — laser color.
-      ctx.globalAlpha = isHit ? 0.9 : 0.75;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
-      ctx.stroke(path);
-
-      // Subtle WHITE 1/16-beat pulse on top of the colored outline.
-      if (pulse16 > 0.05) {
-        ctx.globalAlpha = 0.18 * pulse16;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.25;
-        ctx.stroke(path);
+    // Strategy: draw stroke (glow + crisp outline + white pulse) onto an
+    // offscreen layer per side, then erase any stroke pixels that fall
+    // INSIDE another same-side laser body using `destination-out`. This
+    // removes internal seams (the "black bars" artifact) cleanly without
+    // re-filling — re-filling caused alpha doubling that darkened overlaps.
+    // Finally composite the masked stroke layer back onto the highway.
+    if (laserBodyPaths.length > 0) {
+      const off = (renderHighway as any)._strokeLayer ||
+        ((renderHighway as any)._strokeLayer = document.createElement('canvas'));
+      if (off.width !== HW_W || off.height !== HW_H) {
+        off.width = HW_W; off.height = HW_H;
       }
-      ctx.restore();
+      const octx = off.getContext('2d')!;
 
-      // Mask: any portion of the just-drawn border that lies inside another
-      // same-color laser body gets repainted with the body fill, hiding the
-      // internal seam.
-      for (let lj = 0; lj < laserBodyPaths.length; lj++) {
-        if (lj === li) continue;
-        const other = laserBodyPaths[lj];
-        if (other.side !== side) continue;
+      for (let side = 0; side < 2; side++) {
+        const sideLasers = laserBodyPaths.filter(l => l.side === side);
+        if (sideLasers.length === 0) continue;
+
+        octx.clearRect(0, 0, HW_W, HW_H);
+        octx.lineJoin = 'round';
+        octx.lineCap = 'round';
+
+        for (const { path, color, isHit } of sideLasers) {
+          // Outer soft colored glow — pronounced spill.
+          octx.globalCompositeOperation = 'source-over';
+          octx.globalAlpha = 0.55;
+          octx.strokeStyle = color;
+          octx.shadowColor = color;
+          octx.shadowBlur = 28;
+          octx.lineWidth = 4.5;
+          octx.stroke(path);
+
+          // Mid colored layer for richer halo.
+          octx.globalAlpha = 0.7;
+          octx.shadowBlur = 14;
+          octx.lineWidth = 3;
+          octx.stroke(path);
+          octx.shadowBlur = 0;
+
+          // Crisp inner outline.
+          octx.globalAlpha = isHit ? 1.0 : 0.9;
+          octx.strokeStyle = color;
+          octx.lineWidth = 1.75;
+          octx.stroke(path);
+
+          // White 1/16-beat pulse — more obvious now.
+          if (pulse16 > 0.03) {
+            octx.globalAlpha = 0.55 * pulse16;
+            octx.strokeStyle = '#FFFFFF';
+            octx.shadowColor = '#FFFFFF';
+            octx.shadowBlur = 10 * pulse16;
+            octx.lineWidth = 1.75;
+            octx.stroke(path);
+            octx.shadowBlur = 0;
+          }
+        }
+
+        // Erase stroke pixels that fall inside ANY same-side body. This kills
+        // internal seams (slam ↔ tail, laser ↔ self-overlap, slam nub ↔ slam).
+        octx.globalCompositeOperation = 'destination-out';
+        octx.globalAlpha = 1;
+        octx.shadowBlur = 0;
+        for (const { path } of sideLasers) {
+          octx.fill(path);
+        }
+
+        // Composite masked stroke layer back. The bodies were drawn earlier,
+        // so we just paint stroke on top.
         ctx.save();
-        ctx.clip(other.path);
-        ctx.globalAlpha = fillAlpha;
-        ctx.fillStyle = color;
-        ctx.fill(path);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(off, 0, 0);
         ctx.restore();
       }
     }
-
     ctx.restore(); // End laser clipping region
 
     // Notes - draw FX first, then BT on top so BT remains readable when overlapping
@@ -1462,7 +1531,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     } else {
       const lastNoteTime = chart.notes.length > 0 ? Math.max(...chart.notes.map(n => n.time + n.duration)) : 0;
       const lastLaserTime = chart.lasers.length > 0 ? Math.max(...chart.lasers.map(l => l.points[l.points.length - 1]?.time || 0)) : 0;
-      if (currentTime > Math.max(lastNoteTime, lastLaserTime) + 3000) {
+      const audioEndedFlag = !!(audioRef.current && audioRef.current.ended);
+      const grace = audioEndedFlag ? 1500 : 3000;
+      if (currentTime > Math.max(lastNoteTime, lastLaserTime) + grace) {
         gameActiveRef.current = false;
         onGameEnd(stateRef.current);
         return;
