@@ -1531,7 +1531,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     } else {
       const lastNoteTime = chart.notes.length > 0 ? Math.max(...chart.notes.map(n => n.time + n.duration)) : 0;
       const lastLaserTime = chart.lasers.length > 0 ? Math.max(...chart.lasers.map(l => l.points[l.points.length - 1]?.time || 0)) : 0;
-      if (currentTime > Math.max(lastNoteTime, lastLaserTime) + 3000) {
+      const audioEndedFlag = !!(audioRef.current && audioRef.current.ended);
+      const grace = audioEndedFlag ? 1500 : 3000;
+      if (currentTime > Math.max(lastNoteTime, lastLaserTime) + grace) {
         gameActiveRef.current = false;
         onGameEnd(stateRef.current);
         return;
