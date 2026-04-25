@@ -47,6 +47,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const laserStateRef = useRef<LaserState>(createLaserState());
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const startTimeRef = useRef<number>(0);
+  const audioEndedRef = useRef<{ wallMs: number; chartMs: number } | null>(null);
   const gameActiveRef = useRef(false);
   const animFrameRef = useRef<number>(0);
   const inputManagerRef = useRef<InputManager | null>(null);
