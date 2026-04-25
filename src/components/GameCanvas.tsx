@@ -737,58 +737,81 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     }
 
     // ── Laser border / glow pass ──
-    // Drawn after all bodies are filled so we can mask out the stroke that
-    // falls inside another SAME-color laser body — prevents the seam/stripe
-    // artifact when a laser overlaps itself. Glow stays inside the judge clip
-    // (set above) so it can spill into space around the laser without escaping
-    // the highway.
-    for (let li = 0; li < laserBodyPaths.length; li++) {
-      const { path, side, color, isHit, fillAlpha } = laserBodyPaths[li];
-
-      ctx.save();
-      ctx.lineJoin = 'round';
-      ctx.lineCap = 'round';
-
-      // Outer soft colored glow — pronounced spill, gentle subtle pulse.
-      ctx.globalAlpha = 0.32;
-      ctx.strokeStyle = color;
-      ctx.shadowColor = color;
-      ctx.shadowBlur = 18;
-      ctx.lineWidth = 3.5;
-      ctx.stroke(path);
-      ctx.shadowBlur = 0;
-
-      // Crisp inner outline — laser color.
-      ctx.globalAlpha = isHit ? 0.9 : 0.75;
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
-      ctx.stroke(path);
-
-      // Subtle WHITE 1/16-beat pulse on top of the colored outline.
-      if (pulse16 > 0.05) {
-        ctx.globalAlpha = 0.18 * pulse16;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 1.25;
-        ctx.stroke(path);
+    // Strategy: draw stroke (glow + crisp outline + white pulse) onto an
+    // offscreen layer per side, then erase any stroke pixels that fall
+    // INSIDE another same-side laser body using `destination-out`. This
+    // removes internal seams (the "black bars" artifact) cleanly without
+    // re-filling — re-filling caused alpha doubling that darkened overlaps.
+    // Finally composite the masked stroke layer back onto the highway.
+    if (laserBodyPaths.length > 0) {
+      const off = (renderHighway as any)._strokeLayer ||
+        ((renderHighway as any)._strokeLayer = document.createElement('canvas'));
+      if (off.width !== HW_W || off.height !== HW_H) {
+        off.width = HW_W; off.height = HW_H;
       }
-      ctx.restore();
+      const octx = off.getContext('2d')!;
 
-      // Mask: any portion of the just-drawn border that lies inside another
-      // same-color laser body gets repainted with the body fill, hiding the
-      // internal seam.
-      for (let lj = 0; lj < laserBodyPaths.length; lj++) {
-        if (lj === li) continue;
-        const other = laserBodyPaths[lj];
-        if (other.side !== side) continue;
+      for (let side = 0; side < 2; side++) {
+        const sideLasers = laserBodyPaths.filter(l => l.side === side);
+        if (sideLasers.length === 0) continue;
+
+        octx.clearRect(0, 0, HW_W, HW_H);
+        octx.lineJoin = 'round';
+        octx.lineCap = 'round';
+
+        for (const { path, color, isHit } of sideLasers) {
+          // Outer soft colored glow — pronounced spill.
+          octx.globalCompositeOperation = 'source-over';
+          octx.globalAlpha = 0.55;
+          octx.strokeStyle = color;
+          octx.shadowColor = color;
+          octx.shadowBlur = 28;
+          octx.lineWidth = 4.5;
+          octx.stroke(path);
+
+          // Mid colored layer for richer halo.
+          octx.globalAlpha = 0.7;
+          octx.shadowBlur = 14;
+          octx.lineWidth = 3;
+          octx.stroke(path);
+          octx.shadowBlur = 0;
+
+          // Crisp inner outline.
+          octx.globalAlpha = isHit ? 1.0 : 0.9;
+          octx.strokeStyle = color;
+          octx.lineWidth = 1.75;
+          octx.stroke(path);
+
+          // White 1/16-beat pulse — more obvious now.
+          if (pulse16 > 0.03) {
+            octx.globalAlpha = 0.55 * pulse16;
+            octx.strokeStyle = '#FFFFFF';
+            octx.shadowColor = '#FFFFFF';
+            octx.shadowBlur = 10 * pulse16;
+            octx.lineWidth = 1.75;
+            octx.stroke(path);
+            octx.shadowBlur = 0;
+          }
+        }
+
+        // Erase stroke pixels that fall inside ANY same-side body. This kills
+        // internal seams (slam ↔ tail, laser ↔ self-overlap, slam nub ↔ slam).
+        octx.globalCompositeOperation = 'destination-out';
+        octx.globalAlpha = 1;
+        octx.shadowBlur = 0;
+        for (const { path } of sideLasers) {
+          octx.fill(path);
+        }
+
+        // Composite masked stroke layer back. The bodies were drawn earlier,
+        // so we just paint stroke on top.
         ctx.save();
-        ctx.clip(other.path);
-        ctx.globalAlpha = fillAlpha;
-        ctx.fillStyle = color;
-        ctx.fill(path);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(off, 0, 0);
         ctx.restore();
       }
     }
-
     ctx.restore(); // End laser clipping region
 
     // Notes - draw FX first, then BT on top so BT remains readable when overlapping
