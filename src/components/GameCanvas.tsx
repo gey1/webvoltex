@@ -588,9 +588,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       // Sweep run polygons
       for (const run of runs) {
         if (run.pts.length < 2) continue;
+        // Visibility: include the run if ANY point is in viewport OR any
+        // segment STRADDLES the viewport (one point above, one below). Pure
+        // "all points off-screen" was incorrectly culling long straight
+        // sweeps whose endpoints were both off-screen but whose body crossed
+        // the highway → laser appeared to vanish during sustained sections.
         let anyVisible = false;
         for (const p of run.pts) {
           if (p.y > -100 && p.y < HW_H + 100) { anyVisible = true; break; }
+        }
+        if (!anyVisible) {
+          for (let k = 0; k < run.pts.length - 1; k++) {
+            const ya = run.pts[k].y, yb = run.pts[k + 1].y;
+            if ((ya < -100 && yb > HW_H + 100) || (yb < -100 && ya > HW_H + 100)) {
+              anyVisible = true; break;
+            }
+          }
         }
         if (!anyVisible) continue;
 
@@ -604,32 +617,56 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         bodyPath.closePath();
       }
 
-      // Slam bodies + tail nubs
+      // Slam bodies + tail nubs — merge into a single rect when a tail
+      // exists so the stroke pass doesn't draw an internal seam between the
+      // slam bar and its tail nub.
       for (let i = 0; i < N - 1; i++) {
         if (!segIsSlam[i]) continue;
         const a = laser.points[i], b = laser.points[i + 1];
         const yA = yFor(a.time);
-        if (yA < -100 || yA > HW_H + 100) continue;
+        if (yA < -200 || yA > HW_H + 200) continue;
         const xA = laserToX(a.value, wide);
         const xB = laserToX(b.value, wide);
-        const minX = Math.min(xA, xB) - HW;
-        const maxX = Math.max(xA, xB) + HW;
-        bodyPath.rect(minX, yA - SLAM_BODY_H / 2, maxX - minX, SLAM_BODY_H);
-
+        const slamMinX = Math.min(xA, xB) - HW;
+        const slamMaxX = Math.max(xA, xB) + HW;
         const slamTopY = yA - SLAM_BODY_H / 2;
+        const slamBotY = yA + SLAM_BODY_H / 2;
+
+        // Determine tail extent (rises above slamTopY by tailLen)
+        let tailLen = 0;
         const next = laser.points[i + 2];
         if (!next) {
-          bodyPath.rect(xB - HW, slamTopY - SLAM_TAIL_PX, HW * 2, SLAM_TAIL_PX);
-          continue;
-        }
-        const nextIsSlam = segIsSlam[i + 1];
-        const nextIsStationary = !nextIsSlam && Math.abs(next.value - b.value) < 0.001;
-        if (nextIsStationary) {
-          const yNext = yFor(next.time);
-          const tailLen = Math.min(SLAM_TAIL_PX, Math.max(0, slamTopY - yNext));
-          if (tailLen > 0) {
-            bodyPath.rect(xB - HW, slamTopY - tailLen, HW * 2, tailLen);
+          tailLen = SLAM_TAIL_PX;
+        } else {
+          const nextIsSlam = segIsSlam[i + 1];
+          const nextIsStationary = !nextIsSlam && Math.abs(next.value - b.value) < 0.001;
+          if (nextIsStationary) {
+            const yNext = yFor(next.time);
+            tailLen = Math.min(SLAM_TAIL_PX, Math.max(0, slamTopY - yNext));
           }
+        }
+
+        if (tailLen > 0) {
+          // Tail width matches slam end (xB), slam bar wider. Build a
+          // single closed polygon: slam rect + tail rect joined on top edge.
+          const tailMinX = xB - HW;
+          const tailMaxX = xB + HW;
+          const tailTopY = slamTopY - tailLen;
+          // Compose as: bottom-left → bottom-right → up to slamTop-right →
+          // jog in to tail right → up to tailTop-right → tailTop-left →
+          // down to slamTop-left → close. Use one moveTo + lineTos so the
+          // sub-path has no internal closePath seam.
+          bodyPath.moveTo(slamMinX, slamBotY);
+          bodyPath.lineTo(slamMaxX, slamBotY);
+          bodyPath.lineTo(slamMaxX, slamTopY);
+          bodyPath.lineTo(tailMaxX, slamTopY);
+          bodyPath.lineTo(tailMaxX, tailTopY);
+          bodyPath.lineTo(tailMinX, tailTopY);
+          bodyPath.lineTo(tailMinX, slamTopY);
+          bodyPath.lineTo(slamMinX, slamTopY);
+          bodyPath.closePath();
+        } else {
+          bodyPath.rect(slamMinX, slamTopY, slamMaxX - slamMinX, SLAM_BODY_H);
         }
       }
 
@@ -646,7 +683,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
 
       // Fill body
-      const fillAlpha = isHit ? 0.45 : 0.25;
+      const fillAlpha = isHit ? 0.55 : 0.32;
       ctx.globalAlpha = fillAlpha;
       ctx.fillStyle = color;
       ctx.fill(bodyPath);
