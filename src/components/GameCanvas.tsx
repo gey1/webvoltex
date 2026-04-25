@@ -975,23 +975,78 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const { path } = laserBodyPaths[li];
         ctx.save();
         ctx.clip(path);
-        // Soft translucent white tint — preserves laser color underneath, just
-        // brightens the overlap region. Normal blend (no overlay) avoids the
-        // jarring black/white flash on dense overlaps.
         ctx.globalCompositeOperation = 'source-over';
         ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
         ctx.shadowBlur = 0;
-        // Notes ∩ laser
         for (const r of noteRects) ctx.fillRect(r.x, r.y, r.w, r.h);
-        // Other lasers ∩ this laser — only DIFFERENT color counts (same color
-        // overlapping itself should not flash white; that produced the dark
-        // band artifact).
         for (let lj = 0; lj < laserBodyPaths.length; lj++) {
           if (lj === li) continue;
           if (laserBodyPaths[lj].side === laserBodyPaths[li].side) continue;
           ctx.fill(laserBodyPaths[lj].path);
         }
         ctx.restore();
+      }
+      ctx.restore();
+
+      // Brighten the GLOW at laser/laser intersections too — re-stroke each
+      // laser with white, clipped to union of opposite-side bodies. shadowBlur
+      // makes the surrounding glow halo pick up the white tint.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, HW_W, JUDGE_Y);
+      ctx.clip();
+      for (let li = 0; li < laserBodyPaths.length; li++) {
+        const me = laserBodyPaths[li];
+        const others = laserBodyPaths.filter(l => l.side !== me.side);
+        if (others.length === 0) continue;
+        const clipPath = new Path2D();
+        for (const o of others) clipPath.addPath(o.path);
+        ctx.save();
+        ctx.clip(clipPath);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.shadowColor = '#FFFFFF';
+        ctx.shadowBlur = 18;
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.35;
+        ctx.stroke(me.path);
+        ctx.shadowBlur = 0;
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // ── Deferred slam lead-in arrows (on TOP of everything for visibility) ──
+    if (slamArrows.length > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, HW_W, JUDGE_Y);
+      ctx.clip();
+      for (const a of slamArrows) {
+        const gap = 14, arrH = 28, arrW = 32, shaftW = 10, shaftLen = 18;
+        const tipY = a.y + gap;
+        const baseY = tipY + arrH;
+        const shaftBottomY = baseY + shaftLen;
+        const arrowPath = new Path2D();
+        arrowPath.moveTo(a.x, tipY);
+        arrowPath.lineTo(a.x - arrW / 2, baseY);
+        arrowPath.lineTo(a.x - shaftW / 2, baseY);
+        arrowPath.lineTo(a.x - shaftW / 2, shaftBottomY);
+        arrowPath.lineTo(a.x + shaftW / 2, shaftBottomY);
+        arrowPath.lineTo(a.x + shaftW / 2, baseY);
+        arrowPath.lineTo(a.x + arrW / 2, baseY);
+        arrowPath.closePath();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = a.color;
+        ctx.shadowColor = a.color;
+        ctx.shadowBlur = 18;
+        ctx.fill(arrowPath);
+        // White outline for guaranteed contrast against lasers
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 0.95;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 1.5;
+        ctx.stroke(arrowPath);
       }
       ctx.restore();
     }
