@@ -685,58 +685,52 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
       }
 
-      // Fill body
+      // Body fill is DEFERRED — we union all same-side bodies onto an offscreen
+      // layer at full opacity, then composite each side once at fillAlpha. This
+      // prevents alpha doubling where a laser overlaps itself (the visible
+      // dark band artifact when same-color lasers intersect).
       const fillAlpha = isHit ? 0.55 : 0.32;
-      ctx.globalAlpha = fillAlpha;
-      ctx.fillStyle = color;
-      ctx.fill(bodyPath);
 
-      // Save body path. Stroke (glow + outline) is deferred to a second pass
-      // so we can mask out borders that fall INSIDE another same-color laser
-      // body — prevents internal seams when a laser overlaps itself.
+      // Save body path. Stroke (glow + outline) is also deferred.
       laserBodyPaths.push({ path: bodyPath, side: laser.side, color, isHit, fillAlpha });
 
-      // (Center line strokes removed per design — laser is now defined by its
-      // filled body + pulsing outline. Slam start/lead-in arrow kept below.)
-
-      // (Slam direction arrow removed — USC does not draw an end-arrow on slams)
-
       // --- Detached lead-in indicator below laser start (always points up) ---
+      // Defer drawing so arrows render on TOP of laser bodies/glow/highlights.
       const headPt = laser.points[0];
       const headY = yFor(headPt.time);
       if (headY > 0 && headY < HW_H && headPt.time > currentTime) {
-        ctx.save();
-        ctx.globalAlpha = 0.95;
-        ctx.fillStyle = color;
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 16;
-
-        const anchorX = laserToX(headPt.value, wide);
-        const anchorY = headY;
-
-        const gap = 14;
-        const arrH = 28;
-        const arrW = 32;
-        const shaftW = 10;
-        const shaftLen = 18;
-        const tipY = anchorY + gap;
-        const baseY = tipY + arrH;
-        const shaftBottomY = baseY + shaftLen;
-
-        ctx.beginPath();
-        ctx.moveTo(anchorX, tipY);
-        ctx.lineTo(anchorX - arrW / 2, baseY);
-        ctx.lineTo(anchorX - shaftW / 2, baseY);
-        ctx.lineTo(anchorX - shaftW / 2, shaftBottomY);
-        ctx.lineTo(anchorX + shaftW / 2, shaftBottomY);
-        ctx.lineTo(anchorX + shaftW / 2, baseY);
-        ctx.lineTo(anchorX + arrW / 2, baseY);
-        ctx.closePath();
-        ctx.fill();
-        ctx.restore();
+        slamArrows.push({ x: laserToX(headPt.value, wide), y: headY, color });
       }
 
       ctx.globalAlpha = 1;
+    }
+
+    // ── Per-side body fill pass (union, no alpha doubling) ──
+    if (laserBodyPaths.length > 0) {
+      const bodyOff = (renderHighway as any)._bodyLayer ||
+        ((renderHighway as any)._bodyLayer = document.createElement('canvas'));
+      if (bodyOff.width !== HW_W || bodyOff.height !== HW_H) {
+        bodyOff.width = HW_W; bodyOff.height = HW_H;
+      }
+      const bctx = bodyOff.getContext('2d')!;
+      for (let side = 0; side < 2; side++) {
+        const sideLasers = laserBodyPaths.filter(l => l.side === side);
+        if (sideLasers.length === 0) continue;
+        // Use the brightest fillAlpha among this side's lasers (so a hit laser
+        // still appears brighter than an unhit one).
+        let maxAlpha = 0;
+        let sideColor = sideLasers[0].color;
+        for (const l of sideLasers) { if (l.fillAlpha > maxAlpha) { maxAlpha = l.fillAlpha; sideColor = l.color; } }
+        bctx.clearRect(0, 0, HW_W, HW_H);
+        bctx.globalCompositeOperation = 'source-over';
+        bctx.globalAlpha = 1;
+        bctx.fillStyle = sideColor;
+        for (const { path } of sideLasers) bctx.fill(path);
+        ctx.save();
+        ctx.globalAlpha = maxAlpha;
+        ctx.drawImage(bodyOff, 0, 0);
+        ctx.restore();
+      }
     }
 
     // ── Laser border / glow pass ──
