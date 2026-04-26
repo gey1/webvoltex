@@ -986,7 +986,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           if (y < -20 || y > JUDGE_Y) continue;
           // FX chip is taller than BT chip
           const isFx = note.lane >= 4;
-          const h = isFx ? 12 : 8;
+          const h = isFx ? 14 : 10;
           noteRects.push({ x, y: y - h / 2, w, h });
         }
       }
