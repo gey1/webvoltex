@@ -1471,8 +1471,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     }
 
     // Camera transform
-    const camState = getCameraState(cameraEventsRef.current, visualTime, cameraGroupedRef.current || undefined);
-    
+    const rawCamState = getCameraState(cameraEventsRef.current, visualTime, cameraGroupedRef.current || undefined);
+
     // Update laser-induced roll using target positions (USC style)
     const laserState = laserStateRef.current;
     const renderNow = performance.now();
@@ -1486,7 +1486,25 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       laserState.targetPositions,
       renderDt
     );
-    
+
+    // Smooth instant ksh camera cues (zoom_top / zoom_bottom snaps) so the
+    // perspective transitions like USC instead of jumping in one frame.
+    // Events that already specify an explicit duration in the chart are
+    // interpolated upstream, so this layer only adds easing on top.
+    const CAM_FOLLOW_RATE = 8; // higher = snappier follow (USC ~6-10)
+    if (smoothedCamRef.current === null) {
+      smoothedCamRef.current = { zoomTop: rawCamState.zoomTop, zoomBottom: rawCamState.zoomBottom };
+    } else {
+      const a = 1 - Math.exp(-CAM_FOLLOW_RATE * renderDt);
+      smoothedCamRef.current.zoomTop += (rawCamState.zoomTop - smoothedCamRef.current.zoomTop) * a;
+      smoothedCamRef.current.zoomBottom += (rawCamState.zoomBottom - smoothedCamRef.current.zoomBottom) * a;
+    }
+    const camState = {
+      ...rawCamState,
+      zoomTop: smoothedCamRef.current.zoomTop,
+      zoomBottom: smoothedCamRef.current.zoomBottom,
+    };
+
     const slamSum = laserRollRef.current.slamRoll[0] + laserRollRef.current.slamRoll[1];
     const camTransform = cameraToTransform(camState, Math.max(-1, Math.min(1, laserRollRef.current.currentRoll + slamSum)));
     if (containerRef.current) {
