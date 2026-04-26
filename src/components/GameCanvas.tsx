@@ -1075,14 +1075,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.restore();
     }
 
-    // FX hold indicators at judgement line
+    // FX hold indicators at judgement line — only show a glowing bar at the
+    // judge line itself. Avoid filling the full lane height (it visibly
+    // persisted past the long's end and made the lane look constantly
+    // highlighted while held).
     for (let fxIdx = 0; fxIdx < 2; fxIdx++) {
       if (fxHeld[fxIdx]) {
         const lane = fxIdx + 4;
         const lx = getLaneX(lane), lw = getLaneW(lane);
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 140, 30, 0.12)';
-        ctx.fillRect(lx, 0, lw, JUDGE_Y);
         ctx.shadowColor = '#FFAA44';
         ctx.shadowBlur = 12;
         ctx.fillStyle = '#FF8833';
