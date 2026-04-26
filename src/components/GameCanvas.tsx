@@ -413,8 +413,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         // Measure line
         const yM = yFor(bStart);
         if (yM >= -2 && yM <= HW_H) {
-          ctx.strokeStyle = 'rgba(200, 200, 255, 0.5)';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(200, 200, 255, 0.55)';
+          ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.moveTo(TRACK_X, yM);
           ctx.lineTo(TRACK_X + TRACK_W, yM);
