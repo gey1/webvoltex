@@ -214,16 +214,15 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-// Per-side slam roll with inertia: ramps up to target offset, holds briefly,
-// then eases back to 0. Tracked per laser side so opposing slams both register.
+// Laser roll with USC-style per-side m_slamRoll: brief flat offset added on top
+// of the smoothly-following base roll. Held for SLAM_DURATION then snapped to 0.
+// Tracked per laser side so opposing slams (left+right) don't cancel out.
 export interface LaserRollState {
-  currentRoll: number;                // smoothed base roll following targetRoll
-  targetRoll: number;                 // base target derived from laser cursors (no slam)
-  slamRoll: [number, number];         // current per-side slam offset (animated)
-  slamTarget: [number, number];       // target offset the slam is easing toward
-  slamPhase: ('rise' | 'hold' | 'fall' | 'idle')[]; // animation phase per side
-  slamPhaseTimer: [number, number];   // seconds remaining in current phase
-  prevSideTarget: [number, number];   // last per-side contribution for slam detection
+  currentRoll: number;
+  targetRoll: number;
+  slamRoll: [number, number];
+  slamTimer: [number, number];
+  prevSideTarget: [number, number];
 }
 
 export function createLaserRollState(): LaserRollState {
@@ -231,20 +230,14 @@ export function createLaserRollState(): LaserRollState {
     currentRoll: 0,
     targetRoll: 0,
     slamRoll: [0, 0],
-    slamTarget: [0, 0],
-    slamPhase: ['idle', 'idle'],
-    slamPhaseTimer: [0, 0],
+    slamTimer: [0, 0],
     prevSideTarget: [0, 0],
   };
 }
 
-const SLAM_THRESHOLD = 0.10;     // per-side jump magnitude to register as slam
-const SLAM_RISE_S = 0.07;        // time to ramp into slam offset (inertia-in)
-const SLAM_HOLD_S = 0.06;        // time to hold at peak
-const SLAM_FALL_S = 0.22;        // time to ease back to 0 (momentum-out)
-const FOLLOW_RATE = 12;          // base roll catch-up rate
-
-function easeOutCubic(t: number) { return 1 - Math.pow(1 - t, 3); }
+const SLAM_DURATION_S = 0.10;
+const SLAM_THRESHOLD = 0.10;
+const FOLLOW_RATE = 12;
 
 export function updateLaserRoll(
   rollState: LaserRollState,
@@ -262,52 +255,17 @@ export function updateLaserRoll(
   }
 
   const slamRoll: [number, number] = [rollState.slamRoll[0], rollState.slamRoll[1]];
-  const slamTarget: [number, number] = [rollState.slamTarget[0], rollState.slamTarget[1]];
-  const slamPhase = [...rollState.slamPhase] as ('rise' | 'hold' | 'fall' | 'idle')[];
-  const slamPhaseTimer: [number, number] = [rollState.slamPhaseTimer[0], rollState.slamPhaseTimer[1]];
-
+  const slamTimer: [number, number] = [rollState.slamTimer[0], rollState.slamTimer[1]];
   for (let s = 0; s < 2; s++) {
     const jump = sideTarget[s] - rollState.prevSideTarget[s];
     if (Math.abs(jump) > SLAM_THRESHOLD) {
-      // New slam — set target offset (stack with current if same direction)
-      const newTarget = jump;
-      if (Math.sign(newTarget) === Math.sign(slamTarget[s]) && slamTarget[s] !== 0) {
-        slamTarget[s] = Math.sign(newTarget) * Math.max(Math.abs(newTarget), Math.abs(slamTarget[s]));
-      } else {
-        slamTarget[s] = newTarget;
-      }
-      slamPhase[s] = 'rise';
-      slamPhaseTimer[s] = SLAM_RISE_S;
-    }
-
-    // Advance phase animation
-    if (slamPhase[s] !== 'idle') {
-      slamPhaseTimer[s] -= dtSec;
-      if (slamPhase[s] === 'rise') {
-        const elapsed = SLAM_RISE_S - Math.max(0, slamPhaseTimer[s]);
-        const t = Math.min(1, elapsed / SLAM_RISE_S);
-        slamRoll[s] = slamTarget[s] * easeOutCubic(t);
-        if (slamPhaseTimer[s] <= 0) {
-          slamRoll[s] = slamTarget[s];
-          slamPhase[s] = 'hold';
-          slamPhaseTimer[s] = SLAM_HOLD_S;
-        }
-      } else if (slamPhase[s] === 'hold') {
-        slamRoll[s] = slamTarget[s];
-        if (slamPhaseTimer[s] <= 0) {
-          slamPhase[s] = 'fall';
-          slamPhaseTimer[s] = SLAM_FALL_S;
-        }
-      } else if (slamPhase[s] === 'fall') {
-        const elapsed = SLAM_FALL_S - Math.max(0, slamPhaseTimer[s]);
-        const t = Math.min(1, elapsed / SLAM_FALL_S);
-        slamRoll[s] = slamTarget[s] * (1 - easeInOutCubic(t));
-        if (slamPhaseTimer[s] <= 0) {
-          slamRoll[s] = 0;
-          slamTarget[s] = 0;
-          slamPhase[s] = 'idle';
-          slamPhaseTimer[s] = 0;
-        }
+      slamRoll[s] = jump;
+      slamTimer[s] = SLAM_DURATION_S;
+    } else if (slamTimer[s] > 0) {
+      slamTimer[s] -= dtSec;
+      if (slamTimer[s] <= 0) {
+        slamTimer[s] = 0;
+        slamRoll[s] = 0;
       }
     }
   }
@@ -320,9 +278,7 @@ export function updateLaserRoll(
     currentRoll,
     targetRoll: baseTarget,
     slamRoll,
-    slamTarget,
-    slamPhase,
-    slamPhaseTimer,
+    slamTimer,
     prevSideTarget: sideTarget,
   };
 }
