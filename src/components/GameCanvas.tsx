@@ -561,24 +561,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             const slamA = laser.points[i];
             const yASlam = yFor(slamA.time);
             const slamTopY = yASlam - SLAM_BODY_H / 2;
-            const last = currentRun.pts[currentRun.pts.length - 1];
-            // Project from previous run point through `last` up to slamTopY.
-            if (currentRun.pts.length >= 2) {
-              const prev = currentRun.pts[currentRun.pts.length - 2];
-              const dy = last.y - prev.y;
-              if (Math.abs(dy) > 0.0001) {
-                const t = (slamTopY - prev.y) / dy;
-                // Allow extrapolation beyond t=1 so we reach slamTopY even
-                // when the last segment was short. Clamp to a sane range.
-                const tc = Math.max(0, Math.min(2, t));
-                last.x = prev.x + (last.x - prev.x) * tc;
-                last.y = slamTopY;
-              } else {
-                last.y = slamTopY;
-              }
-            } else {
-              last.y = slamTopY;
-            }
+            const slamStartX = laserToX(slamA.value, wide);
+            // Append a vertical extension up to the slam's top edge at the
+            // slam's START x. This keeps the sweep horizontally aligned with
+            // where the slam bar begins (no extrapolated x-offset that caused
+            // the previous overlap artifact), and makes the sweep top edge
+            // coincide with the slam bar boundary so no internal seam shows.
+            currentRun.pts.push({ x: slamStartX, y: slamTopY });
           }
           currentRun = null; // slam breaks the sweep
           continue;
