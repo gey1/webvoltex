@@ -917,7 +917,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.fillStyle = '#FF7722';
       ctx.shadowColor = '#FF9944';
       ctx.shadowBlur = 8;
-      ctx.fillRect(x, y - 6, w, 12);
+      ctx.fillRect(x, y - 7, w, 14);
       ctx.shadowBlur = 0;
     }
 
@@ -954,7 +954,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.fillStyle = '#E8F0FF';
         ctx.shadowColor = '#5588FF';
         ctx.shadowBlur = 6;
-        ctx.fillRect(x, y - 4, w, 8);
+        ctx.fillRect(x, y - 5, w, 10);
         ctx.shadowBlur = 0;
       }
     }
@@ -986,7 +986,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           if (y < -20 || y > JUDGE_Y) continue;
           // FX chip is taller than BT chip
           const isFx = note.lane >= 4;
-          const h = isFx ? 12 : 8;
+          const h = isFx ? 14 : 10;
           noteRects.push({ x, y: y - h / 2, w, h });
         }
       }
@@ -1484,7 +1484,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       renderDt
     );
     
-    const camTransform = cameraToTransform(camState, laserRollRef.current.currentRoll + laserRollRef.current.slamRoll);
+    const slamSum = laserRollRef.current.slamRoll[0] + laserRollRef.current.slamRoll[1];
+    const camTransform = cameraToTransform(camState, Math.max(-1, Math.min(1, laserRollRef.current.currentRoll + slamSum)));
     if (containerRef.current) {
       // Scale perspective with viewport scale to maintain consistent 3D appearance
       const scaledPerspective = camTransform.perspective / Math.max(scale, 0.5);
