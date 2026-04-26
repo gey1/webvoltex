@@ -55,6 +55,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const cameraEventsRef = useRef<CameraEvent[]>([]);
   const cameraGroupedRef = useRef<EventsByType | null>(null);
   const laserRollRef = useRef<LaserRollState>(createLaserRollState());
+  // Smoothed camera state — eases toward the chart's raw target each frame so
+  // instant ksh camera cues (zoom_top / zoom_bottom snaps) animate in like USC.
+  const smoothedCamRef = useRef<{ zoomTop: number; zoomBottom: number } | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null);
   // Audio preload progress 0-1 (or null when no audio / already started).
   const [preloadProgress, setPreloadProgress] = useState<number | null>(0);
