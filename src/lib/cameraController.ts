@@ -214,18 +214,31 @@ function easeInOutCubic(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 }
 
-// Laser roll with USC-style m_slamRoll: instantaneous offset that decays linearly,
-// added on top of the smoothly-following base roll.
+// Laser roll with USC-style per-side m_slamRoll: brief flat offset added on top
+// of the smoothly-following base roll. Held for SLAM_DURATION then snapped to 0.
+// Tracked per laser side so opposing slams (left+right) don't cancel out.
 export interface LaserRollState {
-  currentRoll: number;     // smoothed base roll following targetRoll
-  targetRoll: number;      // current target derived from laser cursors
-  slamRoll: number;        // extra impulse offset from slams, decays to 0
-  slamDecayRate: number;   // units per second to subtract from |slamRoll|
+  currentRoll: number;            // smoothed base roll following targetRoll
+  targetRoll: number;             // current target derived from laser cursors (no slam)
+  slamRoll: [number, number];     // per-side slam offset
+  slamTimer: [number, number];    // seconds remaining for each side's slam
+  prevSideTarget: [number, number]; // last per-side contribution for slam detection
 }
 
 export function createLaserRollState(): LaserRollState {
-  return { currentRoll: 0, targetRoll: 0, slamRoll: 0, slamDecayRate: 0 };
+  return {
+    currentRoll: 0,
+    targetRoll: 0,
+    slamRoll: [0, 0],
+    slamTimer: [0, 0],
+    prevSideTarget: [0, 0],
+  };
 }
+
+// USC: m_slamDuration ≈ 0.1s, slam roll added to target then clamped to ±1.
+const SLAM_DURATION_S = 0.10;
+const SLAM_THRESHOLD = 0.10; // per-side jump magnitude to register as slam
+const FOLLOW_RATE = 12;       // base roll catch-up rate
 
 export function updateLaserRoll(
   rollState: LaserRollState,
@@ -233,54 +246,47 @@ export function updateLaserRoll(
   laserTargets: [number | null, number | null],
   dt: number
 ): LaserRollState {
-  let targetRoll = 0;
-
-  if (laserActive[0] && laserTargets[0] !== null) {
-    targetRoll += (laserTargets[0] - 0.5);
-  }
-  if (laserActive[1] && laserTargets[1] !== null) {
-    targetRoll += (laserTargets[1] - 0.5);
-  }
-  targetRoll = Math.max(-1, Math.min(1, targetRoll));
-
-  const prevTarget = rollState.targetRoll;
-  const targetJump = targetRoll - prevTarget;
-  const isSlam = Math.abs(targetJump) > 0.10;
-
-  // Smoothly follow target (exponential approach) — no spring, no oscillation.
-  const FOLLOW_RATE = 14; // higher = snappier base roll
   const dtSec = Math.min(0.05, dt);
+
+  const sideTarget: [number, number] = [0, 0];
+  for (let s = 0; s < 2; s++) {
+    if (laserActive[s] && laserTargets[s] !== null) {
+      sideTarget[s] = (laserTargets[s] as number) - 0.5;
+    }
+  }
+
+  // Per-side slam detection — independent so opposing slams both register.
+  const slamRoll: [number, number] = [rollState.slamRoll[0], rollState.slamRoll[1]];
+  const slamTimer: [number, number] = [rollState.slamTimer[0], rollState.slamTimer[1]];
+  for (let s = 0; s < 2; s++) {
+    const jump = sideTarget[s] - rollState.prevSideTarget[s];
+    if (Math.abs(jump) > SLAM_THRESHOLD) {
+      // USC: slam amount IS the laser delta itself (no extra gain).
+      slamRoll[s] = jump;
+      slamTimer[s] = SLAM_DURATION_S;
+    } else if (slamTimer[s] > 0) {
+      slamTimer[s] -= dtSec;
+      if (slamTimer[s] <= 0) {
+        slamTimer[s] = 0;
+        slamRoll[s] = 0; // USC zeroes after duration (no linear decay → no snap-back feel)
+      }
+    }
+  }
+
+  // Base target = sum of side contributions, clamped (USC style)
+  const baseTarget = Math.max(-1, Math.min(1, sideTarget[0] + sideTarget[1]));
+
+  // Smoothly follow base target (exponential approach)
   const followAlpha = 1 - Math.exp(-FOLLOW_RATE * dtSec);
-  const currentRoll = rollState.currentRoll + (targetRoll - rollState.currentRoll) * followAlpha;
+  const currentRoll = rollState.currentRoll + (baseTarget - rollState.currentRoll) * followAlpha;
 
-  // Slam impulse: set slamRoll directly to a fraction of jump, decay linearly over ~250ms.
-  let slamRoll = rollState.slamRoll;
-  let slamDecayRate = rollState.slamDecayRate;
-  if (isSlam) {
-    const SLAM_GAIN = 1.4;          // multiplier on jump magnitude
-    const SLAM_DURATION_S = 0.28;   // time to fully decay
-    const impulse = targetJump * SLAM_GAIN;
-    // Stack with existing slam if same direction, otherwise replace
-    if (Math.sign(impulse) === Math.sign(slamRoll) && slamRoll !== 0) {
-      slamRoll = Math.sign(impulse) * Math.max(Math.abs(impulse), Math.abs(slamRoll));
-    } else {
-      slamRoll = impulse;
-    }
-    slamDecayRate = Math.abs(slamRoll) / SLAM_DURATION_S;
-  }
-
-  // Decay slam toward 0
-  if (slamRoll !== 0) {
-    const decay = slamDecayRate * dtSec;
-    if (Math.abs(slamRoll) <= decay) {
-      slamRoll = 0;
-      slamDecayRate = 0;
-    } else {
-      slamRoll -= Math.sign(slamRoll) * decay;
-    }
-  }
-
-  return { currentRoll, targetRoll, slamRoll, slamDecayRate };
+  return {
+    currentRoll,
+    targetRoll: baseTarget,
+    slamRoll,
+    slamTimer,
+    prevSideTarget: sideTarget,
+  };
 }
 
 // Convert camera state + laser roll to CSS transform
