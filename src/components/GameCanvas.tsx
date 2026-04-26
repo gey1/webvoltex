@@ -413,8 +413,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         // Measure line
         const yM = yFor(bStart);
         if (yM >= -2 && yM <= HW_H) {
-          ctx.strokeStyle = 'rgba(200, 200, 255, 0.5)';
-          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(200, 200, 255, 0.55)';
+          ctx.lineWidth = 3;
           ctx.beginPath();
           ctx.moveTo(TRACK_X, yM);
           ctx.lineTo(TRACK_X + TRACK_W, yM);
@@ -561,24 +561,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
             const slamA = laser.points[i];
             const yASlam = yFor(slamA.time);
             const slamTopY = yASlam - SLAM_BODY_H / 2;
-            const last = currentRun.pts[currentRun.pts.length - 1];
-            // Project from previous run point through `last` up to slamTopY.
-            if (currentRun.pts.length >= 2) {
-              const prev = currentRun.pts[currentRun.pts.length - 2];
-              const dy = last.y - prev.y;
-              if (Math.abs(dy) > 0.0001) {
-                const t = (slamTopY - prev.y) / dy;
-                // Allow extrapolation beyond t=1 so we reach slamTopY even
-                // when the last segment was short. Clamp to a sane range.
-                const tc = Math.max(0, Math.min(2, t));
-                last.x = prev.x + (last.x - prev.x) * tc;
-                last.y = slamTopY;
-              } else {
-                last.y = slamTopY;
-              }
-            } else {
-              last.y = slamTopY;
-            }
+            const slamStartX = laserToX(slamA.value, wide);
+            // Append a vertical extension up to the slam's top edge at the
+            // slam's START x. This keeps the sweep horizontally aligned with
+            // where the slam bar begins (no extrapolated x-offset that caused
+            // the previous overlap artifact), and makes the sweep top edge
+            // coincide with the slam bar boundary so no internal seam shows.
+            currentRun.pts.push({ x: slamStartX, y: slamTopY });
           }
           currentRun = null; // slam breaks the sweep
           continue;
@@ -859,7 +848,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
     }
 
-    // Pass 1: FX LONGS only (lanes 4-5, duration > 0) — under BT longs
+    // Pass 1: FX LONGS (lanes 4-5, duration > 0) — bottom-most so BT renders on top
     for (let i = 0; i < chart.notes.length; i++) {
       const note = chart.notes[i];
       if (note.lane < 4) continue;
@@ -880,11 +869,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
         const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
 
+        // Held FX longs are slightly dimmer than before so overlapping BT chips
+        // remain readable on top.
         const fxGrad = ctx.createLinearGradient(x, 0, x + w, 0);
         if (isHeld) {
-          fxGrad.addColorStop(0, 'rgba(255, 160, 40, 0.7)');
-          fxGrad.addColorStop(0.5, 'rgba(255, 200, 80, 0.85)');
-          fxGrad.addColorStop(1, 'rgba(255, 160, 40, 0.7)');
+          fxGrad.addColorStop(0, 'rgba(255, 140, 30, 0.5)');
+          fxGrad.addColorStop(0.5, 'rgba(255, 175, 60, 0.62)');
+          fxGrad.addColorStop(1, 'rgba(255, 140, 30, 0.5)');
         } else {
           fxGrad.addColorStop(0, 'rgba(255, 120, 0, 0.45)');
           fxGrad.addColorStop(0.5, 'rgba(255, 160, 40, 0.55)');
@@ -892,15 +883,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
         ctx.fillStyle = fxGrad;
         ctx.fillRect(x - 1, cTop, w + 2, cBot - cTop);
-        ctx.strokeStyle = isHeld ? 'rgba(255, 200, 80, 1.0)' : 'rgba(255, 140, 40, 0.8)';
-        ctx.lineWidth = isHeld ? 3 : 2;
+        ctx.strokeStyle = isHeld ? 'rgba(255, 185, 70, 0.85)' : 'rgba(255, 140, 40, 0.8)';
+        ctx.lineWidth = isHeld ? 2.5 : 2;
         ctx.strokeRect(x - 1, cTop, w + 2, cBot - cTop);
         if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = '#FF8833'; ctx.fillRect(x - 1, yTop, w + 2, 6); }
         if (isHeld) {
           ctx.save();
           ctx.shadowColor = '#FFAA44';
-          ctx.shadowBlur = 16;
-          ctx.fillStyle = 'rgba(255, 180, 60, 0.3)';
+          ctx.shadowBlur = 12;
+          ctx.fillStyle = 'rgba(255, 175, 55, 0.18)';
           ctx.fillRect(x - 1, cTop, w + 2, cBot - cTop);
           ctx.restore();
         } else {
@@ -910,7 +901,27 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
     }
 
-    // Pass 2: BT notes (lanes 0-3) on top
+    // Pass 2: FX CHIPS (lanes 4-5, duration === 0) — above FX longs but below BT
+    for (let i = 0; i < chart.notes.length; i++) {
+      const note = chart.notes[i];
+      if (note.lane < 4) continue;
+      if (note.duration > 0) continue;
+      if (state.noteStates.has(i)) continue;
+      if (note.time < currentTime - 200) continue;
+      if (note.time > currentTime + VISIBLE_MS) continue;
+
+      const x = getLaneX(note.lane);
+      const w = getLaneW(note.lane);
+      const y = yFor(note.time);
+      if (y < -20 || y > JUDGE_Y) continue;
+      ctx.fillStyle = '#FF7722';
+      ctx.shadowColor = '#FF9944';
+      ctx.shadowBlur = 8;
+      ctx.fillRect(x, y - 6, w, 12);
+      ctx.shadowBlur = 0;
+    }
+
+    // Pass 3: BT notes (lanes 0-3) — TOP so BT chips remain readable over FX
     for (let i = 0; i < chart.notes.length; i++) {
       const note = chart.notes[i];
       if (note.lane >= 4) continue;
@@ -946,26 +957,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.fillRect(x, y - 4, w, 8);
         ctx.shadowBlur = 0;
       }
-    }
-
-    // Pass 3: FX CHIPS (lanes 4-5, duration === 0) — on top of BT longs
-    for (let i = 0; i < chart.notes.length; i++) {
-      const note = chart.notes[i];
-      if (note.lane < 4) continue;
-      if (note.duration > 0) continue;
-      if (state.noteStates.has(i)) continue;
-      if (note.time < currentTime - 200) continue;
-      if (note.time > currentTime + VISIBLE_MS) continue;
-
-      const x = getLaneX(note.lane);
-      const w = getLaneW(note.lane);
-      const y = yFor(note.time);
-      if (y < -20 || y > JUDGE_Y) continue;
-      ctx.fillStyle = '#FF7722';
-      ctx.shadowColor = '#FF9944';
-      ctx.shadowBlur = 8;
-      ctx.fillRect(x, y - 6, w, 12);
-      ctx.shadowBlur = 0;
     }
 
     // ── Intersection highlight pass ──
@@ -1086,14 +1077,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.restore();
     }
 
-    // FX hold indicators at judgement line
+    // FX hold indicators at judgement line — only show a glowing bar at the
+    // judge line itself. Avoid filling the full lane height (it visibly
+    // persisted past the long's end and made the lane look constantly
+    // highlighted while held).
     for (let fxIdx = 0; fxIdx < 2; fxIdx++) {
       if (fxHeld[fxIdx]) {
         const lane = fxIdx + 4;
         const lx = getLaneX(lane), lw = getLaneW(lane);
         ctx.save();
-        ctx.fillStyle = 'rgba(255, 140, 30, 0.12)';
-        ctx.fillRect(lx, 0, lw, JUDGE_Y);
         ctx.shadowColor = '#FFAA44';
         ctx.shadowBlur = 12;
         ctx.fillStyle = '#FF8833';
