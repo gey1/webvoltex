@@ -1495,7 +1495,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     // perspective transitions like USC instead of jumping in one frame.
     // Events that already specify an explicit duration in the chart are
     // interpolated upstream, so this layer only adds easing on top.
-    const CAM_FOLLOW_RATE = 8; // higher = snappier follow (USC ~6-10)
+    // Lower = more visibly smoothed transitions on instant ksh cues.
+    // ~5 gives a ~200ms ease that mirrors USC's perspective shift feel.
+    const CAM_FOLLOW_RATE = 5;
     if (smoothedCamRef.current === null) {
       smoothedCamRef.current = { zoomTop: rawCamState.zoomTop, zoomBottom: rawCamState.zoomBottom };
     } else {
