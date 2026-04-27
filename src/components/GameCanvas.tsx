@@ -745,7 +745,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         bctx.globalCompositeOperation = 'source-over';
         bctx.globalAlpha = 1;
         bctx.fillStyle = sideColor;
-        for (const { path } of sideLasers) bctx.fill(path);
+        // Fill each sub-shape independently. Source-over at alpha=1 unions
+        // them without alpha doubling AND without nonzero-winding holes,
+        // because each sub-path is filled in isolation.
+        for (const { subPaths } of sideLasers) {
+          for (const sp of subPaths) bctx.fill(sp);
+        }
         ctx.save();
         ctx.globalAlpha = maxAlpha;
         ctx.drawImage(bodyOff, 0, 0);
