@@ -488,8 +488,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const pulse16 = Math.max(0, 1 - sixteenthFrac * 1.8); // 0..1, peaks at boundary
 
     // Per-laser body Path2D collected here so we can do a final intersection-
-    // highlight pass after notes are drawn. Each entry: { path, side }.
-    const laserBodyPaths: { path: Path2D; side: number; color: string; isHit: boolean; fillAlpha: number }[] = [];
+    // highlight pass after notes are drawn. `path` is the union path used for
+    // strokes/highlights; `subPaths` are the individual sub-shapes (sweep run,
+    // slam rect, tail nub, start cap) filled SEPARATELY on the body layer to
+    // avoid nonzero-winding holes when sub-shapes with opposite windings
+    // overlap (the dark/black artifact at slam↔sweep joins and self-overlaps).
+    const laserBodyPaths: { path: Path2D; subPaths: Path2D[]; side: number; color: string; isHit: boolean; fillAlpha: number }[] = [];
     // Slam lead-in arrows are deferred until AFTER the stroke / highlight passes
     // so they always render on top of laser bodies and overlapping geometry.
     const slamArrows: { x: number; y: number; color: string }[] = [];
