@@ -127,40 +127,31 @@ export function groupEventsByType(events: CameraEvent[]): EventsByType {
 }
 
 // Interpolate a single channel value at time `t` given sorted events for that channel.
-// USC behavior: each event sets a target value. Between two consecutive events,
-// the value linearly interpolates from the previous event's value to the next event's value.
-// If an event has an explicit duration, it interpolates over that duration instead.
+// USC behavior with smoothing handoff: events with an explicit `duration > 0` are
+// eased over that duration. Events with `duration == 0` (instant KSH cues) are
+// STEP interpolated — value snaps to the event's value at its time and is held
+// until the next event. Smoothing of these snaps is applied downstream by the
+// renderer (smoothedCamRef in GameCanvas), giving a USC-like transition instead
+// of a one-frame jump.
 function interpolateChannel(channelEvents: CameraEvent[], time: number): number {
   if (channelEvents.length === 0) return 0;
 
-  // Before the first event
   if (time < channelEvents[0].time) return 0;
 
-  // Find the two events surrounding `time`
   for (let i = 0; i < channelEvents.length; i++) {
     const curr = channelEvents[i];
     const next = i < channelEvents.length - 1 ? channelEvents[i + 1] : null;
 
     if (next === null || time < next.time) {
-      // We're at or past `curr`, before `next` (or no next)
       if (curr.duration > 0 && time < curr.time + curr.duration) {
-        // Event has explicit interpolation duration
         const prevValue = i > 0 ? channelEvents[i - 1].value : 0;
         const progress = (time - curr.time) / curr.duration;
         return lerp(prevValue, curr.value, easeInOutCubic(Math.min(1, Math.max(0, progress))));
       }
 
-      if (next === null) {
-        // Past last event — hold its value
-        return curr.value;
-      }
-
-      // Between curr and next: USC interpolates linearly between consecutive zoom points
-      // The value at curr.time is curr.value, at next.time is next.value
-      const dt = next.time - curr.time;
-      if (dt < 1) return curr.value;
-      const t = (time - curr.time) / dt;
-      return lerp(curr.value, next.value, Math.min(1, Math.max(0, t)));
+      // Hold curr.value (step). The smoothing layer in GameCanvas eases
+      // the transition from the previous held value to this one.
+      return curr.value;
     }
   }
 
