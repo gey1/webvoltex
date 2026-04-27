@@ -488,8 +488,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const pulse16 = Math.max(0, 1 - sixteenthFrac * 1.8); // 0..1, peaks at boundary
 
     // Per-laser body Path2D collected here so we can do a final intersection-
-    // highlight pass after notes are drawn. Each entry: { path, side }.
-    const laserBodyPaths: { path: Path2D; side: number; color: string; isHit: boolean; fillAlpha: number }[] = [];
+    // highlight pass after notes are drawn. `path` is the union path used for
+    // strokes/highlights; `subPaths` are the individual sub-shapes (sweep run,
+    // slam rect, tail nub, start cap) filled SEPARATELY on the body layer to
+    // avoid nonzero-winding holes when sub-shapes with opposite windings
+    // overlap (the dark/black artifact at slam↔sweep joins and self-overlaps).
+    const laserBodyPaths: { path: Path2D; subPaths: Path2D[]; side: number; color: string; isHit: boolean; fillAlpha: number }[] = [];
     // Slam lead-in arrows are deferred until AFTER the stroke / highlight passes
     // so they always render on top of laser bodies and overlapping geometry.
     const slamArrows: { x: number; y: number; color: string }[] = [];
@@ -603,20 +607,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         currentRun.pts.push({ x: xB, y: yB });
       }
 
-      // --- Build single Path2D combining all body geometry for this laser ---
-      // We accumulate sweep run polygons + slam rects + tail nubs + start cap
-      // into one path so we can: (1) fill once, (2) stroke a pulsing outline,
-      // (3) reuse for the intersection-highlight pass after notes are drawn.
+      // --- Build sub-paths separately (sweep / slam / tail / cap) ---
+      // Each is its own Path2D so we can fill them individually on the body
+      // layer. This avoids the "opposite winding holes" artifact that occurs
+      // when nonzero-rule fill encounters overlapping sub-shapes drawn with
+      // mismatched winding orders inside a single Path2D.
+      const subPaths: Path2D[] = [];
+      // Combined path is still built for the stroke pass and highlight pass,
+      // because outline rendering wants one continuous mask.
       const bodyPath = new Path2D();
+
+      const pushSub = (p: Path2D) => {
+        subPaths.push(p);
+        bodyPath.addPath(p);
+      };
 
       // Sweep run polygons
       for (const run of runs) {
         if (run.pts.length < 2) continue;
-        // Visibility: include the run if ANY point is in viewport OR any
-        // segment STRADDLES the viewport (one point above, one below). Pure
-        // "all points off-screen" was incorrectly culling long straight
-        // sweeps whose endpoints were both off-screen but whose body crossed
-        // the highway → laser appeared to vanish during sustained sections.
         let anyVisible = false;
         for (const p of run.pts) {
           if (p.y > -100 && p.y < HW_H + 100) { anyVisible = true; break; }
@@ -631,19 +639,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }
         if (!anyVisible) continue;
 
-        bodyPath.moveTo(run.pts[0].x + HW, run.pts[0].y);
+        const sweepP = new Path2D();
+        sweepP.moveTo(run.pts[0].x + HW, run.pts[0].y);
         for (let k = 1; k < run.pts.length; k++) {
-          bodyPath.lineTo(run.pts[k].x + HW, run.pts[k].y);
+          sweepP.lineTo(run.pts[k].x + HW, run.pts[k].y);
         }
         for (let k = run.pts.length - 1; k >= 0; k--) {
-          bodyPath.lineTo(run.pts[k].x - HW, run.pts[k].y);
+          sweepP.lineTo(run.pts[k].x - HW, run.pts[k].y);
         }
-        bodyPath.closePath();
+        sweepP.closePath();
+        pushSub(sweepP);
       }
 
-      // Slam bodies + tail nubs — merge into a single rect when a tail
-      // exists so the stroke pass doesn't draw an internal seam between the
-      // slam bar and its tail nub.
+      // Slam bodies + tail nubs
       for (let i = 0; i < N - 1; i++) {
         if (!segIsSlam[i]) continue;
         const a = laser.points[i], b = laser.points[i + 1];
@@ -656,7 +664,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         const slamTopY = yA - SLAM_BODY_H / 2;
         const slamBotY = yA + SLAM_BODY_H / 2;
 
-        // Determine tail extent (rises above slamTopY by tailLen)
         let tailLen = 0;
         const next = laser.points[i + 2];
         if (!next) {
@@ -670,28 +677,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           }
         }
 
+        const slamP = new Path2D();
         if (tailLen > 0) {
-          // Tail width matches slam end (xB), slam bar wider. Build a
-          // single closed polygon: slam rect + tail rect joined on top edge.
           const tailMinX = xB - HW;
           const tailMaxX = xB + HW;
           const tailTopY = slamTopY - tailLen;
-          // Compose as: bottom-left → bottom-right → up to slamTop-right →
-          // jog in to tail right → up to tailTop-right → tailTop-left →
-          // down to slamTop-left → close. Use one moveTo + lineTos so the
-          // sub-path has no internal closePath seam.
-          bodyPath.moveTo(slamMinX, slamBotY);
-          bodyPath.lineTo(slamMaxX, slamBotY);
-          bodyPath.lineTo(slamMaxX, slamTopY);
-          bodyPath.lineTo(tailMaxX, slamTopY);
-          bodyPath.lineTo(tailMaxX, tailTopY);
-          bodyPath.lineTo(tailMinX, tailTopY);
-          bodyPath.lineTo(tailMinX, slamTopY);
-          bodyPath.lineTo(slamMinX, slamTopY);
-          bodyPath.closePath();
+          slamP.moveTo(slamMinX, slamBotY);
+          slamP.lineTo(slamMaxX, slamBotY);
+          slamP.lineTo(slamMaxX, slamTopY);
+          slamP.lineTo(tailMaxX, slamTopY);
+          slamP.lineTo(tailMaxX, tailTopY);
+          slamP.lineTo(tailMinX, tailTopY);
+          slamP.lineTo(tailMinX, slamTopY);
+          slamP.lineTo(slamMinX, slamTopY);
+          slamP.closePath();
         } else {
-          bodyPath.rect(slamMinX, slamTopY, slamMaxX - slamMinX, SLAM_BODY_H);
+          slamP.rect(slamMinX, slamTopY, slamMaxX - slamMinX, SLAM_BODY_H);
         }
+        pushSub(slamP);
       }
 
       // Start cap
@@ -701,19 +704,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           const yStart = yFor(firstPt.time);
           if (yStart > -100 && yStart < HW_H + 100) {
             const xStart = laserToX(firstPt.value, wide);
-            bodyPath.rect(xStart - HW, yStart - 4, HW * 2, 8);
+            const capP = new Path2D();
+            capP.rect(xStart - HW, yStart - 4, HW * 2, 8);
+            pushSub(capP);
           }
         }
       }
 
-      // Body fill is DEFERRED — we union all same-side bodies onto an offscreen
-      // layer at full opacity, then composite each side once at fillAlpha. This
-      // prevents alpha doubling where a laser overlaps itself (the visible
-      // dark band artifact when same-color lasers intersect).
       const fillAlpha = isHit ? 0.55 : 0.32;
-
-      // Save body path. Stroke (glow + outline) is also deferred.
-      laserBodyPaths.push({ path: bodyPath, side: laser.side, color, isHit, fillAlpha });
+      laserBodyPaths.push({ path: bodyPath, subPaths, side: laser.side, color, isHit, fillAlpha });
 
       // --- Detached lead-in indicator below laser start (always points up) ---
       // Defer drawing so arrows render on TOP of laser bodies/glow/highlights.
@@ -746,7 +745,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         bctx.globalCompositeOperation = 'source-over';
         bctx.globalAlpha = 1;
         bctx.fillStyle = sideColor;
-        for (const { path } of sideLasers) bctx.fill(path);
+        // Fill each sub-shape independently. Source-over at alpha=1 unions
+        // them without alpha doubling AND without nonzero-winding holes,
+        // because each sub-path is filled in isolation.
+        for (const { subPaths } of sideLasers) {
+          for (const sp of subPaths) bctx.fill(sp);
+        }
         ctx.save();
         ctx.globalAlpha = maxAlpha;
         ctx.drawImage(bodyOff, 0, 0);
@@ -1491,7 +1495,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     // perspective transitions like USC instead of jumping in one frame.
     // Events that already specify an explicit duration in the chart are
     // interpolated upstream, so this layer only adds easing on top.
-    const CAM_FOLLOW_RATE = 8; // higher = snappier follow (USC ~6-10)
+    // Lower = more visibly smoothed transitions on instant ksh cues.
+    // ~5 gives a ~200ms ease that mirrors USC's perspective shift feel.
+    const CAM_FOLLOW_RATE = 5;
     if (smoothedCamRef.current === null) {
       smoothedCamRef.current = { zoomTop: rawCamState.zoomTop, zoomBottom: rawCamState.zoomBottom };
     } else {
