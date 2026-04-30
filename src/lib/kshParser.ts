@@ -53,7 +53,10 @@ function normalizeDifficulty(raw: string): string {
   const v = (raw || '').trim();
   if (!v) return 'NOV';
   // Numeric KSH index: 0=light, 1=challenge, 2=extended, 3=infinite
-  const numMap: Record<string, string> = { '0': 'NOV', '1': 'ADV', '2': 'EXH', '3': 'MXM', '4': 'MXM' };
+  // Numeric KSH index: 0=light, 1=challenge, 2=extended, 3=infinite (4th-tier).
+  // Don't blindly map "3" to MXM — the 4th slot can be any of MXM/INF/GRV/HVN/VVD;
+  // leave as INF and let filename hints (in SongSelect) override when available.
+  const numMap: Record<string, string> = { '0': 'NOV', '1': 'ADV', '2': 'EXH', '3': 'INF', '4': 'INF' };
   if (numMap[v]) return numMap[v];
   const u = v.toUpperCase();
   const nameMap: Record<string, string> = {
