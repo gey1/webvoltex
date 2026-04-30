@@ -10,9 +10,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import {
   CloudChart, CloudScore, SortField, SortDir, GroupMode,
-  getCloudChartsPage, getMyScores, saveChartToCloud, deleteCloudChart,
+  getCloudChartsPage, getCloudChartsIndex, getMyScores, saveChartToCloud, deleteCloudChart,
   parseCloudChart, parseCloudChartAsync, sortCloudCharts, getCloudChartAudio, getCloudChartFull,
-  getCloudChartKsh,
+  getCloudChartKsh, getCloudChartJacketUrl, getCloudChartThumb,
 } from '@/lib/cloudCharts';
 import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
