@@ -1119,7 +1119,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   }, [cloudCharts, cloudSearch, cloudScores, cloudSortField, cloudSortDir]);
 
   const cloudGroups = useMemo(() => groupCloudCharts(filteredCloudCharts), [filteredCloudCharts]);
-  const cloudTotalPages = Math.max(1, Math.ceil(cloudTotal / CLOUD_PAGE_SIZE));
+  // Pagination only applies when ungrouped — grouped views show every saved song.
+  const cloudGroupsPaged = useMemo(() => {
+    if (groupMode !== 'none') return cloudGroups;
+    const start = (cloudPage - 1) * CLOUD_PAGE_SIZE;
+    return cloudGroups.slice(start, start + CLOUD_PAGE_SIZE);
+  }, [cloudGroups, cloudPage, groupMode]);
+  const cloudTotalPages = groupMode === 'none' ? Math.max(1, Math.ceil(cloudGroups.length / CLOUD_PAGE_SIZE)) : 1;
 
   /**
    * Lazy radar labels for cloud groups. Initially empty; once a chart's ksh has
