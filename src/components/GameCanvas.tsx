@@ -284,8 +284,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // and BPM changes don't desync notes from audio.
   const timeToY = useCallback((noteTime: number, currentTime: number): number => {
     const settings = settingsRef.current;
-    const ps = practiceSettingsRef.current;
-    const constant = settings.laneSpeedType === 'CONSTANT' || (ps.enabled && ps.lockLaneSpeed);
+    const constant = settings.laneSpeedType === 'CONSTANT';
     if (constant) {
       return JUDGE_Y - (noteTime - currentTime) * 0.8 * settings.scrollSpeed;
     }
@@ -295,8 +294,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // Approximate pixels/ms at currentTime (used to compute VISIBLE_MS bound).
   const getApproxPxPerMs = useCallback((currentTime: number): number => {
     const settings = settingsRef.current;
-    const ps = practiceSettingsRef.current;
-    const constant = settings.laneSpeedType === 'CONSTANT' || (ps.enabled && ps.lockLaneSpeed);
+    const constant = settings.laneSpeedType === 'CONSTANT';
     if (constant) return 0.8 * settings.scrollSpeed;
     const bpm = getCurrentBPM(currentTime);
     return (getPxPerBeat() * bpm) / 60000;
