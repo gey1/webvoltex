@@ -14,7 +14,8 @@ import NemsysHud from './NemsysHud';
 import PracticeMenu from './PracticeMenu';
 import {
   PracticeSettings, PracticeRun, DEFAULT_PRACTICE, makeInitialRun,
-  evaluateSuccess, applyResult, getStartTime, getEndTime, getLeadInMs,
+  evaluateSuccess, hasFailedEarly, applyResult, getStartTime, getEndTime,
+  getLeadInMs, getLeadInBarsMs,
 } from '@/lib/practiceMode';
 
 const JUDGMENT_COLORS: Record<string, string> = {
