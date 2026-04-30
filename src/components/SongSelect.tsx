@@ -1587,7 +1587,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                 ) : cloudGroups.length > 0 ? (
                   <>
                     {bucketByMode(
-                      cloudGroups,
+                      cloudGroupsPaged,
                       groupMode,
                       g => cloudScores.get(g.difficulties[0]?.chart.id || '')?.grade,
                       g => cloudRadarLabels.get(g.key),
