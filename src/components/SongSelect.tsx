@@ -741,13 +741,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const loadCloudData = async (page: number) => {
     setCloudLoading(true);
     try {
-      const [pageRes, sc] = await Promise.all([
-        getCloudChartsPage(page, CLOUD_PAGE_SIZE),
+      // Fetch the full lightweight index (all charts) AND scores in parallel.
+      // jackets/ksh are lazy-loaded per-row as the user scrolls / interacts.
+      const [indexRes, sc] = await Promise.all([
+        getCloudChartsIndex(),
         getMyScores(),
       ]);
-      setCloudCharts(pageRes.data);
+      setCloudCharts(indexRes);
       setCloudPage(page);
-      setCloudTotal(pageRes.total);
+      setCloudTotal(indexRes.length);
       if (sc) {
         const bestScores = new Map<string, CloudScore>();
         for (const s of sc) {
