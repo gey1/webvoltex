@@ -1093,10 +1093,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   useEffect(() => { setCloudPage(1); }, [cloudSearch, groupMode]);
 
   const localPaged = useMemo(() => {
+    if (groupMode !== 'none') return localGroups; // no pagination when grouped
     const start = (localPage - 1) * LOCAL_PAGE_SIZE;
     return localGroups.slice(start, start + LOCAL_PAGE_SIZE);
-  }, [localGroups, localPage]);
-  const localTotalPages = Math.max(1, Math.ceil(localGroups.length / LOCAL_PAGE_SIZE));
+  }, [localGroups, localPage, groupMode]);
+  const localTotalPages = groupMode === 'none' ? Math.max(1, Math.ceil(localGroups.length / LOCAL_PAGE_SIZE)) : 1;
 
   /** Same as cloudRadarLabels but for local charts — already-parsed, so cheap. */
   const localRadarLabels = useMemo(() => {
