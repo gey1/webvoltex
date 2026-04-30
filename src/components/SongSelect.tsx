@@ -1089,6 +1089,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   // Reset local pagination when filter changes
   useEffect(() => { setLocalPage(1); }, [localSearch, charts.length]);
+  // Reset cloud pagination on search/group changes (full index already loaded).
+  useEffect(() => { setCloudPage(1); }, [cloudSearch, groupMode]);
 
   const localPaged = useMemo(() => {
     const start = (localPage - 1) * LOCAL_PAGE_SIZE;
