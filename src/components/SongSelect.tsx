@@ -1712,7 +1712,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         )}
                       </div>
                     );})}
-                    <PagerBar page={cloudPage} totalPages={cloudTotalPages} loading={cloudLoading} onPage={p => { setSelectedSongKey(null); loadCloudData(p); }} />
+                    {groupMode === 'none' && (
+                      <PagerBar page={cloudPage} totalPages={cloudTotalPages} loading={cloudLoading} onPage={p => { setSelectedSongKey(null); setCloudPage(p); }} />
+                    )}
                     <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{cloudTotal} chart{cloudTotal !== 1 ? 's' : ''} total</div>
                   </>
                 ) : (
