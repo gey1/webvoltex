@@ -2,9 +2,11 @@
 import { Chart } from './kshParser';
 import { GameState, getGrade } from './gameEngine';
 
-export type SuccessMetric = 'grade' | 'score' | 'errors' | 'nears';
+export type SuccessMetric = 'none' | 'grade' | 'score' | 'errors' | 'nears' | 'missgood';
 export type Grade = 'D' | 'C' | 'B' | 'A' | 'A+' | 'AA' | 'AA+' | 'AAA' | 'AAA+' | 'S' | 'PUC';
 export type FailBehaviour = 'maintain' | 'decrease';
+/** When (and whether) to restart the section. */
+export type LoopMode = 'off' | 'section-end' | 'failure';
 
 export interface PracticeSettings {
   enabled: boolean;
@@ -17,16 +19,17 @@ export interface PracticeSettings {
   endBarOffsetMs: number;
   // beats of lead-in before the start bar (audio is muted, chart still scrolls)
   leadInBeats: number;
-  // disable lane speed change (HI-SPEED stays constant regardless of BPM scrolling)
-  lockLaneSpeed: boolean;
-  // looping
-  loop: boolean;
+  /** Lead-in (in BARS) used specifically when restart is triggered by failure. */
+  failLeadInBars: number;
+  // looping behaviour
+  loopMode: LoopMode;
   // success / fail
   successMetric: SuccessMetric;
   successGrade: Grade;
   successScore: number;       // for 'score'
   successMaxErrors: number;   // for 'errors' (<=)
   successMaxNears: number;    // for 'nears' (<=)
+  successMaxMissGood: number; // for 'missgood' (<=) — combined ERROR + NEAR
   // auto behaviours
   successesNeeded: number;    // consecutive successes needed before speedUp
   speedUpStep: number;        // e.g. 0.05 → +5%
@@ -51,13 +54,14 @@ export const DEFAULT_PRACTICE: PracticeSettings = {
   endBar: 0,
   endBarOffsetMs: 0,
   leadInBeats: 4,
-  lockLaneSpeed: true,
-  loop: true,
-  successMetric: 'grade',
+  failLeadInBars: 4,
+  loopMode: 'section-end',
+  successMetric: 'none',
   successGrade: 'AA',
   successScore: 9_000_000,
   successMaxErrors: 5,
   successMaxNears: 30,
+  successMaxMissGood: 10,
   successesNeeded: 2,
   speedUpStep: 0.05,
   speedDownStep: 0,
@@ -76,6 +80,7 @@ const GRADE_RANK: Record<string, number> = {
 
 export function evaluateSuccess(state: GameState, s: PracticeSettings): boolean {
   switch (s.successMetric) {
+    case 'none': return true;
     case 'grade': {
       const g = getGrade(state.score);
       return (GRADE_RANK[g] ?? 0) >= (GRADE_RANK[s.successGrade] ?? 0);
@@ -83,6 +88,18 @@ export function evaluateSuccess(state: GameState, s: PracticeSettings): boolean 
     case 'score': return state.score >= s.successScore;
     case 'errors': return state.judgments.ERROR <= s.successMaxErrors;
     case 'nears': return state.judgments.NEAR <= s.successMaxNears;
+    case 'missgood': return (state.judgments.ERROR + state.judgments.NEAR) <= s.successMaxMissGood;
+  }
+}
+
+/** True when the current run can no longer possibly meet the success condition. */
+export function hasFailedEarly(state: GameState, s: PracticeSettings): boolean {
+  switch (s.successMetric) {
+    case 'errors':   return state.judgments.ERROR > s.successMaxErrors;
+    case 'nears':    return state.judgments.NEAR  > s.successMaxNears;
+    case 'missgood': return (state.judgments.ERROR + state.judgments.NEAR) > s.successMaxMissGood;
+    // 'none', 'grade', 'score' have no cheap early-fail check.
+    default: return false;
   }
 }
 
@@ -131,6 +148,11 @@ export function getLeadInMs(chart: Chart, startTime: number, beats: number): num
     if (c.time <= startTime) bpm = c.bpm; else break;
   }
   return (60000 / bpm) * beats;
+}
+
+/** Lead-in in ms expressed as N bars (assumes 4/4). */
+export function getLeadInBarsMs(chart: Chart, startTime: number, bars: number): number {
+  return getLeadInMs(chart, startTime, bars * 4);
 }
 
 export const GRADES: Grade[] = ['D','C','B','A','A+','AA','AA+','AAA','AAA+','S','PUC'];

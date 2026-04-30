@@ -10,9 +10,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import {
   CloudChart, CloudScore, SortField, SortDir, GroupMode,
-  getCloudChartsPage, getMyScores, saveChartToCloud, deleteCloudChart,
+  getCloudChartsPage, getCloudChartsIndex, getMyScores, saveChartToCloud, deleteCloudChart,
   parseCloudChart, parseCloudChartAsync, sortCloudCharts, getCloudChartAudio, getCloudChartFull,
-  getCloudChartKsh,
+  getCloudChartKsh, getCloudChartJacketUrl, getCloudChartThumb,
 } from '@/lib/cloudCharts';
 import { pullCloudSettings } from '@/lib/cloudSettings';
 import { useNavigate } from 'react-router-dom';
@@ -709,6 +709,26 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [parsedCloudCharts, setParsedCloudCharts] = useState<Map<string, Chart>>(new Map());
   /** Lazy radar labels for cloud groups, computed in the background after ksh loads. */
   const [cloudRadarLabelMap, setCloudRadarLabelMap] = useState<Map<string, string>>(new Map());
+  /** Lazy-fetched jacket URLs per chart id (index doesn't ship them). */
+  const [cloudJacketMap, setCloudJacketMap] = useState<Map<string, string | null>>(new Map());
+  /** Lazy-fetched jacket thumbs per chart id. */
+  const [cloudThumbMap, setCloudThumbMap] = useState<Map<string, string | null>>(new Map());
+
+  /** Fire-and-forget jacket fetch for a single chart id (deduped via the map). */
+  const ensureCloudJacket = useCallback(async (id: string) => {
+    if (cloudJacketMap.has(id)) return;
+    // Optimistically mark to avoid duplicate fetches.
+    setCloudJacketMap(prev => {
+      if (prev.has(id)) return prev;
+      const next = new Map(prev); next.set(id, null); return next;
+    });
+    const [j, t] = await Promise.all([
+      getCloudChartJacketUrl(id),
+      getCloudChartThumb(id, null),
+    ]);
+    setCloudJacketMap(prev => { const next = new Map(prev); next.set(id, j); return next; });
+    if (t) setCloudThumbMap(prev => { const next = new Map(prev); next.set(id, t); return next; });
+  }, [cloudJacketMap]);
 
   // Grouping
   const [groupMode, setGroupMode] = useState<GroupMode>('none');
@@ -741,13 +761,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const loadCloudData = async (page: number) => {
     setCloudLoading(true);
     try {
-      const [pageRes, sc] = await Promise.all([
-        getCloudChartsPage(page, CLOUD_PAGE_SIZE),
+      // Fetch the full lightweight index (all charts) AND scores in parallel.
+      // jackets/ksh are lazy-loaded per-row as the user scrolls / interacts.
+      const [indexRes, sc] = await Promise.all([
+        getCloudChartsIndex(),
         getMyScores(),
       ]);
-      setCloudCharts(pageRes.data);
+      setCloudCharts(indexRes);
       setCloudPage(page);
-      setCloudTotal(pageRes.total);
+      setCloudTotal(indexRes.length);
       if (sc) {
         const bestScores = new Map<string, CloudScore>();
         for (const s of sc) {
@@ -836,7 +858,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
           const chart = parseKSH(content);
           // Difficulty fallback: if missing in meta, infer from filename.
           const fileDiff = diffFromFilename(kshFile.name);
-          if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV')) {
+          if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV' || ['MXM','INF','GRV','HVN','VVD','XCD','ULT'].includes(chart.meta.difficulty))) {
             chart.meta.difficulty = fileDiff;
           }
           const jacketFile = pickJacketForDifficulty(bucket.jacketFiles, chart.meta.difficulty);
@@ -882,7 +904,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
             try {
               const chart = parseKSH(content);
               const fileDiff = diffFromFilename(name);
-              if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV')) {
+              if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV' || ['MXM','INF','GRV','HVN','VVD','XCD','ULT'].includes(chart.meta.difficulty))) {
                 chart.meta.difficulty = fileDiff;
               }
               const jacketFile = pickJacketForDifficulty(bucket.jacketImages, chart.meta.difficulty);
@@ -1087,12 +1109,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   // Reset local pagination when filter changes
   useEffect(() => { setLocalPage(1); }, [localSearch, charts.length]);
+  // Reset cloud pagination on search/group changes (full index already loaded).
+  useEffect(() => { setCloudPage(1); }, [cloudSearch, groupMode]);
 
   const localPaged = useMemo(() => {
+    if (groupMode !== 'none') return localGroups; // no pagination when grouped
     const start = (localPage - 1) * LOCAL_PAGE_SIZE;
     return localGroups.slice(start, start + LOCAL_PAGE_SIZE);
-  }, [localGroups, localPage]);
-  const localTotalPages = Math.max(1, Math.ceil(localGroups.length / LOCAL_PAGE_SIZE));
+  }, [localGroups, localPage, groupMode]);
+  const localTotalPages = groupMode === 'none' ? Math.max(1, Math.ceil(localGroups.length / LOCAL_PAGE_SIZE)) : 1;
 
   /** Same as cloudRadarLabels but for local charts — already-parsed, so cheap. */
   const localRadarLabels = useMemo(() => {
@@ -1117,7 +1142,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   }, [cloudCharts, cloudSearch, cloudScores, cloudSortField, cloudSortDir]);
 
   const cloudGroups = useMemo(() => groupCloudCharts(filteredCloudCharts), [filteredCloudCharts]);
-  const cloudTotalPages = Math.max(1, Math.ceil(cloudTotal / CLOUD_PAGE_SIZE));
+  // Pagination only applies when ungrouped — grouped views show every saved song.
+  const cloudGroupsPaged = useMemo(() => {
+    if (groupMode !== 'none') return cloudGroups;
+    const start = (cloudPage - 1) * CLOUD_PAGE_SIZE;
+    return cloudGroups.slice(start, start + CLOUD_PAGE_SIZE);
+  }, [cloudGroups, cloudPage, groupMode]);
+  const cloudTotalPages = groupMode === 'none' ? Math.max(1, Math.ceil(cloudGroups.length / CLOUD_PAGE_SIZE)) : 1;
 
   /**
    * Lazy radar labels for cloud groups. Initially empty; once a chart's ksh has
@@ -1576,7 +1607,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                 ) : cloudGroups.length > 0 ? (
                   <>
                     {bucketByMode(
-                      cloudGroups,
+                      cloudGroupsPaged,
                       groupMode,
                       g => cloudScores.get(g.difficulties[0]?.chart.id || '')?.grade,
                       g => cloudRadarLabels.get(g.key),
@@ -1613,6 +1644,17 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                             const bestScore = cloudScores.get(selChart.id);
                             const parsedSel = parsedCloudCharts.get(selChart.id);
 
+                            // Per-difficulty jacket: prefer the selected diff's
+                            // own jacket (lazy-fetched), fall back to any other
+                            // diff's jacket so a placeholder is rare.
+                            const selJacket = cloudJacketMap.get(selChart.id) ?? selChart.jacket_url ?? null;
+                            const selThumb  = cloudThumbMap.get(selChart.id) ?? selChart.jacket_thumb ?? null;
+                            const fallbackJacket = g.difficulties
+                              .map(d => cloudJacketMap.get(d.chart.id) ?? d.chart.jacket_url)
+                              .find(j => !!j) || undefined;
+                            const displayJacket = selJacket || fallbackJacket;
+                            const displayThumb  = selThumb || displayJacket;
+
                             const scoreExtra = bestScore ? (
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>{bestScore.grade}</span>
@@ -1625,7 +1667,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                               const chart = parsedSel ?? await ensureCloudParsed(selChart, g.key);
                               if (!chart) return;
                               const audio = await getCloudChartAudio(selChart.id);
-                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, practiceMode);
+                              const jacketForGame = displayJacket || (await getCloudChartJacketUrl(selChart.id)) || undefined;
+                              onStartGame(chart, audio, selChart.id, jacketForGame || undefined, practiceMode);
                             };
                             const downloadZip = async () => {
                               const full = await getCloudChartFull(selChart.id);
@@ -1671,26 +1714,42 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                               const next = isSelected ? null : g.key;
                               setSelectedSongKey(next);
                               setSelectedDiffIdx(0);
-                              if (next) ensureCloudParsed(selChart, g.key);
+                              if (next) {
+                                ensureCloudParsed(selChart, g.key);
+                                ensureCloudJacket(selChart.id);
+                              }
                             };
+
+                            // Kick off lazy jacket fetch for the visible diff (debounced via map dedupe).
+                            if (!cloudJacketMap.has(selChart.id)) {
+                              ensureCloudJacket(selChart.id);
+                            }
 
                             return viewMode === 'grid' ? (
                               <SongGridItem
-                                key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl} jacketThumb={g.jacketThumb}
+                                key={g.key} title={g.title} artist={g.artist} jacketUrl={displayJacket} jacketThumb={displayThumb}
                                 difficulties={g.difficulties} isSelected={isSelected}
                                 selectedDiff={diffIdx}
                                 onSelect={onSelect}
-                                onSelectDiff={i => { setSelectedDiffIdx(i); ensureCloudParsed(g.difficulties[i].chart, g.key); }}
+                                onSelectDiff={i => {
+                                  setSelectedDiffIdx(i);
+                                  ensureCloudParsed(g.difficulties[i].chart, g.key);
+                                  ensureCloudJacket(g.difficulties[i].chart.id);
+                                }}
                                 actions={actions}
                                 chart={isSelected ? parsedSel : undefined}
                               />
                             ) : (
                               <SongListItem
-                                key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl} jacketThumb={g.jacketThumb}
+                                key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={displayJacket} jacketThumb={displayThumb}
                                 difficulties={g.difficulties} isSelected={isSelected}
                                 selectedDiff={diffIdx}
                                 onSelect={onSelect}
-                                onSelectDiff={i => { setSelectedDiffIdx(i); ensureCloudParsed(g.difficulties[i].chart, g.key); }}
+                                onSelectDiff={i => {
+                                  setSelectedDiffIdx(i);
+                                  ensureCloudParsed(g.difficulties[i].chart, g.key);
+                                  ensureCloudJacket(g.difficulties[i].chart.id);
+                                }}
                                 extra={scoreExtra}
                                 actions={actions}
                                 chart={isSelected ? parsedSel : undefined}
@@ -1701,7 +1760,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         )}
                       </div>
                     );})}
-                    <PagerBar page={cloudPage} totalPages={cloudTotalPages} loading={cloudLoading} onPage={p => { setSelectedSongKey(null); loadCloudData(p); }} />
+                    {groupMode === 'none' && (
+                      <PagerBar page={cloudPage} totalPages={cloudTotalPages} loading={cloudLoading} onPage={p => { setSelectedSongKey(null); setCloudPage(p); }} />
+                    )}
                     <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{cloudTotal} chart{cloudTotal !== 1 ? 's' : ''} total</div>
                   </>
                 ) : (
@@ -1841,7 +1902,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                     )}
                   </div>
                 );})}
-                <PagerBar page={localPage} totalPages={localTotalPages} onPage={p => { setSelectedSongKey(null); setLocalPage(p); }} />
+                {groupMode === 'none' && (
+                  <PagerBar page={localPage} totalPages={localTotalPages} onPage={p => { setSelectedSongKey(null); setLocalPage(p); }} />
+                )}
                 <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{localGroups.length} song{localGroups.length !== 1 ? 's' : ''} loaded</div>
               </>
             )}

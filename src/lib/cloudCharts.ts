@@ -158,6 +158,10 @@ export function cloudAudioToBytes(audio_data: string | null | undefined): Uint8A
 // fetch — those bloat payload massively. Thumbs come from a separate small fetch.
 const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,jacket_url,source_url,note_count,created_at,updated_at';
 
+// Even slimmer "index" query: only basic info needed to render placeholder rows.
+// jacket comes via a separate lazy fetch (getCloudChartThumb).
+const CLOUD_INDEX_COLS = 'id,user_id,title,artist,difficulty,level,bpm,note_count,created_at,updated_at';
+
 /** Paginated cloud chart fetch. Returns charts for the page + total count. */
 export async function getCloudChartsPage(page: number, pageSize: number): Promise<{ data: CloudChart[]; total: number }> {
   const from = (page - 1) * pageSize;
@@ -171,9 +175,24 @@ export async function getCloudChartsPage(page: number, pageSize: number): Promis
   return { data: (data as any[]) || [], total: count || 0 };
 }
 
+/** Lightweight index of every chart the user can see (no jackets, no ksh).
+ *  Used so song-select can render placeholders for the entire library
+ *  immediately, then progressively hydrate jackets / ksh on demand. */
+export async function getCloudChartsIndex(): Promise<CloudChart[]> {
+  // Supabase default limit is 1000; bump explicitly so larger libraries work.
+  const { data, error } = await supabase
+    .from('charts')
+    .select(CLOUD_INDEX_COLS)
+    .order('created_at', { ascending: false })
+    .limit(5000);
+  if (error) { console.error('Fetch charts index error:', error); return []; }
+  return (data as any[]) || [];
+}
+
 // ───── Per-chart caches for on-demand fetches ─────
 const kshCache = new Map<string, string>();
 const thumbCache = new Map<string, string | null>();
+const jacketUrlCache = new Map<string, string | null>();
 
 /** Lazy-load ksh_content for a single chart (cached). Needed before play / radar. */
 export async function getCloudChartKsh(id: string): Promise<string | null> {
@@ -184,6 +203,15 @@ export async function getCloudChartKsh(id: string): Promise<string | null> {
   const ksh = (data as any).ksh_content as string;
   kshCache.set(id, ksh);
   return ksh;
+}
+
+/** Lazy-load jacket_url for a single chart (only needed when not present in slim row). */
+export async function getCloudChartJacketUrl(id: string): Promise<string | null> {
+  if (jacketUrlCache.has(id)) return jacketUrlCache.get(id) ?? null;
+  const { data } = await supabase.from('charts').select('jacket_url').eq('id', id).maybeSingle();
+  const j = (data as any)?.jacket_url as string | null | undefined;
+  jacketUrlCache.set(id, j ?? null);
+  return j ?? null;
 }
 
 /** Lazy-load jacket_thumb for a single chart. Falls back to jacket_url when no thumb. */

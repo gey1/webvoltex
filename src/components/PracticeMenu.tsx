@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  PracticeSettings, SuccessMetric, GRADES, FailBehaviour,
+  PracticeSettings, SuccessMetric, GRADES, FailBehaviour, LoopMode,
 } from '@/lib/practiceMode';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
@@ -51,33 +51,44 @@ const PracticeMenu: React.FC<Props> = ({
             value={settings.speed} min={settings.minSpeed} max={settings.maxSpeed} step={0.05}
             onChange={(v) => set('speed', v)}
           />
-          <div className="flex items-center justify-between text-xs">
-            <Label>Lock lane speed (HI-SPEED)</Label>
-            <Switch checked={settings.lockLaneSpeed} onCheckedChange={(v) => set('lockLaneSpeed', v)} />
-          </div>
         </Section>
 
         {/* Section */}
         <Section title="Section">
           <div className="grid grid-cols-2 gap-2">
             <NumberRow label="Start bar" value={settings.startBar} min={0} max={maxBar}
-              onChange={(v) => set('startBar', v)} />
+              onCommit={(v) => set('startBar', v)} />
             <NumberRow label="End bar (0 = end of song)" value={settings.endBar} min={0} max={maxBar}
-              onChange={(v) => set('endBar', v)} />
+              onCommit={(v) => set('endBar', v)} />
             <NumberRow label="Start ±ms" value={settings.startBarOffsetMs} min={-2000} max={2000} step={10}
-              onChange={(v) => set('startBarOffsetMs', v)} />
+              onCommit={(v) => set('startBarOffsetMs', v)} />
             <NumberRow label="End ±ms" value={settings.endBarOffsetMs} min={-2000} max={2000} step={10}
-              onChange={(v) => set('endBarOffsetMs', v)} />
+              onCommit={(v) => set('endBarOffsetMs', v)} />
           </div>
           <SliderRow
             label={`Lead-in: ${settings.leadInBeats} beat(s)`}
             value={settings.leadInBeats} min={0} max={16} step={1}
             onChange={(v) => set('leadInBeats', v)}
           />
-          <div className="flex items-center justify-between text-xs">
+
+          <div className="text-xs mt-2">
             <Label>Loop section</Label>
-            <Switch checked={settings.loop} onCheckedChange={(v) => set('loop', v)} />
+            <Select value={settings.loopMode} onValueChange={(v) => set('loopMode', v as LoopMode)}>
+              <SelectTrigger className="h-8 mt-1"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="off">No loop</SelectItem>
+                <SelectItem value="section-end">Loop at end of section</SelectItem>
+                <SelectItem value="failure">Restart on failure</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
+          {settings.loopMode === 'failure' && (
+            <SliderRow
+              label={`Failure lead-in: ${settings.failLeadInBars} bar(s)`}
+              value={settings.failLeadInBars} min={0} max={8} step={1}
+              onChange={(v) => set('failLeadInBars', v)}
+            />
+          )}
         </Section>
 
         {/* Success conditions */}
@@ -87,10 +98,12 @@ const PracticeMenu: React.FC<Props> = ({
             <Select value={settings.successMetric} onValueChange={(v) => set('successMetric', v as SuccessMetric)}>
               <SelectTrigger className="h-8 mt-1"><SelectValue /></SelectTrigger>
               <SelectContent>
+                <SelectItem value="none">None</SelectItem>
                 <SelectItem value="grade">Grade ≥</SelectItem>
                 <SelectItem value="score">Score ≥</SelectItem>
                 <SelectItem value="errors">Errors ≤</SelectItem>
                 <SelectItem value="nears">Nears ≤</SelectItem>
+                <SelectItem value="missgood">Miss + Good ≤</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -107,22 +120,26 @@ const PracticeMenu: React.FC<Props> = ({
           )}
           {settings.successMetric === 'score' && (
             <NumberRow label="Min score" value={settings.successScore} min={0} max={10_000_000} step={10000}
-              onChange={(v) => set('successScore', v)} />
+              onCommit={(v) => set('successScore', v)} />
           )}
           {settings.successMetric === 'errors' && (
             <NumberRow label="Max errors" value={settings.successMaxErrors} min={0} max={9999}
-              onChange={(v) => set('successMaxErrors', v)} />
+              onCommit={(v) => set('successMaxErrors', v)} />
           )}
           {settings.successMetric === 'nears' && (
             <NumberRow label="Max nears" value={settings.successMaxNears} min={0} max={9999}
-              onChange={(v) => set('successMaxNears', v)} />
+              onCommit={(v) => set('successMaxNears', v)} />
+          )}
+          {settings.successMetric === 'missgood' && (
+            <NumberRow label="Max miss + good" value={settings.successMaxMissGood} min={0} max={9999}
+              onCommit={(v) => set('successMaxMissGood', v)} />
           )}
         </Section>
 
         {/* Auto behaviour */}
         <Section title="Auto Speed">
           <NumberRow label="Successes to speed up" value={settings.successesNeeded} min={1} max={20}
-            onChange={(v) => set('successesNeeded', v)} />
+            onCommit={(v) => set('successesNeeded', v)} />
           <SliderRow
             label={`Speed-up step: +${(settings.speedUpStep * 100).toFixed(0)}%`}
             value={settings.speedUpStep} min={0} max={0.25} step={0.01}
@@ -173,20 +190,42 @@ const SliderRow: React.FC<{
   </div>
 );
 
+/**
+ * Number input that commits on blur or Enter, allowing free typing in between.
+ * Invalid or out-of-range values revert to the last committed value.
+ */
 const NumberRow: React.FC<{
   label: string; value: number; min?: number; max?: number; step?: number;
-  onChange: (v: number) => void;
-}> = ({ label, value, min, max, step = 1, onChange }) => (
-  <div className="text-xs">
-    <Label className="block mb-1">{label}</Label>
-    <Input
-      type="number" className="h-8" value={value} min={min} max={max} step={step}
-      onChange={(e) => {
-        const v = parseFloat(e.target.value);
-        if (!isNaN(v)) onChange(v);
-      }}
-    />
-  </div>
-);
+  onCommit: (v: number) => void;
+}> = ({ label, value, min, max, step = 1, onCommit }) => {
+  const [draft, setDraft] = useState(String(value));
+  // Sync draft when external value changes (e.g. preset switch).
+  useEffect(() => { setDraft(String(value)); }, [value]);
+
+  const commit = () => {
+    const n = parseFloat(draft);
+    if (isNaN(n)) { setDraft(String(value)); return; }
+    let clamped = n;
+    if (typeof min === 'number') clamped = Math.max(min, clamped);
+    if (typeof max === 'number') clamped = Math.min(max, clamped);
+    if (clamped !== n) setDraft(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  };
+
+  return (
+    <div className="text-xs">
+      <Label className="block mb-1">{label}</Label>
+      <Input
+        type="number" className="h-8" value={draft} min={min} max={max} step={step}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { (e.target as HTMLInputElement).blur(); }
+          else if (e.key === 'Escape') { setDraft(String(value)); (e.target as HTMLInputElement).blur(); }
+        }}
+      />
+    </div>
+  );
+};
 
 export default PracticeMenu;

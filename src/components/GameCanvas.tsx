@@ -14,7 +14,8 @@ import NemsysHud from './NemsysHud';
 import PracticeMenu from './PracticeMenu';
 import {
   PracticeSettings, PracticeRun, DEFAULT_PRACTICE, makeInitialRun,
-  evaluateSuccess, applyResult, getStartTime, getEndTime, getLeadInMs,
+  evaluateSuccess, hasFailedEarly, applyResult, getStartTime, getEndTime,
+  getLeadInMs, getLeadInBarsMs,
 } from '@/lib/practiceMode';
 
 const JUDGMENT_COLORS: Record<string, string> = {
@@ -81,11 +82,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const laserActiveRef = useRef<[boolean, boolean]>([false, false]);
 
   // Practice mode state
-  const initialEnd = Math.max(1, Math.min((chart.bars?.length ?? 1) - 1, 8));
   const [practiceSettings, setPracticeSettings] = useState<PracticeSettings>(() => ({
     ...DEFAULT_PRACTICE,
     enabled: practice,
-    endBar: initialEnd,
+    // endBar defaults to 0 (= play to end of song)
   }));
   const practiceSettingsRef = useRef<PracticeSettings>(practiceSettings);
   useEffect(() => { practiceSettingsRef.current = practiceSettings; }, [practiceSettings]);
@@ -284,8 +284,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // and BPM changes don't desync notes from audio.
   const timeToY = useCallback((noteTime: number, currentTime: number): number => {
     const settings = settingsRef.current;
-    const ps = practiceSettingsRef.current;
-    const constant = settings.laneSpeedType === 'CONSTANT' || (ps.enabled && ps.lockLaneSpeed);
+    const constant = settings.laneSpeedType === 'CONSTANT';
     if (constant) {
       return JUDGE_Y - (noteTime - currentTime) * 0.8 * settings.scrollSpeed;
     }
@@ -295,8 +294,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // Approximate pixels/ms at currentTime (used to compute VISIBLE_MS bound).
   const getApproxPxPerMs = useCallback((currentTime: number): number => {
     const settings = settingsRef.current;
-    const ps = practiceSettingsRef.current;
-    const constant = settings.laneSpeedType === 'CONSTANT' || (ps.enabled && ps.lockLaneSpeed);
+    const constant = settings.laneSpeedType === 'CONSTANT';
     if (constant) return 0.8 * settings.scrollSpeed;
     const bpm = getCurrentBPM(currentTime);
     return (getPxPerBeat() * bpm) / 60000;
@@ -1614,6 +1612,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const ps = practiceSettingsRef.current;
     if (ps.enabled) {
       const endT = getEndTime(chart, ps);
+      // Failure-loop: restart immediately when success becomes impossible.
+      if (ps.loopMode === 'failure' && hasFailedEarly(stateRef.current, ps)) {
+        const updatedRun = applyResult(practiceRunRef.current, false, ps);
+        practiceRunRef.current = updatedRun;
+        const newSpeed = updatedRun.currentSpeed;
+        if (newSpeed !== ps.speed) {
+          const next = { ...ps, speed: newSpeed };
+          practiceSettingsRef.current = next;
+          setPracticeSettings(next);
+        }
+        jumpToPracticeStart(newSpeed, /* failureLoop */ true);
+        forcePracticeUI((n) => n + 1);
+        animFrameRef.current = requestAnimationFrame(gameLoop);
+        return;
+      }
       if (currentTime >= endT) {
         const succeeded = evaluateSuccess(stateRef.current, ps);
         const updatedRun = applyResult(practiceRunRef.current, succeeded, ps);
@@ -1624,7 +1637,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           practiceSettingsRef.current = next;
           setPracticeSettings(next);
         }
-        if (ps.loop) {
+        // Loop at end of section in both 'section-end' and 'failure' modes
+        // (failure mode falls through to here when the player completes the section
+        // without failing — we still loop so they can try the next attempt).
+        if (ps.loopMode !== 'off') {
           jumpToPracticeStart(newSpeed);
           forcePracticeUI((n) => n + 1);
           animFrameRef.current = requestAnimationFrame(gameLoop);
@@ -1649,12 +1665,14 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     animFrameRef.current = requestAnimationFrame(gameLoop);
   }, [chart, getCurrentTime, render, onGameEnd]);
 
-  /** Reset run state and seek to (startBar - leadIn). */
-  const jumpToPracticeStart = useCallback((speedOverride?: number) => {
+  /** Reset run state and seek to (startBar - leadIn). When failureLoop=true, use failLeadInBars. */
+  const jumpToPracticeStart = useCallback((speedOverride?: number, failureLoop = false) => {
     const ps = practiceSettingsRef.current;
     const speed = speedOverride ?? ps.speed;
     const startT = getStartTime(chart, ps);
-    const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
+    const leadIn = failureLoop
+      ? getLeadInBarsMs(chart, startT, ps.failLeadInBars)
+      : getLeadInMs(chart, startT, ps.leadInBeats);
     const seekMs = Math.max(0, startT - leadIn);
     stateRef.current = createInitialState(settingsRef.current.gaugeType);
     laserStateRef.current = createLaserState();
