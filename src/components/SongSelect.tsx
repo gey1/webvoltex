@@ -709,6 +709,26 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [parsedCloudCharts, setParsedCloudCharts] = useState<Map<string, Chart>>(new Map());
   /** Lazy radar labels for cloud groups, computed in the background after ksh loads. */
   const [cloudRadarLabelMap, setCloudRadarLabelMap] = useState<Map<string, string>>(new Map());
+  /** Lazy-fetched jacket URLs per chart id (index doesn't ship them). */
+  const [cloudJacketMap, setCloudJacketMap] = useState<Map<string, string | null>>(new Map());
+  /** Lazy-fetched jacket thumbs per chart id. */
+  const [cloudThumbMap, setCloudThumbMap] = useState<Map<string, string | null>>(new Map());
+
+  /** Fire-and-forget jacket fetch for a single chart id (deduped via the map). */
+  const ensureCloudJacket = useCallback(async (id: string) => {
+    if (cloudJacketMap.has(id)) return;
+    // Optimistically mark to avoid duplicate fetches.
+    setCloudJacketMap(prev => {
+      if (prev.has(id)) return prev;
+      const next = new Map(prev); next.set(id, null); return next;
+    });
+    const [j, t] = await Promise.all([
+      getCloudChartJacketUrl(id),
+      getCloudChartThumb(id, null),
+    ]);
+    setCloudJacketMap(prev => { const next = new Map(prev); next.set(id, j); return next; });
+    if (t) setCloudThumbMap(prev => { const next = new Map(prev); next.set(id, t); return next; });
+  }, [cloudJacketMap]);
 
   // Grouping
   const [groupMode, setGroupMode] = useState<GroupMode>('none');
