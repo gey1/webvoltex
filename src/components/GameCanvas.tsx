@@ -1665,12 +1665,14 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     animFrameRef.current = requestAnimationFrame(gameLoop);
   }, [chart, getCurrentTime, render, onGameEnd]);
 
-  /** Reset run state and seek to (startBar - leadIn). */
-  const jumpToPracticeStart = useCallback((speedOverride?: number) => {
+  /** Reset run state and seek to (startBar - leadIn). When failureLoop=true, use failLeadInBars. */
+  const jumpToPracticeStart = useCallback((speedOverride?: number, failureLoop = false) => {
     const ps = practiceSettingsRef.current;
     const speed = speedOverride ?? ps.speed;
     const startT = getStartTime(chart, ps);
-    const leadIn = getLeadInMs(chart, startT, ps.leadInBeats);
+    const leadIn = failureLoop
+      ? getLeadInBarsMs(chart, startT, ps.failLeadInBars)
+      : getLeadInMs(chart, startT, ps.leadInBeats);
     const seekMs = Math.max(0, startT - leadIn);
     stateRef.current = createInitialState(settingsRef.current.gaugeType);
     laserStateRef.current = createLaserState();
