@@ -82,11 +82,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const laserActiveRef = useRef<[boolean, boolean]>([false, false]);
 
   // Practice mode state
-  const initialEnd = Math.max(1, Math.min((chart.bars?.length ?? 1) - 1, 8));
   const [practiceSettings, setPracticeSettings] = useState<PracticeSettings>(() => ({
     ...DEFAULT_PRACTICE,
     enabled: practice,
-    endBar: initialEnd,
+    // endBar defaults to 0 (= play to end of song)
   }));
   const practiceSettingsRef = useRef<PracticeSettings>(practiceSettings);
   useEffect(() => { practiceSettingsRef.current = practiceSettings; }, [practiceSettings]);
