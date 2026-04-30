@@ -1612,6 +1612,21 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const ps = practiceSettingsRef.current;
     if (ps.enabled) {
       const endT = getEndTime(chart, ps);
+      // Failure-loop: restart immediately when success becomes impossible.
+      if (ps.loopMode === 'failure' && hasFailedEarly(stateRef.current, ps)) {
+        const updatedRun = applyResult(practiceRunRef.current, false, ps);
+        practiceRunRef.current = updatedRun;
+        const newSpeed = updatedRun.currentSpeed;
+        if (newSpeed !== ps.speed) {
+          const next = { ...ps, speed: newSpeed };
+          practiceSettingsRef.current = next;
+          setPracticeSettings(next);
+        }
+        jumpToPracticeStart(newSpeed, /* failureLoop */ true);
+        forcePracticeUI((n) => n + 1);
+        animFrameRef.current = requestAnimationFrame(gameLoop);
+        return;
+      }
       if (currentTime >= endT) {
         const succeeded = evaluateSuccess(stateRef.current, ps);
         const updatedRun = applyResult(practiceRunRef.current, succeeded, ps);
@@ -1622,7 +1637,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           practiceSettingsRef.current = next;
           setPracticeSettings(next);
         }
-        if (ps.loop) {
+        // Loop at end of section in both 'section-end' and 'failure' modes
+        // (failure mode falls through to here when the player completes the section
+        // without failing — we still loop so they can try the next attempt).
+        if (ps.loopMode !== 'off') {
           jumpToPracticeStart(newSpeed);
           forcePracticeUI((n) => n + 1);
           animFrameRef.current = requestAnimationFrame(gameLoop);
