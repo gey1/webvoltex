@@ -1644,6 +1644,17 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                             const bestScore = cloudScores.get(selChart.id);
                             const parsedSel = parsedCloudCharts.get(selChart.id);
 
+                            // Per-difficulty jacket: prefer the selected diff's
+                            // own jacket (lazy-fetched), fall back to any other
+                            // diff's jacket so a placeholder is rare.
+                            const selJacket = cloudJacketMap.get(selChart.id) ?? selChart.jacket_url ?? null;
+                            const selThumb  = cloudThumbMap.get(selChart.id) ?? selChart.jacket_thumb ?? null;
+                            const fallbackJacket = g.difficulties
+                              .map(d => cloudJacketMap.get(d.chart.id) ?? d.chart.jacket_url)
+                              .find(j => !!j) || undefined;
+                            const displayJacket = selJacket || fallbackJacket;
+                            const displayThumb  = selThumb || displayJacket;
+
                             const scoreExtra = bestScore ? (
                               <div className="flex items-center gap-2">
                                 <span className="text-xs font-bold" style={{ color: getGradeColor(bestScore.grade) }}>{bestScore.grade}</span>
@@ -1656,7 +1667,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                               const chart = parsedSel ?? await ensureCloudParsed(selChart, g.key);
                               if (!chart) return;
                               const audio = await getCloudChartAudio(selChart.id);
-                              onStartGame(chart, audio, selChart.id, selChart.jacket_url || undefined, practiceMode);
+                              const jacketForGame = displayJacket || (await getCloudChartJacketUrl(selChart.id)) || undefined;
+                              onStartGame(chart, audio, selChart.id, jacketForGame || undefined, practiceMode);
                             };
                             const downloadZip = async () => {
                               const full = await getCloudChartFull(selChart.id);
@@ -1702,26 +1714,42 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                               const next = isSelected ? null : g.key;
                               setSelectedSongKey(next);
                               setSelectedDiffIdx(0);
-                              if (next) ensureCloudParsed(selChart, g.key);
+                              if (next) {
+                                ensureCloudParsed(selChart, g.key);
+                                ensureCloudJacket(selChart.id);
+                              }
                             };
+
+                            // Kick off lazy jacket fetch for the visible diff (debounced via map dedupe).
+                            if (!cloudJacketMap.has(selChart.id)) {
+                              ensureCloudJacket(selChart.id);
+                            }
 
                             return viewMode === 'grid' ? (
                               <SongGridItem
-                                key={g.key} title={g.title} artist={g.artist} jacketUrl={g.jacketUrl} jacketThumb={g.jacketThumb}
+                                key={g.key} title={g.title} artist={g.artist} jacketUrl={displayJacket} jacketThumb={displayThumb}
                                 difficulties={g.difficulties} isSelected={isSelected}
                                 selectedDiff={diffIdx}
                                 onSelect={onSelect}
-                                onSelectDiff={i => { setSelectedDiffIdx(i); ensureCloudParsed(g.difficulties[i].chart, g.key); }}
+                                onSelectDiff={i => {
+                                  setSelectedDiffIdx(i);
+                                  ensureCloudParsed(g.difficulties[i].chart, g.key);
+                                  ensureCloudJacket(g.difficulties[i].chart.id);
+                                }}
                                 actions={actions}
                                 chart={isSelected ? parsedSel : undefined}
                               />
                             ) : (
                               <SongListItem
-                                key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={g.jacketUrl} jacketThumb={g.jacketThumb}
+                                key={g.key} title={g.title} artist={g.artist} bpm={g.bpm} jacketUrl={displayJacket} jacketThumb={displayThumb}
                                 difficulties={g.difficulties} isSelected={isSelected}
                                 selectedDiff={diffIdx}
                                 onSelect={onSelect}
-                                onSelectDiff={i => { setSelectedDiffIdx(i); ensureCloudParsed(g.difficulties[i].chart, g.key); }}
+                                onSelectDiff={i => {
+                                  setSelectedDiffIdx(i);
+                                  ensureCloudParsed(g.difficulties[i].chart, g.key);
+                                  ensureCloudJacket(g.difficulties[i].chart.id);
+                                }}
                                 extra={scoreExtra}
                                 actions={actions}
                                 chart={isSelected ? parsedSel : undefined}
