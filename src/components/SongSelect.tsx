@@ -904,7 +904,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
             try {
               const chart = parseKSH(content);
               const fileDiff = diffFromFilename(name);
-              if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV')) {
+              if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV' || ['MXM','INF','GRV','HVN','VVD','XCD','ULT'].includes(chart.meta.difficulty))) {
                 chart.meta.difficulty = fileDiff;
               }
               const jacketFile = pickJacketForDifficulty(bucket.jacketImages, chart.meta.difficulty);
