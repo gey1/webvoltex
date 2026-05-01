@@ -190,7 +190,7 @@ const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,jacket_url
 
 // Even slimmer "index" query: only basic info needed to render placeholder rows.
 // jacket comes via a separate lazy fetch (getCloudChartThumb).
-const CLOUD_INDEX_COLS = 'id,user_id,title,artist,difficulty,level,bpm,note_count,created_at,updated_at';
+const CLOUD_INDEX_COLS = 'id,user_id,title,artist,difficulty,level,bpm,note_count,chart_source,created_at,updated_at';
 
 /** Paginated cloud chart fetch. Returns charts for the page + total count. */
 export async function getCloudChartsPage(page: number, pageSize: number): Promise<{ data: CloudChart[]; total: number }> {
