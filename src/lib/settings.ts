@@ -2,6 +2,8 @@
 
 export type GaugeType = 'EFFECTIVE' | 'EXCESSIVE' | 'EXCESSIVE+ARS' | 'MAXXIVE' | 'MAXXIVE+ARS';
 
+export type AutoPlayMode = 'off' | 'laser' | 'button' | 'all';
+
 export type LaneSpeedType = 'HI-SPEED' | 'CONSTANT' | 'MMOD';
 
 export type InputMode = 'keyboard' | 'mouse+keyboard' | 'mouse+keyboard-poll' | 'gamepad';
