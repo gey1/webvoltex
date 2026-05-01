@@ -1189,12 +1189,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       let cy = JUDGE_Y - 45;
       let labelY = JUDGE_Y - 25;
       let align: CanvasTextAlign = 'center';
-      if (pos === 'left') {
-        cx = TRACK_X + 30; align = 'left';
-        cy = HW_H * 0.4; labelY = cy + 20;
-      } else if (pos === 'right') {
-        cx = TRACK_X + TRACK_W - 30; align = 'right';
-        cy = HW_H * 0.4; labelY = cy + 20;
+      if (pos === 'upper') {
+        cy = HW_H * 0.35; labelY = cy + 20;
+      } else if (pos === 'upper+') {
+        cy = HW_H * 0.2; labelY = cy + 20;
       } else if (pos === 'judge-line') {
         cy = JUDGE_Y - 15; labelY = JUDGE_Y - 2;
       }
