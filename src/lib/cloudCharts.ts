@@ -16,6 +16,7 @@ export interface CloudChart {
   /** Tiny WebP thumbnail (data URL) for fast list rendering. Falls back to jacket_url. */
   jacket_thumb?: string | null;
   source_url: string | null;
+  chart_source: string;
   note_count: number;
   audio_data?: string | null;
   created_at: string;
@@ -73,6 +74,7 @@ export async function saveChartToCloud(
   sourceUrl?: string,
   jacketUrl?: string,
   audioFile?: File | null,
+  chartSource: 'local' | 'nautica' = 'local',
 ): Promise<string | null> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
@@ -81,8 +83,6 @@ export async function saveChartToCloud(
   if (jacket && jacket.startsWith('blob:')) {
     jacket = (await blobUrlToDataUrl(jacket)) ?? null;
   }
-  // Compress a small thumbnail for fast list rendering. Fall back to the full
-  // jacket if compression fails (cross-origin without CORS, decode error, etc).
   let jacketThumb: string | null = null;
   if (jacket) {
     try { jacketThumb = await compressJacket(jacket, { maxSize: 96, quality: 0.7 }); }
@@ -100,11 +100,40 @@ export async function saveChartToCloud(
     } catch (e) { console.warn('audio encode failed', e); }
   }
 
+  // Duplicate detection: look for existing charts with same title + artist +
+  // difficulty owned by this user AND matching source category.
+  // Nautica charts are only matched against other Nautica charts; local vs local.
+  const title = chart.meta.title || 'Untitled';
+  const artist = chart.meta.artist || 'Unknown';
+  const difficulty = chart.meta.difficulty || 'NOV';
+  const { data: dupes } = await supabase
+    .from('charts')
+    .select('id,created_at')
+    .eq('user_id', user.id)
+    .eq('title', title)
+    .eq('artist', artist)
+    .eq('difficulty', difficulty)
+    .eq('chart_source', chartSource)
+    .order('created_at', { ascending: false });
+
+  // If duplicates exist, delete the oldest ones (keep the newest to be replaced).
+  if (dupes && dupes.length > 0) {
+    // Delete ALL existing copies — we're about to insert the replacement.
+    const idsToDelete = (dupes as any[]).map((d: any) => d.id);
+    for (const id of idsToDelete) {
+      await supabase.from('charts').delete().eq('id', id);
+      // Clear caches
+      kshCache.delete(id);
+      thumbCache.delete(id);
+      jacketUrlCache.delete(id);
+    }
+  }
+
   const { data, error } = await supabase.from('charts').insert({
     user_id: user.id,
-    title: chart.meta.title || 'Untitled',
-    artist: chart.meta.artist || 'Unknown',
-    difficulty: chart.meta.difficulty || 'NOV',
+    title,
+    artist,
+    difficulty,
     level: chart.meta.level || 1,
     bpm: chart.meta.bpm || '',
     ksh_content: kshContent,
@@ -113,6 +142,7 @@ export async function saveChartToCloud(
     source_url: sourceUrl || null,
     note_count: chart.notes.length,
     audio_data: audioPayload,
+    chart_source: chartSource,
   } as any).select('id').single();
 
   if (error) { console.error('Save chart error:', error); return null; }
@@ -160,7 +190,7 @@ const CLOUD_LIST_COLS = 'id,user_id,title,artist,difficulty,level,bpm,jacket_url
 
 // Even slimmer "index" query: only basic info needed to render placeholder rows.
 // jacket comes via a separate lazy fetch (getCloudChartThumb).
-const CLOUD_INDEX_COLS = 'id,user_id,title,artist,difficulty,level,bpm,note_count,created_at,updated_at';
+const CLOUD_INDEX_COLS = 'id,user_id,title,artist,difficulty,level,bpm,note_count,chart_source,created_at,updated_at';
 
 /** Paginated cloud chart fetch. Returns charts for the page + total count. */
 export async function getCloudChartsPage(page: number, pageSize: number): Promise<{ data: CloudChart[]; total: number }> {

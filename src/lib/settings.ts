@@ -2,6 +2,8 @@
 
 export type GaugeType = 'EFFECTIVE' | 'EXCESSIVE' | 'EXCESSIVE+ARS' | 'MAXXIVE' | 'MAXXIVE+ARS';
 
+export type AutoPlayMode = 'off' | 'laser' | 'button' | 'all';
+
 export type LaneSpeedType = 'HI-SPEED' | 'CONSTANT' | 'MMOD';
 
 export type InputMode = 'keyboard' | 'mouse+keyboard' | 'mouse+keyboard-poll' | 'gamepad';
@@ -64,6 +66,8 @@ export interface GameSettings {
   effectVolume: number;
   bgDim: number;
   autoPlayLasers: boolean;
+  /** Fine-grained autoplay: off | laser | button | all. Overrides legacy autoPlayLasers. */
+  autoPlayMode: AutoPlayMode;
   framerateCap: number;
   landscapeZoom: number;
   /** Menu navigation bindings (KB + gamepad pair per action). */
@@ -71,7 +75,7 @@ export interface GameSettings {
   /** Laser cursor/body colors. */
   laserColors: { left: string; right: string };
   /** Chain (combo) display position during play. */
-  chainPosition: 'center' | 'left' | 'right' | 'judge-line';
+  chainPosition: 'center' | 'upper' | 'upper+' | 'judge-line';
 }
 
 // USC-style defaults for each input mode. Switching mode restores its layout.
@@ -152,6 +156,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   effectVolume: 80,
   bgDim: 80,
   autoPlayLasers: false,
+  autoPlayMode: 'off',
   framerateCap: 0,
   landscapeZoom: 1.3,
   menuBindings: DEFAULT_MENU_BINDINGS,

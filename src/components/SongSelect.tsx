@@ -691,6 +691,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [ksmTotal, setKsmTotal] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const [localDragOver, setLocalDragOver] = useState(false);
+  const [cloudDragOver, setCloudDragOver] = useState(false);
 
   // Cloud state — paginated
   const [cloudCharts, setCloudCharts] = useState<CloudChart[]>([]);
@@ -700,6 +702,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [cloudSortField, setCloudSortField] = useState<SortField>('created_at');
   const [cloudSortDir, setCloudSortDir] = useState<SortDir>('desc');
   const [cloudSaving, setCloudSaving] = useState(false);
+  const [cloudSourceFilter, setCloudSourceFilter] = useState<'all' | 'local' | 'nautica'>('all');
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [cloudPage, setCloudPage] = useState(1);
   const [cloudTotal, setCloudTotal] = useState(0);
@@ -787,11 +790,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     catch (err) { console.error('Failed to load cached charts:', err); }
   };
 
-  const handleSaveToCloud = async (kshContent: string, chart: Chart, sourceUrl?: string, jacketUrl?: string, audioFile?: File | null) => {
+  const handleSaveToCloud = async (kshContent: string, chart: Chart, sourceUrl?: string, jacketUrl?: string, audioFile?: File | null, chartSource: 'local' | 'nautica' = 'local') => {
     if (!user) return;
     setCloudSaving(true);
     try {
-      await saveChartToCloud(kshContent, chart, sourceUrl, jacketUrl, audioFile ?? null);
+      await saveChartToCloud(kshContent, chart, sourceUrl, jacketUrl, audioFile ?? null, chartSource);
       await loadCloudData(cloudPage);
     } catch (err) { console.error('Failed to save to cloud:', err); }
     finally { setCloudSaving(false); }
@@ -800,12 +803,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   /** Upload every difficulty in a song group together (shares audio + jacket). */
   const handleSaveGroupToCloud = async (
     items: { kshContent: string; chart: Chart; sourceUrl?: string; jacketUrl?: string; audioFile?: File | null }[],
+    chartSource: 'local' | 'nautica' = 'local',
   ) => {
     if (!user || items.length === 0) return;
     setCloudSaving(true);
     try {
       for (const it of items) {
-        await saveChartToCloud(it.kshContent, it.chart, it.sourceUrl, it.jacketUrl, it.audioFile ?? null);
+        await saveChartToCloud(it.kshContent, it.chart, it.sourceUrl, it.jacketUrl, it.audioFile ?? null, chartSource);
       }
       await loadCloudData(cloudPage);
     } catch (err) { console.error('Failed to save group to cloud:', err); }
@@ -818,24 +822,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     setSelectedSongKey(null);
   };
 
-  // ─── Folder-aware import ───
-  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files) return;
-
-    // Group files by directory for folder imports
+  // ─── Shared file processing (used by both input[file] and drag-drop) ───
+  const processFileList = async (files: File[]) => {
     const dirMap = new Map<string, { kshFiles: File[]; audioFile: File | null; jacketFiles: File[] }>();
     const zipFiles: File[] = [];
 
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i];
+    for (const f of files) {
       if (f.name.endsWith('.zip')) { zipFiles.push(f); continue; }
-
-      // Get directory from webkitRelativePath or use '' for flat file selection
       const relPath = (f as any).webkitRelativePath || f.name;
       const parts = relPath.split('/');
-      // For folder imports: group by parent directory of the ksh file
-      // e.g. "song/nov.ksh" → dir = "song", "songs/mysong/exh.ksh" → dir = "songs/mysong"
       const dir = parts.length > 1 ? parts.slice(0, -1).join('/') : '__root__';
 
       if (!dirMap.has(dir)) dirMap.set(dir, { kshFiles: [], audioFile: null, jacketFiles: [] });
@@ -849,40 +844,33 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       }
     }
 
-    // Process each directory group
+    const results: LoadedChart[] = [];
+
     for (const [, bucket] of dirMap) {
-      // Per-difficulty jacket selection happens later, per-ksh.
       for (const kshFile of bucket.kshFiles) {
         const content = await kshFile.text();
         try {
           const chart = parseKSH(content);
-          // Difficulty fallback: if missing in meta, infer from filename.
           const fileDiff = diffFromFilename(kshFile.name);
           if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV' || ['MXM','INF','GRV','HVN','VVD','XCD','ULT'].includes(chart.meta.difficulty))) {
             chart.meta.difficulty = fileDiff;
           }
           const jacketFile = pickJacketForDifficulty(bucket.jacketFiles, chart.meta.difficulty);
           const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
-          setCharts(prev => [...prev, {
-            chart, audioFile: bucket.audioFile, fileName: kshFile.name,
-            source: 'local', kshContent: content, jacketUrl,
-          }]);
+          results.push({ chart, audioFile: bucket.audioFile, fileName: kshFile.name, source: 'local', kshContent: content, jacketUrl });
         } catch (err) { console.error(`Failed to parse KSH: ${kshFile.name}`, err); }
       }
     }
 
-    // Process zips
     for (const zipFile of zipFiles) {
       try {
         const zip = await JSZip.loadAsync(zipFile);
-        // Group zip entries by directory too
         const zipDirMap = new Map<string, { kshContents: { name: string; content: string }[]; audio: File | null; jacketImages: File[] }>();
 
         for (const [path, entry] of Object.entries(zip.files)) {
           if (entry.dir) continue;
           const name = path.split('/').pop() || path;
           const dir = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : '__root__';
-
           if (!zipDirMap.has(dir)) zipDirMap.set(dir, { kshContents: [], audio: null, jacketImages: [] });
           const bucket = zipDirMap.get(dir)!;
 
@@ -909,19 +897,103 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
               }
               const jacketFile = pickJacketForDifficulty(bucket.jacketImages, chart.meta.difficulty);
               const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
-              setCharts(prev => [...prev, {
-                chart, audioFile: bucket.audio, fileName: name,
-                source: 'local', kshContent: content, jacketUrl,
-              }]);
+              results.push({ chart, audioFile: bucket.audio, fileName: name, source: 'local', kshContent: content, jacketUrl });
             } catch (err) { console.error(`Failed to parse KSH from zip: ${name}`, err); }
           }
         }
       } catch (err) { console.error('Failed to read ZIP:', err); }
     }
 
-    // Reset the input so re-selecting the same folder works
+    return results;
+  };
+
+  // ─── Folder-aware import ───
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const arr = Array.from(files);
+    const results = await processFileList(arr);
+    if (results.length > 0) setCharts(prev => [...prev, ...results]);
     e.target.value = '';
   };
+
+  // ─── Drag & drop handler (local) ───
+  const handleLocalDrop = useCallback(async (e: React.DragEvent) => {
+    e.preventDefault();
+    const items = e.dataTransfer.items;
+    const files: File[] = [];
+    // Use webkitGetAsEntry for folder support
+    const entries: any[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const entry = (items[i] as any).webkitGetAsEntry?.();
+      if (entry) entries.push(entry);
+      else if (items[i].kind === 'file') {
+        const f = items[i].getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    // Recursively read directory entries
+    const readEntry = (entry: any): Promise<File[]> => new Promise(resolve => {
+      if (entry.isFile) {
+        entry.file((f: File) => resolve([f]));
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        reader.readEntries(async (entries: any[]) => {
+          const all: File[] = [];
+          for (const e of entries) all.push(...await readEntry(e));
+          resolve(all);
+        });
+      } else resolve([]);
+    });
+    for (const entry of entries) {
+      files.push(...await readEntry(entry));
+    }
+    if (files.length === 0) return;
+    const results = await processFileList(files);
+    if (results.length > 0) setCharts(prev => [...prev, ...results]);
+  }, []);
+
+  // ─── Drag & drop handler (cloud) — imports then uploads ───
+  const handleCloudDrop = useCallback(async (e: React.DragEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const items = e.dataTransfer.items;
+    const files: File[] = [];
+    const entries: any[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const entry = (items[i] as any).webkitGetAsEntry?.();
+      if (entry) entries.push(entry);
+      else if (items[i].kind === 'file') {
+        const f = items[i].getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    const readEntry = (entry: any): Promise<File[]> => new Promise(resolve => {
+      if (entry.isFile) entry.file((f: File) => resolve([f]));
+      else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        reader.readEntries(async (entries: any[]) => {
+          const all: File[] = [];
+          for (const e of entries) all.push(...await readEntry(e));
+          resolve(all);
+        });
+      } else resolve([]);
+    });
+    for (const entry of entries) files.push(...await readEntry(entry));
+    if (files.length === 0) return;
+    const results = await processFileList(files);
+    if (results.length === 0) return;
+    setCloudSaving(true);
+    try {
+      for (const r of results) {
+        if (r.kshContent) {
+          await saveChartToCloud(r.kshContent, r.chart, undefined, r.jacketUrl, r.audioFile ?? null, 'local');
+        }
+      }
+      await loadCloudData(cloudPage);
+    } catch (err) { console.error('Cloud drag-drop upload failed:', err); }
+    finally { setCloudSaving(false); }
+  }, [user, cloudPage]);
 
   const handlePlayDemo = () => onStartGame(parseKSH(DEMO_KSH), null);
   const handlePlayLaserDebug = () => onStartGame(parseKSH(LASER_DEBUG_KSH), null);
@@ -1094,7 +1166,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
           jacket = await blobToDataUrl(payload.jacketBlob);
         } catch { /* keep ksmChart.jacketUrl */ }
       }
-      await handleSaveToCloud(payload.kshContent, chart, ksmChart.downloadUrl, jacket, audioFile);
+      await handleSaveToCloud(payload.kshContent, chart, ksmChart.downloadUrl, jacket, audioFile, 'nautica');
     } catch (err) { console.error('KSM cloud save failed:', err); }
     finally { setKsmDownloading(null); }
   };
@@ -1134,12 +1206,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   const filteredCloudCharts = useMemo(() => {
     let filtered = cloudCharts;
+    if (cloudSourceFilter !== 'all') {
+      filtered = filtered.filter(c => (c.chart_source || 'local') === cloudSourceFilter);
+    }
     if (cloudSearch.trim()) {
       const q = cloudSearch.toLowerCase();
       filtered = filtered.filter(c => c.title.toLowerCase().includes(q) || c.artist.toLowerCase().includes(q));
     }
     return sortCloudCharts(filtered, cloudScores, cloudSortField, cloudSortDir);
-  }, [cloudCharts, cloudSearch, cloudScores, cloudSortField, cloudSortDir]);
+  }, [cloudCharts, cloudSearch, cloudScores, cloudSortField, cloudSortDir, cloudSourceFilter]);
 
   const cloudGroups = useMemo(() => groupCloudCharts(filteredCloudCharts), [filteredCloudCharts]);
   // Pagination only applies when ungrouped — grouped views show every saved song.
@@ -1596,6 +1671,22 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         </div>
                       )}
                     </div>
+                    <div className="flex rounded-lg overflow-hidden" style={{ border: '1px solid #222' }}>
+                      {([
+                        { v: 'all' as const, label: 'ALL' },
+                        { v: 'local' as const, label: 'LOCAL' },
+                        { v: 'nautica' as const, label: 'NAUTICA' },
+                      ]).map(opt => (
+                        <button key={opt.v} onClick={() => setCloudSourceFilter(opt.v)}
+                          className="px-2.5 py-2 text-[10px] font-bold tracking-wider transition-colors"
+                          style={{
+                            background: cloudSourceFilter === opt.v ? '#00BBFF22' : 'transparent',
+                            color: cloudSourceFilter === opt.v ? '#00BBFF' : '#556',
+                          }}>
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 ))}
 
@@ -1766,10 +1857,21 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                     <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{cloudTotal} chart{cloudTotal !== 1 ? 's' : ''} total</div>
                   </>
                 ) : (
-                  <div className="text-center py-12">
-                    <Cloud className="w-8 h-8 mx-auto mb-3" style={{ color: '#334' }} />
-                    <p className="text-sm" style={{ color: '#556' }}>{cloudSearch ? `No charts matching "${cloudSearch}"` : 'No charts saved yet.'}</p>
-                    <p className="text-xs mt-1" style={{ color: '#334' }}>Download charts from Nautica or import locally.</p>
+                  <div
+                    className="text-center py-12 rounded-xl transition-all"
+                    style={{
+                      border: `2px dashed ${cloudDragOver ? '#00BBFF' : '#222'}`,
+                      background: cloudDragOver ? 'rgba(0, 187, 255, 0.06)' : 'transparent',
+                    }}
+                    onDragOver={e => { e.preventDefault(); setCloudDragOver(true); }}
+                    onDragLeave={() => setCloudDragOver(false)}
+                    onDrop={e => { setCloudDragOver(false); handleCloudDrop(e); }}
+                  >
+                    <Cloud className="w-8 h-8 mx-auto mb-3" style={{ color: cloudDragOver ? '#00BBFF' : '#334' }} />
+                    <p className="text-sm" style={{ color: cloudDragOver ? '#00BBFF' : '#556' }}>
+                      {cloudDragOver ? 'Drop to upload charts' : (cloudSearch ? `No charts matching "${cloudSearch}"` : 'No charts saved yet.')}
+                    </p>
+                    <p className="text-xs mt-1" style={{ color: '#334' }}>Drag & drop .ksh/.zip/folders here, or download from Nautica.</p>
                   </div>
                 )}
               </>
@@ -1780,7 +1882,16 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
         {/* ===== LOCAL TAB ===== */}
         {activeTab === 'local' && (
           <>
-            <div className="mb-6 flex flex-col items-center gap-4">
+            <div
+              className="mb-6 flex flex-col items-center gap-4 rounded-xl p-6 transition-all"
+              style={{
+                border: `2px dashed ${localDragOver ? '#00BBFF' : '#333'}`,
+                background: localDragOver ? 'rgba(0, 187, 255, 0.06)' : 'transparent',
+              }}
+              onDragOver={e => { e.preventDefault(); setLocalDragOver(true); }}
+              onDragLeave={() => setLocalDragOver(false)}
+              onDrop={e => { setLocalDragOver(false); handleLocalDrop(e); }}
+            >
               <input ref={fileInputRef} type="file" accept=".ksh,.zip,.ogg,.mp3,.wav,.m4a,.flac,.png,.jpg,.jpeg,.bmp,.gif,.webp" multiple onChange={handleFileImport} className="hidden" />
               <input ref={folderInputRef} type="file" {...{ webkitdirectory: '', directory: '' } as any} onChange={handleFileImport} className="hidden" />
               <div className="flex gap-3">
@@ -1791,7 +1902,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                   IMPORT FOLDER
                 </Button>
               </div>
-              <p className="text-xs" style={{ color: '#445' }}>Select .ksh, .zip, audio, or import an entire chart folder</p>
+              <p className="text-xs" style={{ color: localDragOver ? '#00BBFF' : '#445' }}>
+                {localDragOver ? 'Drop .ksh, .zip, or chart folder here' : 'Drag & drop or click to import .ksh, .zip, audio, or entire chart folders'}
+              </p>
             </div>
 
             {charts.length > 0 && (

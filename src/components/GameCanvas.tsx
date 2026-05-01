@@ -375,9 +375,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     // Full track background (including laser lanes)
     const trackGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X, HW_H);
-    trackGrad.addColorStop(0, 'rgba(8, 8, 20, 0.7)');
-    trackGrad.addColorStop(0.5, 'rgba(12, 12, 28, 0.9)');
-    trackGrad.addColorStop(1, 'rgba(6, 6, 18, 0.95)');
+    trackGrad.addColorStop(0, 'rgba(8, 8, 20, 0.82)');
+    trackGrad.addColorStop(0.5, 'rgba(12, 12, 28, 0.94)');
+    trackGrad.addColorStop(1, 'rgba(6, 6, 18, 0.98)');
     ctx.fillStyle = trackGrad;
     ctx.fillRect(TRACK_X, 0, TRACK_W, HW_H);
 
@@ -1189,12 +1189,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       let cy = JUDGE_Y - 45;
       let labelY = JUDGE_Y - 25;
       let align: CanvasTextAlign = 'center';
-      if (pos === 'left') {
-        cx = TRACK_X + 30; align = 'left';
-        cy = HW_H * 0.4; labelY = cy + 20;
-      } else if (pos === 'right') {
-        cx = TRACK_X + TRACK_W - 30; align = 'right';
-        cy = HW_H * 0.4; labelY = cy + 20;
+      if (pos === 'upper') {
+        cy = HW_H * 0.35; labelY = cy + 20;
+      } else if (pos === 'upper+') {
+        cy = HW_H * 0.2; labelY = cy + 20;
       } else if (pos === 'judge-line') {
         cy = JUDGE_Y - 15; labelY = JUDGE_Y - 2;
       }
@@ -1549,10 +1547,14 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     lastGameLoopTimeRef.current = now;
     
     stateRef.current = processMisses(stateRef.current, chart, currentTime);
-    // Auto-play lasers: override knob deltas to perfectly track targets
+    // Auto-play logic — uses autoPlayMode (laser | button | all | off).
+    // Legacy back-compat: if autoPlayMode is absent, fall back to autoPlayLasers bool.
     const settings = settingsRef.current;
+    const apm = settings.autoPlayMode || (settings.autoPlayLasers ? 'laser' : 'off');
+    const autoLasers = apm === 'laser' || apm === 'all';
+    const autoButtons = apm === 'button' || apm === 'all';
     let deltas: [number, number];
-    if (settings.autoPlayLasers) {
+    if (autoLasers) {
       deltas = [0, 0];
       for (let side = 0; side < 2; side++) {
         const target = getLaserValueAtTime(chart.lasers, side, currentTime);
@@ -1577,10 +1579,19 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
     }
 
-    // Autoplay BT/FX holds: keep all currently-active longs in activeHolds
-    // so the hold-tick scorer scores them as held.
-    if (settings.autoPlayLasers) {
-      // (re-using autoPlayLasers as global autoplay toggle for holds too)
+    // Autoplay BT/FX: auto-hit chips + auto-hold longs
+    if (autoButtons) {
+      // Auto-hit chips: process any chip within the CRITICAL window
+      for (let ni = 0; ni < chart.notes.length; ni++) {
+        const note = chart.notes[ni];
+        if (note.duration > 0) continue; // skip longs
+        if (stateRef.current.noteStates.has(ni)) continue;
+        const diff = Math.abs(currentTime - note.time);
+        if (diff <= TIMING_WINDOWS.CRITICAL) {
+          stateRef.current = processInput(stateRef.current, chart, currentTime, note.lane, true);
+        }
+      }
+      // Auto-hold longs: keep all currently-active longs in activeHolds
       const holds = new Set(stateRef.current.activeHolds);
       for (const note of chart.notes) {
         if (note.duration <= 0) continue;

@@ -737,15 +737,20 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
               <div className="p-4 rounded-lg mt-4" style={{ background: '#111', border: '1px solid #222' }}>
                 <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>CHAIN DISPLAY POSITION</div>
                 <div className="flex gap-2 flex-wrap">
-                  {(['center', 'left', 'right', 'judge-line'] as const).map(pos => (
-                    <button key={pos} onClick={() => updateSetting('chainPosition', pos)}
-                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider capitalize"
+                  {([
+                    { value: 'center' as const, label: 'Center' },
+                    { value: 'upper' as const, label: 'Upper' },
+                    { value: 'upper+' as const, label: 'Upper +' },
+                    { value: 'judge-line' as const, label: 'Judge Line' },
+                  ]).map(opt => (
+                    <button key={opt.value} onClick={() => updateSetting('chainPosition', opt.value)}
+                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider"
                       style={{
-                        background: settings.chainPosition === pos ? '#00BBFF22' : '#0a0a15',
-                        color: settings.chainPosition === pos ? '#00BBFF' : '#556',
-                        border: `1px solid ${settings.chainPosition === pos ? '#00BBFF44' : '#222'}`,
+                        background: settings.chainPosition === opt.value ? '#00BBFF22' : '#0a0a15',
+                        color: settings.chainPosition === opt.value ? '#00BBFF' : '#556',
+                        border: `1px solid ${settings.chainPosition === opt.value ? '#00BBFF44' : '#222'}`,
                       }}>
-                      {pos.replace('-', ' ')}
+                      {opt.label}
                     </button>
                   ))}
                 </div>
@@ -760,23 +765,31 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
 
               {/* Auto-play Lasers */}
               <div className="p-4 rounded-lg mt-4" style={{ background: '#111', border: '1px solid #222' }}>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-sm font-bold" style={{ color: settings.autoPlayLasers ? '#00BBFF' : '#778' }}>AUTO-PLAY LASERS</div>
-                    <p className="text-xs mt-1" style={{ color: '#556' }}>Automatically plays TSUMAMI (laser) sections perfectly</p>
-                  </div>
-                  <button
-                    onClick={() => updateSetting('autoPlayLasers', !settings.autoPlayLasers)}
-                    className="px-3 py-1.5 rounded text-xs font-bold tracking-wider"
-                    style={{
-                      background: settings.autoPlayLasers ? '#00BBFF22' : '#0a0a15',
-                      color: settings.autoPlayLasers ? '#00BBFF' : '#556',
-                      border: `1px solid ${settings.autoPlayLasers ? '#00BBFF44' : '#222'}`,
+                <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>AUTO-PLAY</div>
+                <div className="flex gap-2 flex-wrap">
+                  {([
+                    { value: 'off' as const, label: 'OFF' },
+                    { value: 'laser' as const, label: 'LASER' },
+                    { value: 'button' as const, label: 'BUTTON' },
+                    { value: 'all' as const, label: 'ALL' },
+                  ]).map(opt => (
+                    <button key={opt.value} onClick={() => {
+                      updateSetting('autoPlayMode', opt.value);
+                      updateSetting('autoPlayLasers', opt.value === 'laser' || opt.value === 'all');
                     }}
-                  >
-                    {settings.autoPlayLasers ? 'ON' : 'OFF'}
-                  </button>
+                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider flex-1"
+                      style={{
+                        background: (settings.autoPlayMode || (settings.autoPlayLasers ? 'laser' : 'off')) === opt.value ? '#00BBFF22' : '#0a0a15',
+                        color: (settings.autoPlayMode || (settings.autoPlayLasers ? 'laser' : 'off')) === opt.value ? '#00BBFF' : '#556',
+                        border: `1px solid ${(settings.autoPlayMode || (settings.autoPlayLasers ? 'laser' : 'off')) === opt.value ? '#00BBFF44' : '#222'}`,
+                      }}>
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
+                <p className="text-xs mt-2" style={{ color: '#445' }}>
+                  Laser = auto-play TSUMAMI only · Button = auto-play BT/FX only · All = full auto
+                </p>
               </div>
 
               {/* Framerate Cap */}
