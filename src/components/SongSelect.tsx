@@ -1136,12 +1136,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   const filteredCloudCharts = useMemo(() => {
     let filtered = cloudCharts;
+    if (cloudSourceFilter !== 'all') {
+      filtered = filtered.filter(c => (c.chart_source || 'local') === cloudSourceFilter);
+    }
     if (cloudSearch.trim()) {
       const q = cloudSearch.toLowerCase();
       filtered = filtered.filter(c => c.title.toLowerCase().includes(q) || c.artist.toLowerCase().includes(q));
     }
     return sortCloudCharts(filtered, cloudScores, cloudSortField, cloudSortDir);
-  }, [cloudCharts, cloudSearch, cloudScores, cloudSortField, cloudSortDir]);
+  }, [cloudCharts, cloudSearch, cloudScores, cloudSortField, cloudSortDir, cloudSourceFilter]);
 
   const cloudGroups = useMemo(() => groupCloudCharts(filteredCloudCharts), [filteredCloudCharts]);
   // Pagination only applies when ungrouped — grouped views show every saved song.
