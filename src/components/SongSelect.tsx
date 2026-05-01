@@ -700,6 +700,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [cloudSortField, setCloudSortField] = useState<SortField>('created_at');
   const [cloudSortDir, setCloudSortDir] = useState<SortDir>('desc');
   const [cloudSaving, setCloudSaving] = useState(false);
+  const [cloudSourceFilter, setCloudSourceFilter] = useState<'all' | 'local' | 'nautica'>('all');
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [cloudPage, setCloudPage] = useState(1);
   const [cloudTotal, setCloudTotal] = useState(0);
