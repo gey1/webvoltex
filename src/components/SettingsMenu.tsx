@@ -737,15 +737,20 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
               <div className="p-4 rounded-lg mt-4" style={{ background: '#111', border: '1px solid #222' }}>
                 <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>CHAIN DISPLAY POSITION</div>
                 <div className="flex gap-2 flex-wrap">
-                  {(['center', 'left', 'right', 'judge-line'] as const).map(pos => (
-                    <button key={pos} onClick={() => updateSetting('chainPosition', pos)}
-                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider capitalize"
+                  {([
+                    { value: 'center' as const, label: 'Center' },
+                    { value: 'upper' as const, label: 'Upper' },
+                    { value: 'upper+' as const, label: 'Upper +' },
+                    { value: 'judge-line' as const, label: 'Judge Line' },
+                  ]).map(opt => (
+                    <button key={opt.value} onClick={() => updateSetting('chainPosition', opt.value)}
+                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider"
                       style={{
-                        background: settings.chainPosition === pos ? '#00BBFF22' : '#0a0a15',
-                        color: settings.chainPosition === pos ? '#00BBFF' : '#556',
-                        border: `1px solid ${settings.chainPosition === pos ? '#00BBFF44' : '#222'}`,
+                        background: settings.chainPosition === opt.value ? '#00BBFF22' : '#0a0a15',
+                        color: settings.chainPosition === opt.value ? '#00BBFF' : '#556',
+                        border: `1px solid ${settings.chainPosition === opt.value ? '#00BBFF44' : '#222'}`,
                       }}>
-                      {pos.replace('-', ' ')}
+                      {opt.label}
                     </button>
                   ))}
                 </div>
