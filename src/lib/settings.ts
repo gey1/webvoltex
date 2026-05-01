@@ -66,6 +66,8 @@ export interface GameSettings {
   effectVolume: number;
   bgDim: number;
   autoPlayLasers: boolean;
+  /** Fine-grained autoplay: off | laser | button | all. Overrides legacy autoPlayLasers. */
+  autoPlayMode: AutoPlayMode;
   framerateCap: number;
   landscapeZoom: number;
   /** Menu navigation bindings (KB + gamepad pair per action). */
