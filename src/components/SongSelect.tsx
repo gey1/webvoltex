@@ -691,6 +691,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   const [ksmTotal, setKsmTotal] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
+  const [localDragOver, setLocalDragOver] = useState(false);
+  const [cloudDragOver, setCloudDragOver] = useState(false);
 
   // Cloud state — paginated
   const [cloudCharts, setCloudCharts] = useState<CloudChart[]>([]);
