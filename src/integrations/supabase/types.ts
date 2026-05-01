@@ -19,6 +19,7 @@ export type Database = {
           artist: string
           audio_data: string | null
           bpm: string
+          chart_source: string
           created_at: string
           difficulty: string
           id: string
@@ -36,6 +37,7 @@ export type Database = {
           artist?: string
           audio_data?: string | null
           bpm?: string
+          chart_source?: string
           created_at?: string
           difficulty?: string
           id?: string
@@ -53,6 +55,7 @@ export type Database = {
           artist?: string
           audio_data?: string | null
           bpm?: string
+          chart_source?: string
           created_at?: string
           difficulty?: string
           id?: string
