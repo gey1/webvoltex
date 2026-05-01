@@ -1857,10 +1857,21 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                     <div className="text-center text-[10px] mt-2" style={{ color: '#445' }}>{cloudTotal} chart{cloudTotal !== 1 ? 's' : ''} total</div>
                   </>
                 ) : (
-                  <div className="text-center py-12">
-                    <Cloud className="w-8 h-8 mx-auto mb-3" style={{ color: '#334' }} />
-                    <p className="text-sm" style={{ color: '#556' }}>{cloudSearch ? `No charts matching "${cloudSearch}"` : 'No charts saved yet.'}</p>
-                    <p className="text-xs mt-1" style={{ color: '#334' }}>Download charts from Nautica or import locally.</p>
+                  <div
+                    className="text-center py-12 rounded-xl transition-all"
+                    style={{
+                      border: `2px dashed ${cloudDragOver ? '#00BBFF' : '#222'}`,
+                      background: cloudDragOver ? 'rgba(0, 187, 255, 0.06)' : 'transparent',
+                    }}
+                    onDragOver={e => { e.preventDefault(); setCloudDragOver(true); }}
+                    onDragLeave={() => setCloudDragOver(false)}
+                    onDrop={e => { setCloudDragOver(false); handleCloudDrop(e); }}
+                  >
+                    <Cloud className="w-8 h-8 mx-auto mb-3" style={{ color: cloudDragOver ? '#00BBFF' : '#334' }} />
+                    <p className="text-sm" style={{ color: cloudDragOver ? '#00BBFF' : '#556' }}>
+                      {cloudDragOver ? 'Drop to upload charts' : (cloudSearch ? `No charts matching "${cloudSearch}"` : 'No charts saved yet.')}
+                    </p>
+                    <p className="text-xs mt-1" style={{ color: '#334' }}>Drag & drop .ksh/.zip/folders here, or download from Nautica.</p>
                   </div>
                 )}
               </>
