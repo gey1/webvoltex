@@ -16,6 +16,7 @@ export interface CloudChart {
   /** Tiny WebP thumbnail (data URL) for fast list rendering. Falls back to jacket_url. */
   jacket_thumb?: string | null;
   source_url: string | null;
+  chart_source: string;
   note_count: number;
   audio_data?: string | null;
   created_at: string;
