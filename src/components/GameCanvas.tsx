@@ -375,9 +375,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     // Full track background (including laser lanes)
     const trackGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X, HW_H);
-    trackGrad.addColorStop(0, 'rgba(8, 8, 20, 0.7)');
-    trackGrad.addColorStop(0.5, 'rgba(12, 12, 28, 0.9)');
-    trackGrad.addColorStop(1, 'rgba(6, 6, 18, 0.95)');
+    trackGrad.addColorStop(0, 'rgba(8, 8, 20, 0.82)');
+    trackGrad.addColorStop(0.5, 'rgba(12, 12, 28, 0.94)');
+    trackGrad.addColorStop(1, 'rgba(6, 6, 18, 0.98)');
     ctx.fillStyle = trackGrad;
     ctx.fillRect(TRACK_X, 0, TRACK_W, HW_H);
 
