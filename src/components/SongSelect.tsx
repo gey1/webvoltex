@@ -1094,7 +1094,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
           jacket = await blobToDataUrl(payload.jacketBlob);
         } catch { /* keep ksmChart.jacketUrl */ }
       }
-      await handleSaveToCloud(payload.kshContent, chart, ksmChart.downloadUrl, jacket, audioFile);
+      await handleSaveToCloud(payload.kshContent, chart, ksmChart.downloadUrl, jacket, audioFile, 'nautica');
     } catch (err) { console.error('KSM cloud save failed:', err); }
     finally { setKsmDownloading(null); }
   };
