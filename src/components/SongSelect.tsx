@@ -1871,7 +1871,16 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
         {/* ===== LOCAL TAB ===== */}
         {activeTab === 'local' && (
           <>
-            <div className="mb-6 flex flex-col items-center gap-4">
+            <div
+              className="mb-6 flex flex-col items-center gap-4 rounded-xl p-6 transition-all"
+              style={{
+                border: `2px dashed ${localDragOver ? '#00BBFF' : '#333'}`,
+                background: localDragOver ? 'rgba(0, 187, 255, 0.06)' : 'transparent',
+              }}
+              onDragOver={e => { e.preventDefault(); setLocalDragOver(true); }}
+              onDragLeave={() => setLocalDragOver(false)}
+              onDrop={e => { setLocalDragOver(false); handleLocalDrop(e); }}
+            >
               <input ref={fileInputRef} type="file" accept=".ksh,.zip,.ogg,.mp3,.wav,.m4a,.flac,.png,.jpg,.jpeg,.bmp,.gif,.webp" multiple onChange={handleFileImport} className="hidden" />
               <input ref={folderInputRef} type="file" {...{ webkitdirectory: '', directory: '' } as any} onChange={handleFileImport} className="hidden" />
               <div className="flex gap-3">
@@ -1882,7 +1891,9 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                   IMPORT FOLDER
                 </Button>
               </div>
-              <p className="text-xs" style={{ color: '#445' }}>Select .ksh, .zip, audio, or import an entire chart folder</p>
+              <p className="text-xs" style={{ color: localDragOver ? '#00BBFF' : '#445' }}>
+                {localDragOver ? 'Drop .ksh, .zip, or chart folder here' : 'Drag & drop or click to import .ksh, .zip, audio, or entire chart folders'}
+              </p>
             </div>
 
             {charts.length > 0 && (
