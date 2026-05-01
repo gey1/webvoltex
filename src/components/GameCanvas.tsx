@@ -1547,10 +1547,14 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     lastGameLoopTimeRef.current = now;
     
     stateRef.current = processMisses(stateRef.current, chart, currentTime);
-    // Auto-play lasers: override knob deltas to perfectly track targets
+    // Auto-play logic — uses autoPlayMode (laser | button | all | off).
+    // Legacy back-compat: if autoPlayMode is absent, fall back to autoPlayLasers bool.
     const settings = settingsRef.current;
+    const apm = settings.autoPlayMode || (settings.autoPlayLasers ? 'laser' : 'off');
+    const autoLasers = apm === 'laser' || apm === 'all';
+    const autoButtons = apm === 'button' || apm === 'all';
     let deltas: [number, number];
-    if (settings.autoPlayLasers) {
+    if (autoLasers) {
       deltas = [0, 0];
       for (let side = 0; side < 2; side++) {
         const target = getLaserValueAtTime(chart.lasers, side, currentTime);
@@ -1575,10 +1579,17 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
     }
 
-    // Autoplay BT/FX holds: keep all currently-active longs in activeHolds
-    // so the hold-tick scorer scores them as held.
-    if (settings.autoPlayLasers) {
-      // (re-using autoPlayLasers as global autoplay toggle for holds too)
+    // Autoplay BT/FX: auto-hit chips + auto-hold longs
+    if (autoButtons) {
+      // Auto-hit chips: process any chip within the CRITICAL window
+      for (const note of chart.notes) {
+        if (note.duration > 0) continue; // skip longs
+        const diff = Math.abs(currentTime - note.time);
+        if (diff <= TIMING_WINDOWS.CRITICAL && !stateRef.current.hitNotes.has(chart.notes.indexOf(note))) {
+          stateRef.current = processInput(stateRef.current, chart, currentTime, note.lane);
+        }
+      }
+      // Auto-hold longs: keep all currently-active longs in activeHolds
       const holds = new Set(stateRef.current.activeHolds);
       for (const note of chart.notes) {
         if (note.duration <= 0) continue;
