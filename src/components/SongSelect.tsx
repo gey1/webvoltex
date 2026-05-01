@@ -1617,6 +1617,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         </button>
                       ))}
                     </div>
+                  </div>
                 ))}
 
                 {cloudLoading ? (
