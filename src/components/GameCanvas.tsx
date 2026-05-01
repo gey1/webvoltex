@@ -1582,11 +1582,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     // Autoplay BT/FX: auto-hit chips + auto-hold longs
     if (autoButtons) {
       // Auto-hit chips: process any chip within the CRITICAL window
-      for (const note of chart.notes) {
+      for (let ni = 0; ni < chart.notes.length; ni++) {
+        const note = chart.notes[ni];
         if (note.duration > 0) continue; // skip longs
+        if (stateRef.current.noteStates.has(ni)) continue;
         const diff = Math.abs(currentTime - note.time);
-        if (diff <= TIMING_WINDOWS.CRITICAL && !stateRef.current.hitNotes.has(chart.notes.indexOf(note))) {
-          stateRef.current = processInput(stateRef.current, chart, currentTime, note.lane);
+        if (diff <= TIMING_WINDOWS.CRITICAL) {
+          stateRef.current = processInput(stateRef.current, chart, currentTime, note.lane, true);
         }
       }
       // Auto-hold longs: keep all currently-active longs in activeHolds
