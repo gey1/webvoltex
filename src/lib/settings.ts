@@ -156,6 +156,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   effectVolume: 80,
   bgDim: 80,
   autoPlayLasers: false,
+  autoPlayMode: 'off',
   framerateCap: 0,
   landscapeZoom: 1.3,
   menuBindings: DEFAULT_MENU_BINDINGS,
