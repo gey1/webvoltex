@@ -800,12 +800,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
   /** Upload every difficulty in a song group together (shares audio + jacket). */
   const handleSaveGroupToCloud = async (
     items: { kshContent: string; chart: Chart; sourceUrl?: string; jacketUrl?: string; audioFile?: File | null }[],
+    chartSource: 'local' | 'nautica' = 'local',
   ) => {
     if (!user || items.length === 0) return;
     setCloudSaving(true);
     try {
       for (const it of items) {
-        await saveChartToCloud(it.kshContent, it.chart, it.sourceUrl, it.jacketUrl, it.audioFile ?? null);
+        await saveChartToCloud(it.kshContent, it.chart, it.sourceUrl, it.jacketUrl, it.audioFile ?? null, chartSource);
       }
       await loadCloudData(cloudPage);
     } catch (err) { console.error('Failed to save group to cloud:', err); }
