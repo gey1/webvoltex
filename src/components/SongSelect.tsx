@@ -820,24 +820,15 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     setSelectedSongKey(null);
   };
 
-  // ─── Folder-aware import ───
-  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files) return;
-
-    // Group files by directory for folder imports
+  // ─── Shared file processing (used by both input[file] and drag-drop) ───
+  const processFileList = async (files: File[]) => {
     const dirMap = new Map<string, { kshFiles: File[]; audioFile: File | null; jacketFiles: File[] }>();
     const zipFiles: File[] = [];
 
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i];
+    for (const f of files) {
       if (f.name.endsWith('.zip')) { zipFiles.push(f); continue; }
-
-      // Get directory from webkitRelativePath or use '' for flat file selection
       const relPath = (f as any).webkitRelativePath || f.name;
       const parts = relPath.split('/');
-      // For folder imports: group by parent directory of the ksh file
-      // e.g. "song/nov.ksh" → dir = "song", "songs/mysong/exh.ksh" → dir = "songs/mysong"
       const dir = parts.length > 1 ? parts.slice(0, -1).join('/') : '__root__';
 
       if (!dirMap.has(dir)) dirMap.set(dir, { kshFiles: [], audioFile: null, jacketFiles: [] });
@@ -851,40 +842,33 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       }
     }
 
-    // Process each directory group
+    const results: LoadedChart[] = [];
+
     for (const [, bucket] of dirMap) {
-      // Per-difficulty jacket selection happens later, per-ksh.
       for (const kshFile of bucket.kshFiles) {
         const content = await kshFile.text();
         try {
           const chart = parseKSH(content);
-          // Difficulty fallback: if missing in meta, infer from filename.
           const fileDiff = diffFromFilename(kshFile.name);
           if (fileDiff && (!chart.meta.difficulty || chart.meta.difficulty === 'NOV' || ['MXM','INF','GRV','HVN','VVD','XCD','ULT'].includes(chart.meta.difficulty))) {
             chart.meta.difficulty = fileDiff;
           }
           const jacketFile = pickJacketForDifficulty(bucket.jacketFiles, chart.meta.difficulty);
           const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
-          setCharts(prev => [...prev, {
-            chart, audioFile: bucket.audioFile, fileName: kshFile.name,
-            source: 'local', kshContent: content, jacketUrl,
-          }]);
+          results.push({ chart, audioFile: bucket.audioFile, fileName: kshFile.name, source: 'local', kshContent: content, jacketUrl });
         } catch (err) { console.error(`Failed to parse KSH: ${kshFile.name}`, err); }
       }
     }
 
-    // Process zips
     for (const zipFile of zipFiles) {
       try {
         const zip = await JSZip.loadAsync(zipFile);
-        // Group zip entries by directory too
         const zipDirMap = new Map<string, { kshContents: { name: string; content: string }[]; audio: File | null; jacketImages: File[] }>();
 
         for (const [path, entry] of Object.entries(zip.files)) {
           if (entry.dir) continue;
           const name = path.split('/').pop() || path;
           const dir = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : '__root__';
-
           if (!zipDirMap.has(dir)) zipDirMap.set(dir, { kshContents: [], audio: null, jacketImages: [] });
           const bucket = zipDirMap.get(dir)!;
 
@@ -911,19 +895,103 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
               }
               const jacketFile = pickJacketForDifficulty(bucket.jacketImages, chart.meta.difficulty);
               const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
-              setCharts(prev => [...prev, {
-                chart, audioFile: bucket.audio, fileName: name,
-                source: 'local', kshContent: content, jacketUrl,
-              }]);
+              results.push({ chart, audioFile: bucket.audio, fileName: name, source: 'local', kshContent: content, jacketUrl });
             } catch (err) { console.error(`Failed to parse KSH from zip: ${name}`, err); }
           }
         }
       } catch (err) { console.error('Failed to read ZIP:', err); }
     }
 
-    // Reset the input so re-selecting the same folder works
+    return results;
+  };
+
+  // ─── Folder-aware import ───
+  const handleFileImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files) return;
+    const arr = Array.from(files);
+    const results = await processFileList(arr);
+    if (results.length > 0) setCharts(prev => [...prev, ...results]);
     e.target.value = '';
   };
+
+  // ─── Drag & drop handler (local) ───
+  const handleLocalDrop = useCallback(async (e: React.DragEvent) => {
+    e.preventDefault();
+    const items = e.dataTransfer.items;
+    const files: File[] = [];
+    // Use webkitGetAsEntry for folder support
+    const entries: any[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const entry = (items[i] as any).webkitGetAsEntry?.();
+      if (entry) entries.push(entry);
+      else if (items[i].kind === 'file') {
+        const f = items[i].getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    // Recursively read directory entries
+    const readEntry = (entry: any): Promise<File[]> => new Promise(resolve => {
+      if (entry.isFile) {
+        entry.file((f: File) => resolve([f]));
+      } else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        reader.readEntries(async (entries: any[]) => {
+          const all: File[] = [];
+          for (const e of entries) all.push(...await readEntry(e));
+          resolve(all);
+        });
+      } else resolve([]);
+    });
+    for (const entry of entries) {
+      files.push(...await readEntry(entry));
+    }
+    if (files.length === 0) return;
+    const results = await processFileList(files);
+    if (results.length > 0) setCharts(prev => [...prev, ...results]);
+  }, []);
+
+  // ─── Drag & drop handler (cloud) — imports then uploads ───
+  const handleCloudDrop = useCallback(async (e: React.DragEvent) => {
+    e.preventDefault();
+    if (!user) return;
+    const items = e.dataTransfer.items;
+    const files: File[] = [];
+    const entries: any[] = [];
+    for (let i = 0; i < items.length; i++) {
+      const entry = (items[i] as any).webkitGetAsEntry?.();
+      if (entry) entries.push(entry);
+      else if (items[i].kind === 'file') {
+        const f = items[i].getAsFile();
+        if (f) files.push(f);
+      }
+    }
+    const readEntry = (entry: any): Promise<File[]> => new Promise(resolve => {
+      if (entry.isFile) entry.file((f: File) => resolve([f]));
+      else if (entry.isDirectory) {
+        const reader = entry.createReader();
+        reader.readEntries(async (entries: any[]) => {
+          const all: File[] = [];
+          for (const e of entries) all.push(...await readEntry(e));
+          resolve(all);
+        });
+      } else resolve([]);
+    });
+    for (const entry of entries) files.push(...await readEntry(entry));
+    if (files.length === 0) return;
+    const results = await processFileList(files);
+    if (results.length === 0) return;
+    setCloudSaving(true);
+    try {
+      for (const r of results) {
+        if (r.kshContent) {
+          await saveChartToCloud(r.kshContent, r.chart, undefined, r.jacketUrl, r.audioFile ?? null, 'local');
+        }
+      }
+      await loadCloudData(cloudPage);
+    } catch (err) { console.error('Cloud drag-drop upload failed:', err); }
+    finally { setCloudSaving(false); }
+  }, [user, cloudPage]);
 
   const handlePlayDemo = () => onStartGame(parseKSH(DEMO_KSH), null);
   const handlePlayLaserDebug = () => onStartGame(parseKSH(LASER_DEBUG_KSH), null);
