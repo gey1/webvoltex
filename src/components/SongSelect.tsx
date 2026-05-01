@@ -1601,7 +1601,22 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         </div>
                       )}
                     </div>
-                  </div>
+                    <div className="flex rounded-lg overflow-hidden" style={{ border: '1px solid #222' }}>
+                      {([
+                        { v: 'all' as const, label: 'ALL' },
+                        { v: 'local' as const, label: 'LOCAL' },
+                        { v: 'nautica' as const, label: 'NAUTICA' },
+                      ]).map(opt => (
+                        <button key={opt.v} onClick={() => setCloudSourceFilter(opt.v)}
+                          className="px-2.5 py-2 text-[10px] font-bold tracking-wider transition-colors"
+                          style={{
+                            background: cloudSourceFilter === opt.v ? '#00BBFF22' : 'transparent',
+                            color: cloudSourceFilter === opt.v ? '#00BBFF' : '#556',
+                          }}>
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                 ))}
 
                 {cloudLoading ? (
