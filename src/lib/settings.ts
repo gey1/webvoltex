@@ -75,7 +75,7 @@ export interface GameSettings {
   /** Laser cursor/body colors. */
   laserColors: { left: string; right: string };
   /** Chain (combo) display position during play. */
-  chainPosition: 'center' | 'left' | 'right' | 'judge-line';
+  chainPosition: 'center' | 'upper' | 'upper+' | 'judge-line';
 }
 
 // USC-style defaults for each input mode. Switching mode restores its layout.
