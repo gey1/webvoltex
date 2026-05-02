@@ -1733,7 +1733,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     cancelAnimationFrame(animFrameRef.current);
     if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
     // Instant restart — skip countdown
-    stateRef.current = createInitialState(settingsRef.current.gaugeType);
+    stateRef.current = createInitialState(settingsRef.current.gaugeType, chart);
     laserStateRef.current = createLaserState();
     laserRollRef.current = createLaserRollState();
     knobPositionsRef.current = [0.5, 0.5];
