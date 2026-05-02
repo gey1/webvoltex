@@ -26,6 +26,21 @@ export function emptyCategoryJudgments(): CategoryJudgments {
   return { 'S-CRITICAL': 0, 'CRITICAL': 0, 'NEAR': 0, 'ERROR': 0 };
 }
 
+/**
+ * USC-style pre-computed gauge parameters, scaled by chart density.
+ * Gauge operates in 0.0–1.0 range internally (displayed as 0–100%).
+ */
+export interface GaugeParams {
+  shortGaugeGain: number;   // gain per chip critical hit
+  tickGaugeGain: number;    // gain per hold/laser tick hit
+  nearGaugeGain: number;    // gain per chip near hit
+  shortMissDrain: number;   // loss per chip miss
+  longMissDrain: number;    // loss per hold/laser tick miss
+  startGauge: number;       // 0.0 or 1.0
+  clearThreshold: number;   // 0.70 for effective
+  failOnZero: boolean;
+}
+
 export interface GameState {
   score: number;
   exScore: number;
@@ -39,9 +54,10 @@ export interface GameState {
   noteStates: Map<number, 'hit' | 'miss'>;
   activeHolds: Set<number>;
   lastJudgment: JudgmentResult | null;
-  gauge: number;
+  gauge: number; // 0–100 for display
   gaugeType: GaugeType;
   arsFallback: GaugeType | null;
+  gaugeParams: GaugeParams;
   // Early/late tracking (negative = early, positive = late)
   earlyCount: number;
   lateCount: number;
@@ -74,60 +90,147 @@ const EX_WEIGHTS: Record<Judgment, number> = {
   'ERROR': 0,
 };
 
-// Gauge rules
-interface GaugeRules {
-  chipGain: (totalChain: number) => number;
-  nearChipGain: (totalChain: number) => number;
-  errorChipLoss: number;
-  errorHoldLoss: number;
-  reducedBelow30: boolean;
-  startGauge: number;
-  clearThreshold: number;
-  failOnZero: boolean;
+const HOLD_TICK_MS = 50; // ~20 ticks/sec
+
+/**
+ * Count singles (chips) and ticks (hold ticks + laser ticks) from chart,
+ * matching USC's MapTotals calculation.
+ */
+export function countMapTotals(chart: Chart): { numSingles: number; numTicks: number } {
+  let numSingles = 0;
+  let numTicks = 0;
+
+  for (const note of chart.notes) {
+    if (note.duration <= 0) {
+      numSingles++;
+    } else {
+      // Hold ticks: one tick per HOLD_TICK_MS within the hold body
+      const tickStart = note.time + 20;
+      const tickEnd = note.time + note.duration - 20;
+      if (tickEnd > tickStart) {
+        numTicks += Math.max(1, Math.floor((tickEnd - tickStart) / HOLD_TICK_MS));
+      }
+    }
+  }
+
+  // Laser ticks: estimate based on active laser duration
+  // USC fires one tick per frame (~16.67ms at 60fps) per active laser side.
+  // We estimate using the same HOLD_TICK_MS cadence for consistency.
+  for (const seg of chart.lasers) {
+    if (seg.points.length < 2) continue;
+    const segStart = seg.points[0].time;
+    const segEnd = seg.points[seg.points.length - 1].time;
+    const duration = segEnd - segStart;
+    if (duration > 0) {
+      // Laser ticks fire every frame; approximate at same density as hold ticks
+      numTicks += Math.max(1, Math.floor(duration / HOLD_TICK_MS));
+    }
+  }
+
+  return { numSingles, numTicks };
 }
 
-function getGaugeRules(type: GaugeType): GaugeRules {
-  switch (type) {
+/**
+ * Compute USC-style gauge parameters based on chart content and gauge type.
+ * Mirrors GaugeNormal::Init from USC Gauge.cpp:
+ *   ftotal = 2.101 (210.1% total gain budget for perfect play on normal gauge)
+ *   shortGaugeGain = (ftotal * 20) / (5 * (numTicks + 4 * numSingles))
+ *   tickGaugeGain  = shortGaugeGain / 4
+ *   nearGaugeGain  = shortGaugeGain / 3
+ *   shortMissDrain = 0.02 * drainMultiplier
+ *   longMissDrain  = shortMissDrain / 4
+ *
+ * drainMultiplier scales with song length for songs >100s (default drainNormal=100, drainHalf=200).
+ */
+export function computeGaugeParams(chart: Chart, gaugeType: GaugeType): GaugeParams {
+  const { numSingles, numTicks } = countMapTotals(chart);
+
+  // USC ftotal = 2.101 (0.0-1.0 scale, meaning 210% overshoot for perfect)
+  const ftotal = 2.101;
+  const denominator = 5 * (numTicks + 4 * numSingles);
+
+  let shortGaugeGain: number;
+  let tickGaugeGain: number;
+
+  if (denominator === 0) {
+    shortGaugeGain = 0;
+    tickGaugeGain = 0;
+  } else if (numTicks === 0 && numSingles > 0) {
+    shortGaugeGain = ftotal / numSingles;
+    tickGaugeGain = 0;
+  } else if (numSingles === 0 && numTicks > 0) {
+    tickGaugeGain = ftotal / numTicks;
+    shortGaugeGain = tickGaugeGain * 4;
+  } else {
+    shortGaugeGain = (ftotal * 20) / denominator;
+    tickGaugeGain = shortGaugeGain / 4;
+  }
+
+  const nearGaugeGain = shortGaugeGain / 3;
+
+  // Drain multiplier based on song length (USC defaults: drainNormal=100s, drainHalf=200s)
+  const songLengthMs = chart.bars.length > 0 ? chart.bars[chart.bars.length - 1] : 0;
+  const songLengthSec = songLengthMs / 1000;
+  const drainNormal = 100;
+  const drainHalf = 200;
+  const secondsOver = Math.max(0, songLengthSec - drainNormal);
+  const drainMultiplier = 1.0 / (1.0 + secondsOver / (drainHalf - drainNormal));
+
+  const baseMissDrain = 0.02; // USC s_missDrainPercent
+  const shortMissDrain = baseMissDrain * drainMultiplier;
+  const longMissDrain = shortMissDrain / 4;
+
+  // For hard/excessive gauges: same gains (though they don't add gauge),
+  // but higher miss drain
+  switch (gaugeType) {
     case 'EFFECTIVE':
       return {
-        chipGain: () => 1.0,
-        nearChipGain: () => 0.33,
-        errorChipLoss: 2.0,
-        errorHoldLoss: 0.5,
-        reducedBelow30: false,
+        shortGaugeGain,
+        tickGaugeGain,
+        nearGaugeGain,
+        shortMissDrain,
+        longMissDrain,
         startGauge: 0,
-        clearThreshold: 70,
+        clearThreshold: 0.70,
         failOnZero: false,
       };
     case 'EXCESSIVE':
     case 'EXCESSIVE+ARS':
       return {
-        chipGain: () => 0,
-        nearChipGain: () => 0,
-        errorChipLoss: 9.0,
-        errorHoldLoss: 2.25,
-        reducedBelow30: true,
-        startGauge: 100,
-        clearThreshold: 0.01,
+        shortGaugeGain: 0,
+        tickGaugeGain: 0,
+        nearGaugeGain: 0,
+        shortMissDrain: shortMissDrain * 4.5, // USC hard drain is harsher
+        longMissDrain: longMissDrain * 4.5,
+        startGauge: 1.0,
+        clearThreshold: 0.001,
         failOnZero: true,
       };
     case 'MAXXIVE':
     case 'MAXXIVE+ARS':
       return {
-        chipGain: () => 0,
-        nearChipGain: () => 0,
-        errorChipLoss: 20.0,
-        errorHoldLoss: 5.0,
-        reducedBelow30: false,
-        startGauge: 100,
-        clearThreshold: 0.01,
+        shortGaugeGain: 0,
+        tickGaugeGain: 0,
+        nearGaugeGain: 0,
+        shortMissDrain: shortMissDrain * 10,
+        longMissDrain: longMissDrain * 10,
+        startGauge: 1.0,
+        clearThreshold: 0.001,
         failOnZero: true,
       };
   }
 }
 
-export function createInitialState(gaugeType: GaugeType = 'EFFECTIVE'): GameState {
-  const rules = getGaugeRules(gaugeType);
+export function createInitialState(gaugeType: GaugeType = 'EFFECTIVE', chart?: Chart): GameState {
+  const defaultParams: GaugeParams = {
+    shortGaugeGain: 0, tickGaugeGain: 0, nearGaugeGain: 0,
+    shortMissDrain: 0.02, longMissDrain: 0.005,
+    startGauge: gaugeType === 'EFFECTIVE' ? 0 : 1.0,
+    clearThreshold: gaugeType === 'EFFECTIVE' ? 0.70 : 0.001,
+    failOnZero: gaugeType !== 'EFFECTIVE',
+  };
+  const params = chart ? computeGaugeParams(chart, gaugeType) : defaultParams;
+
   return {
     score: 0,
     exScore: 0,
@@ -140,9 +243,10 @@ export function createInitialState(gaugeType: GaugeType = 'EFFECTIVE'): GameStat
     noteStates: new Map(),
     activeHolds: new Set(),
     lastJudgment: null,
-    gauge: rules.startGauge,
+    gauge: params.startGauge * 100, // store as 0-100 for display
     gaugeType,
     arsFallback: null,
+    gaugeParams: params,
     earlyCount: 0,
     lateCount: 0,
     timingDeviations: [],
@@ -207,14 +311,20 @@ export function getGrade(score: number): string {
   return 'D';
 }
 
+/**
+ * USC-style gauge change using pre-computed params.
+ * Gauge is stored as 0-100 but params use 0.0-1.0 scale, so we convert.
+ */
 function applyGaugeChange(state: GameState, judgment: Judgment, isHold: boolean): number {
-  const rules = getGaugeRules(state.gaugeType);
-  let gauge = state.gauge;
+  const p = state.gaugeParams;
+  let gauge = state.gauge / 100; // convert to 0.0-1.0
 
   if (judgment === 'ERROR') {
-    let loss = isHold ? rules.errorHoldLoss : rules.errorChipLoss;
-    if (rules.reducedBelow30 && gauge < 30) {
-      loss *= 0.5;
+    let loss = isHold ? p.longMissDrain : p.shortMissDrain;
+    // USC Hard gauge: reduced drain below 30% → DrainMultiplier = clamp(1 - (0.3 - gauge)*2, 0.5, 1.0)
+    if (state.gaugeType === 'EXCESSIVE' || state.gaugeType === 'EXCESSIVE+ARS') {
+      const dm = Math.min(1.0, Math.max(0.5, 1.0 - (0.3 - gauge) * 2));
+      loss *= dm;
     }
     gauge = Math.max(0, gauge - loss);
 
@@ -222,25 +332,28 @@ function applyGaugeChange(state: GameState, judgment: Judgment, isHold: boolean)
       if (state.gaugeType === 'MAXXIVE+ARS') {
         state.gaugeType = 'EXCESSIVE+ARS';
         state.arsFallback = 'EXCESSIVE+ARS';
-        gauge = 100;
+        gauge = 1.0;
       } else {
         state.gaugeType = 'EFFECTIVE';
         state.arsFallback = 'EFFECTIVE';
         const totalJudged = state.judgments['S-CRITICAL'] + state.judgments['CRITICAL'] + state.judgments['NEAR'] + state.judgments['ERROR'];
-        gauge = Math.min(100, Math.max(0, totalJudged * 0.5));
+        gauge = Math.min(1.0, Math.max(0, totalJudged * 0.005));
       }
     }
   } else if (judgment === 'NEAR') {
+    // MAXXIVE: near counts as drain
     if (state.gaugeType === 'MAXXIVE' || state.gaugeType === 'MAXXIVE+ARS') {
-      gauge = Math.max(0, gauge - 4.0);
+      gauge = Math.max(0, gauge - p.shortMissDrain * 0.4);
     } else {
-      gauge = Math.min(100, gauge + rules.nearChipGain(0));
+      gauge = Math.min(1.0, gauge + p.nearGaugeGain);
     }
   } else {
-    gauge = Math.min(100, gauge + rules.chipGain(0));
+    // S-CRITICAL or CRITICAL
+    const gain = isHold ? p.tickGaugeGain : p.shortGaugeGain;
+    gauge = Math.min(1.0, gauge + gain);
   }
 
-  return gauge;
+  return gauge * 100; // convert back to 0-100
 }
 
 function getNoteCategory(note: Note): NoteCategory {
@@ -276,7 +389,7 @@ export function processInput(
 
     if (bestIdx !== -1) {
       const note = chart.notes[bestIdx];
-      const timeDiff = currentTime - note.time; // positive = late, negative = early
+      const timeDiff = currentTime - note.time;
       const judgment = judgeHit(timeDiff);
       const category = getNoteCategory(note);
 
@@ -285,7 +398,6 @@ export function processInput(
       newState.judgments = { ...state.judgments };
       newState.judgments[judgment]++;
 
-      // Category breakdown
       if (category === 'CHIP') {
         newState.chipJudgments = { ...state.chipJudgments };
         newState.chipJudgments[judgment]++;
@@ -294,7 +406,6 @@ export function processInput(
         newState.longJudgments[judgment]++;
       }
 
-      // Early/late tracking (only for non-ERROR, since ERROR = miss)
       if (judgment !== 'ERROR') {
         newState.timingDeviations = [...state.timingDeviations, timeDiff];
         if (timeDiff < 0) {
@@ -302,7 +413,6 @@ export function processInput(
         } else if (timeDiff > 0) {
           newState.lateCount = state.lateCount + 1;
         }
-        // timeDiff === 0 is neither early nor late
       }
 
       if (judgment === 'ERROR') {
@@ -374,7 +484,7 @@ export function processMisses(state: GameState, chart: Chart, currentTime: numbe
 
 /**
  * Apply a laser (TSUMAMI) tick judgment to the game state.
- * Called from GameCanvas after processLaserTick determines hit/miss.
+ * Uses pre-computed gauge params for proper scaling.
  */
 export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 1/60): GameState {
   const newState = { ...state };
@@ -393,44 +503,38 @@ export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 
     newState.combo = 0;
   }
 
-  // Scale gauge changes by dt so they're frame-rate independent.
-  // Laser ticks fire every frame (~60fps). In SDVX the gauge is designed so
-  // that hitting everything across the whole chart yields exactly 100%.
-  // A typical chart has ~2000-4000 total objects; laser segments contribute
-  // many ticks. We use a rate-per-second approach:
-  //   EFFECTIVE: ~6%/s gain on hit, ~3%/s loss on miss
-  //   EXCESSIVE: 0 gain, ~13.5%/s loss
-  //   MAXXIVE:   0 gain, ~30%/s loss
-  const rules = getGaugeRules(newState.gaugeType);
-  let gauge = newState.gauge;
+  // Use pre-computed gauge params, treating laser ticks like hold ticks
+  const p = newState.gaugeParams;
+  let gauge = newState.gauge / 100;
 
   if (judgment === 'ERROR') {
-    let lossRate = rules.errorHoldLoss; // per-tick base → treat as rate/s
-    if (rules.reducedBelow30 && gauge < 30) lossRate *= 0.5;
-    gauge = Math.max(0, gauge - lossRate * dt);
+    let loss = p.longMissDrain;
+    // USC hard drain multiplier
+    if (newState.gaugeType === 'EXCESSIVE' || newState.gaugeType === 'EXCESSIVE+ARS') {
+      const dm = Math.min(1.0, Math.max(0.5, 1.0 - (0.3 - gauge) * 2));
+      loss *= dm;
+    }
+    gauge = Math.max(0, gauge - loss);
 
     // ARS fallback
     if (gauge <= 0 && (newState.gaugeType === 'EXCESSIVE+ARS' || newState.gaugeType === 'MAXXIVE+ARS')) {
       if (newState.gaugeType === 'MAXXIVE+ARS') {
         newState.gaugeType = 'EXCESSIVE+ARS';
         newState.arsFallback = 'EXCESSIVE+ARS';
-        gauge = 100;
+        gauge = 1.0;
       } else {
         newState.gaugeType = 'EFFECTIVE';
         newState.arsFallback = 'EFFECTIVE';
         const totalJudged = newState.judgments['S-CRITICAL'] + newState.judgments['CRITICAL'] + newState.judgments['NEAR'] + newState.judgments['ERROR'];
-        gauge = Math.min(100, Math.max(0, totalJudged * 0.5));
+        gauge = Math.min(1.0, Math.max(0, totalJudged * 0.005));
       }
     }
   } else {
-    // Gain on hit — only for EFFECTIVE gauge
-    const gainRate = rules.chipGain(0);
-    if (gainRate > 0) {
-      gauge = Math.min(100, gauge + gainRate * dt);
-    }
+    // Tick gain (only effective gauge gains)
+    gauge = Math.min(1.0, gauge + p.tickGaugeGain);
   }
 
-  newState.gauge = gauge;
+  newState.gauge = gauge * 100;
   newState.exScore = calculateExScore(newState);
   newState.score = calculateScore(newState, getTotalObjects(newState));
 
@@ -439,13 +543,7 @@ export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 
 
 /**
  * USC-style hold tick scoring for BT/FX longs.
- * While the player holds the correct lane within the long's duration, award
- * one CRITICAL tick every HOLD_TICK_MS. If not held during the active window,
- * award an ERROR tick at the same cadence (combo-breaking).
- * Each tick acts like a chip judgment for score/EX/gauge purposes.
  */
-const HOLD_TICK_MS = 50; // ~20 ticks/sec — close to USC's per-beat tick density at common BPMs
-
 export function processHoldTicks(
   state: GameState,
   chart: Chart,
@@ -461,13 +559,9 @@ export function processHoldTicks(
     if (note.duration <= 0) continue;
     const start = note.time;
     const end = note.time + note.duration;
-    // Only process while inside the long's body, slightly trimmed at the edges
-    // so the head chip judgment for BT longs handles the entry, and the very
-    // last few ms aren't double-counted.
     const tickStart = start + 20;
     const tickEnd = end - 20;
     if (currentTime < tickStart || currentTime > tickEnd) {
-      // outside body — clear any accumulator so re-grabs start fresh
       if (state.holdTickAccum.has(i)) {
         if (!dirty) { newState = { ...state, holdTickAccum: new Map(state.holdTickAccum) }; dirty = true; }
         newState.holdTickAccum.delete(i);
@@ -494,20 +588,25 @@ export function processHoldTicks(
       const judgment: Judgment = isHeld ? 'CRITICAL' : 'ERROR';
       newState.judgments[judgment]++;
       newState.longJudgments[judgment]++;
+
+      const p = newState.gaugeParams;
+      let gauge = newState.gauge / 100;
+
       if (judgment === 'ERROR') {
         newState.combo = 0;
-        // Smaller per-tick gauge loss (use hold loss but scale down)
-        const rules = getGaugeRules(newState.gaugeType);
-        let loss = rules.errorHoldLoss * 0.4;
-        if (rules.reducedBelow30 && newState.gauge < 30) loss *= 0.5;
-        newState.gauge = Math.max(0, newState.gauge - loss);
+        let loss = p.longMissDrain;
+        if (newState.gaugeType === 'EXCESSIVE' || newState.gaugeType === 'EXCESSIVE+ARS') {
+          const dm = Math.min(1.0, Math.max(0.5, 1.0 - (0.3 - gauge) * 2));
+          loss *= dm;
+        }
+        gauge = Math.max(0, gauge - loss);
       } else {
         newState.combo = (newState.combo || 0) + 1;
         newState.maxCombo = Math.max(newState.maxCombo, newState.combo);
-        const rules = getGaugeRules(newState.gaugeType);
-        const gain = rules.chipGain(0) * 0.5; // smaller per-tick gain
-        if (gain > 0) newState.gauge = Math.min(100, newState.gauge + gain);
+        gauge = Math.min(1.0, gauge + p.tickGaugeGain);
       }
+
+      newState.gauge = gauge * 100;
       newState.lastJudgment = { judgment, note, time: currentTime, lane: note.lane };
     }
     newState.holdTickAccum.set(i, acc);
