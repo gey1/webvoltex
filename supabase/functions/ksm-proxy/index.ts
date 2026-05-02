@@ -134,11 +134,17 @@ Deno.serve(async (req) => {
 
       if (respContentType.includes('zip') || respContentType.includes('octet-stream') || downloadUrl.endsWith('.zip')) {
         const arrayBuffer = await response.arrayBuffer();
+        const bytes = new Uint8Array(arrayBuffer);
+        let binary = '';
+        const CHUNK = 0x8000;
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+          binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + CHUNK)));
+        }
         return new Response(
           JSON.stringify({ 
             success: true, 
             format: 'zip',
-            data: btoa(String.fromCharCode(...new Uint8Array(arrayBuffer))),
+            data: btoa(binary),
           }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
