@@ -1685,7 +1685,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ? getLeadInBarsMs(chart, startT, ps.failLeadInBars)
       : getLeadInMs(chart, startT, ps.leadInBeats);
     const seekMs = Math.max(0, startT - leadIn);
-    stateRef.current = createInitialState(settingsRef.current.gaugeType);
+    stateRef.current = createInitialState(settingsRef.current.gaugeType, chart);
     laserStateRef.current = createLaserState();
     laserRollRef.current = createLaserRollState();
     knobDeltasRef.current = [0, 0];
