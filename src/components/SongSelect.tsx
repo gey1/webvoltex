@@ -1052,49 +1052,46 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
    * Nautica returns either raw ksh text OR a base64 zip bundle. The zip can
    * contain multiple .ksh files (one per difficulty).
    */
-  const extractNauticaPayload = async (data: any): Promise<{
-    kshContent: string;
-    audioBlob?: Blob;
-    jacketBlob?: Blob;
-    jacketName?: string;
-  } | null> => {
-    if (data?.kshContent) return { kshContent: data.kshContent };
-    if (data?.format === 'zip' && data?.data) {
-      try {
-        const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
-        const zip = await JSZip.loadAsync(bytes);
-        // Pick the first .ksh found, prefer EXH/MXM if multiple
-        let kshEntry: { path: string; content: string } | null = null;
-        const candidates: { path: string; content: string }[] = [];
-        for (const [path, entry] of Object.entries(zip.files)) {
-          if (entry.dir) continue;
-          if (path.toLowerCase().endsWith('.ksh')) {
-            candidates.push({ path, content: await entry.async('string') });
-          }
-        }
-        if (candidates.length === 0) return null;
-        kshEntry = candidates[0];
-        let audioBlob: Blob | undefined;
-        let jacketBlob: Blob | undefined;
-        let jacketName: string | undefined;
-        for (const [path, entry] of Object.entries(zip.files)) {
-          if (entry.dir) continue;
-          const lower = path.toLowerCase();
-          if (!audioBlob && /\.(ogg|mp3|wav|m4a|flac)$/.test(lower)) {
-            audioBlob = await entry.async('blob');
-          } else if (!jacketBlob && /\.(png|jpg|jpeg|webp|bmp|gif)$/.test(lower)) {
-            jacketBlob = await entry.async('blob');
-            jacketName = path.split('/').pop();
-          }
-        }
-        return { kshContent: kshEntry.content, audioBlob, jacketBlob, jacketName };
-      } catch (err) {
-        console.error('Failed to parse Nautica zip:', err);
-        return null;
-      }
-    }
-    return null;
-  };
+   const extractNauticaPayload = async (data: any): Promise<{
+     kshEntries: { path: string; kshContent: string }[];
+     audioBlob?: Blob;
+     jacketBlob?: Blob;
+     jacketName?: string;
+   } | null> => {
+     if (data?.kshContent) return { kshEntries: [{ path: 'chart.ksh', kshContent: data.kshContent }] };
+     if (data?.format === 'zip' && data?.data) {
+       try {
+         const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
+         const zip = await JSZip.loadAsync(bytes);
+         const kshEntries: { path: string; kshContent: string }[] = [];
+         for (const [path, entry] of Object.entries(zip.files)) {
+           if (entry.dir) continue;
+           if (path.toLowerCase().endsWith('.ksh')) {
+             kshEntries.push({ path, kshContent: await entry.async('string') });
+           }
+         }
+         if (kshEntries.length === 0) return null;
+         let audioBlob: Blob | undefined;
+         let jacketBlob: Blob | undefined;
+         let jacketName: string | undefined;
+         for (const [path, entry] of Object.entries(zip.files)) {
+           if (entry.dir) continue;
+           const lower = path.toLowerCase();
+           if (!audioBlob && /\.(ogg|mp3|wav|m4a|flac)$/.test(lower)) {
+             audioBlob = await entry.async('blob');
+           } else if (!jacketBlob && /\.(png|jpg|jpeg|webp|bmp|gif)$/.test(lower)) {
+             jacketBlob = await entry.async('blob');
+             jacketName = path.split('/').pop();
+           }
+         }
+         return { kshEntries, audioBlob, jacketBlob, jacketName };
+       } catch (err) {
+         console.error('Failed to parse Nautica zip:', err);
+         return null;
+       }
+     }
+     return null;
+   };
 
   const downloadKSMChart = async (ksmChart: KSMChart) => {
     setKsmDownloading(ksmChart.id);
