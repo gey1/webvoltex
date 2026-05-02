@@ -1093,80 +1093,93 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
      return null;
    };
 
-  const downloadKSMChart = async (ksmChart: KSMChart) => {
-    setKsmDownloading(ksmChart.id);
-    try {
-      const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
-      if (error) throw error;
-      const payload = await extractNauticaPayload(data);
-      if (payload) {
-        const chart = parseKSH(payload.kshContent);
-        const cached: CachedChart = {
-          id: ksmChart.id, kshContent: payload.kshContent, chart,
-          title: chart.meta.title || ksmChart.title,
-          artist: chart.meta.artist || ksmChart.artist,
-          difficulty: chart.meta.difficulty || ksmChart.difficulty,
-          level: chart.meta.level || ksmChart.level,
-          bpm: chart.meta.bpm || ksmChart.bpm,
-          cachedAt: Date.now(), sourceUrl: ksmChart.downloadUrl, jacketUrl: ksmChart.jacketUrl,
-        };
-        if (payload.audioBlob) cached.audioBlob = payload.audioBlob;
-        await cacheChart(cached);
-        await loadCachedCharts();
-      }
-    } catch (err) { console.error('KSM download failed:', err); }
-    finally { setKsmDownloading(null); }
-  };
+   const downloadKSMChart = async (ksmChart: KSMChart) => {
+     setKsmDownloading(ksmChart.id);
+     try {
+       const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
+       if (error) throw error;
+       const payload = await extractNauticaPayload(data);
+       if (payload && payload.kshEntries.length > 0) {
+         // Cache every difficulty from the zip
+         for (const entry of payload.kshEntries) {
+           const chart = parseKSH(entry.kshContent);
+           const cached: CachedChart = {
+             id: `${ksmChart.id}_${chart.meta.difficulty || 'UNK'}`,
+             kshContent: entry.kshContent, chart,
+             title: chart.meta.title || ksmChart.title,
+             artist: chart.meta.artist || ksmChart.artist,
+             difficulty: chart.meta.difficulty || ksmChart.difficulty,
+             level: chart.meta.level || ksmChart.level,
+             bpm: chart.meta.bpm || ksmChart.bpm,
+             cachedAt: Date.now(), sourceUrl: ksmChart.downloadUrl, jacketUrl: ksmChart.jacketUrl,
+           };
+           if (payload.audioBlob) cached.audioBlob = payload.audioBlob;
+           await cacheChart(cached);
+         }
+         await loadCachedCharts();
+       }
+     } catch (err) { console.error('KSM download failed:', err); }
+     finally { setKsmDownloading(null); }
+   };
 
-  const saveKSMToDevice = async (ksmChart: KSMChart) => {
-    setKsmDownloading(ksmChart.id);
-    try {
-      const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
-      if (error) throw error;
-      // If the response is a zip, save the original zip directly so the user
-      // gets the full song bundle (multiple difficulties + audio + jacket).
-      if (data?.format === 'zip' && data?.data) {
-        const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
-        const blob = new Blob([bytes as BlobPart], { type: 'application/zip' });
-        triggerDownload(blob, `${sanitizeFilename(ksmChart.title)}.zip`);
-        return;
-      }
-      const payload = await extractNauticaPayload(data);
-      if (payload) {
-        const blob = new Blob([payload.kshContent], { type: 'text/plain' });
-        triggerDownload(blob, `${sanitizeFilename(ksmChart.title)} [${ksmChart.difficulty}].ksh`);
-      }
-    } catch (err) { console.error('KSM download failed:', err); }
-    finally { setKsmDownloading(null); }
-  };
+   const saveKSMToDevice = async (ksmChart: KSMChart) => {
+     setKsmDownloading(ksmChart.id);
+     try {
+       const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
+       if (error) throw error;
+       if (data?.format === 'zip' && data?.data) {
+         const bytes = Uint8Array.from(atob(data.data), c => c.charCodeAt(0));
+         const blob = new Blob([bytes as BlobPart], { type: 'application/zip' });
+         triggerDownload(blob, `${sanitizeFilename(ksmChart.title)}.zip`);
+         return;
+       }
+       const payload = await extractNauticaPayload(data);
+       if (payload && payload.kshEntries.length > 0) {
+         const blob = new Blob([payload.kshEntries[0].kshContent], { type: 'text/plain' });
+         triggerDownload(blob, `${sanitizeFilename(ksmChart.title)} [${ksmChart.difficulty}].ksh`);
+       }
+     } catch (err) { console.error('KSM download failed:', err); }
+     finally { setKsmDownloading(null); }
+   };
 
-  const saveKSMToCloud = async (ksmChart: KSMChart) => {
-    if (!user) return;
-    setKsmDownloading(ksmChart.id);
-    try {
-      const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
-      if (error) throw error;
-      const payload = await extractNauticaPayload(data);
-      if (!payload) {
-        console.warn('No usable chart in Nautica response', data);
-        return;
-      }
-      const chart = parseKSH(payload.kshContent);
-      // Build playable File for audio + jacket data URL so saveChartToCloud
-      // can persist them just like a local upload would.
-      const audioFile = payload.audioBlob
-        ? new File([payload.audioBlob], 'audio.ogg', { type: payload.audioBlob.type || 'audio/ogg' })
-        : null;
-      let jacket: string | undefined = ksmChart.jacketUrl;
-      if (payload.jacketBlob) {
-        try {
-          jacket = await blobToDataUrl(payload.jacketBlob);
-        } catch { /* keep ksmChart.jacketUrl */ }
-      }
-      await handleSaveToCloud(payload.kshContent, chart, ksmChart.downloadUrl, jacket, audioFile, 'nautica');
-    } catch (err) { console.error('KSM cloud save failed:', err); }
-    finally { setKsmDownloading(null); }
-  };
+   const saveKSMToCloud = async (ksmChart: KSMChart) => {
+     if (!user) return;
+     setKsmDownloading(ksmChart.id);
+     try {
+       const { data, error } = await supabase.functions.invoke('ksm-proxy', { body: { action: 'download', chartId: ksmChart.id } });
+       if (error) throw error;
+       const payload = await extractNauticaPayload(data);
+       if (!payload || payload.kshEntries.length === 0) {
+         console.warn('No usable chart in Nautica response', data);
+         return;
+       }
+
+       // Build shared audio File
+       const audioFile = payload.audioBlob
+         ? new File([payload.audioBlob], 'audio.ogg', { type: payload.audioBlob.type || 'audio/ogg' })
+         : null;
+       if (!audioFile) console.warn(`Nautica chart "${ksmChart.title}": no audio found in download`);
+
+       // Build shared jacket data URL
+       let jacket: string | undefined = ksmChart.jacketUrl;
+       if (payload.jacketBlob) {
+         try { jacket = await blobToDataUrl(payload.jacketBlob); }
+         catch { /* keep ksmChart.jacketUrl */ }
+       }
+       if (!jacket) console.warn(`Nautica chart "${ksmChart.title}": no jacket found in download`);
+
+       // Save ALL difficulties from the zip
+       const items = payload.kshEntries.map(entry => {
+         const chart = parseKSH(entry.kshContent);
+         return {
+           kshContent: entry.kshContent, chart,
+           sourceUrl: ksmChart.downloadUrl, jacketUrl: jacket, audioFile,
+         };
+       });
+       await handleSaveGroupToCloud(items, 'nautica');
+     } catch (err) { console.error('KSM cloud save failed:', err); }
+     finally { setKsmDownloading(null); }
+   };
 
   // ─── Grouped data ───
   const localGroups = useMemo(() => {
