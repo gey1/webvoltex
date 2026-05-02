@@ -44,7 +44,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const nemsysContainerRef = useRef<HTMLDivElement>(null);
-  const stateRef = useRef<GameState>(createInitialState());
+  const stateRef = useRef<GameState>(createInitialState('EFFECTIVE', chart));
   const laserStateRef = useRef<LaserState>(createLaserState());
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const startTimeRef = useRef<number>(0);
@@ -1685,7 +1685,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ? getLeadInBarsMs(chart, startT, ps.failLeadInBars)
       : getLeadInMs(chart, startT, ps.leadInBeats);
     const seekMs = Math.max(0, startT - leadIn);
-    stateRef.current = createInitialState(settingsRef.current.gaugeType);
+    stateRef.current = createInitialState(settingsRef.current.gaugeType, chart);
     laserStateRef.current = createLaserState();
     laserRollRef.current = createLaserRollState();
     knobDeltasRef.current = [0, 0];
@@ -1733,7 +1733,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     cancelAnimationFrame(animFrameRef.current);
     if (audioRef.current) { audioRef.current.pause(); audioRef.current.currentTime = 0; }
     // Instant restart — skip countdown
-    stateRef.current = createInitialState(settingsRef.current.gaugeType);
+    stateRef.current = createInitialState(settingsRef.current.gaugeType, chart);
     laserStateRef.current = createLaserState();
     laserRollRef.current = createLaserRollState();
     knobPositionsRef.current = [0.5, 0.5];
@@ -1900,7 +1900,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       const ps = practiceSettingsRef.current;
       gameActiveRef.current = true;
       startTimeRef.current = performance.now();
-      stateRef.current = createInitialState(settings.gaugeType);
+      stateRef.current = createInitialState(settings.gaugeType, chart);
       laserStateRef.current = createLaserState();
       laserRollRef.current = createLaserRollState();
       knobPositionsRef.current = [0.5, 0.5];
