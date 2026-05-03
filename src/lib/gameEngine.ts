@@ -308,6 +308,7 @@ export function createInitialState(gaugeType: GaugeType = 'EFFECTIVE', chart?: C
     lateCount: 0,
     timingDeviations: [],
     holdTickAccum: new Map(),
+    laserTickAccum: [0, 0],
   };
 }
 
