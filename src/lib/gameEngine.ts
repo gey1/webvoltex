@@ -64,6 +64,8 @@ export interface GameState {
   timingDeviations: number[]; // all timing deviations in ms for mean calculation
   // USC-style hold tick accumulators per note index (ms accumulated since last tick)
   holdTickAccum: Map<number, number>;
+  // USC-style laser tick accumulators per side (ms accumulated since last scoring tick)
+  laserTickAccum: [number, number];
 }
 
 // SDVX timing windows (ms)
