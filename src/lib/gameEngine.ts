@@ -90,11 +90,33 @@ const EX_WEIGHTS: Record<Judgment, number> = {
   'ERROR': 0,
 };
 
-const HOLD_TICK_MS = 50; // ~20 ticks/sec
+/**
+ * USC BPM-based tick interval (Scoring.cpp m_CalculateTicks).
+ * tickNoteValue = (16 / pow(2, max(floor(log2(bpm)) - 7, 0)))
+ * tickInterval = wholeNoteLength / tickNoteValue
+ * wholeNoteLength = 4 * (60000 / bpm)
+ */
+export function calculateTickIntervalMs(bpm: number): number {
+  const effectiveBpm = Math.max(1, bpm);
+  const offset = Math.pow(2, Math.max(Math.floor(Math.log2(effectiveBpm)) - 7, 0));
+  const tickNoteValue = 16 / offset;
+  const wholeNoteLength = 4 * (60000 / effectiveBpm);
+  return wholeNoteLength / tickNoteValue;
+}
+
+/** Get the BPM at a given time from chart's bpmChanges. */
+function getBpmAtTime(chart: Chart, time: number): number {
+  let bpm = 120;
+  for (const bc of chart.bpmChanges) {
+    if (bc.time <= time) bpm = bc.bpm;
+    else break;
+  }
+  return bpm;
+}
 
 /**
  * Count singles (chips) and ticks (hold ticks + laser ticks) from chart,
- * matching USC's MapTotals calculation.
+ * matching USC's MapTotals calculation with BPM-based tick intervals.
  */
 export function countMapTotals(chart: Chart): { numSingles: number; numTicks: number } {
   let numSingles = 0;
@@ -104,27 +126,60 @@ export function countMapTotals(chart: Chart): { numSingles: number; numTicks: nu
     if (note.duration <= 0) {
       numSingles++;
     } else {
-      // Hold ticks: one tick per HOLD_TICK_MS within the hold body
-      const tickStart = note.time + 20;
-      const tickEnd = note.time + note.duration - 20;
-      if (tickEnd > tickStart) {
-        numTicks += Math.max(1, Math.floor((tickEnd - tickStart) / HOLD_TICK_MS));
+      // Hold ticks using USC's m_CalculateHoldTicks logic
+      const bpm = getBpmAtTime(chart, note.time);
+      const tickInterval = calculateTickIntervalMs(bpm);
+      let tickpos = note.time + tickInterval; // no tick at very start
+      let holdTicks = 0;
+      while (tickpos < note.time + note.duration - tickInterval) {
+        holdTicks++;
+        tickpos += tickInterval;
       }
+      numTicks += Math.max(1, holdTicks); // at least 1 tick per hold
     }
   }
 
-  // Laser ticks: estimate based on active laser duration
-  // USC fires one tick per frame (~16.67ms at 60fps) per active laser side.
-  // We estimate using the same HOLD_TICK_MS cadence for consistency.
+  // Laser ticks using USC's m_CalculateLaserTicks logic
+  // Each laser chain generates ticks at BPM-based intervals, with slams
+  // getting exactly 1 tick each.
   for (const seg of chart.lasers) {
     if (seg.points.length < 2) continue;
-    const segStart = seg.points[0].time;
-    const segEnd = seg.points[seg.points.length - 1].time;
-    const duration = segEnd - segStart;
-    if (duration > 0) {
-      // Laser ticks fire every frame; approximate at same density as hold ticks
-      numTicks += Math.max(1, Math.floor(duration / HOLD_TICK_MS));
+    const bpm = getBpmAtTime(chart, seg.points[0].time);
+    const tickInterval = calculateTickIntervalMs(bpm);
+
+    // Walk through points, accumulating non-slam duration and adding slam ticks
+    let combinedDuration = 0;
+    let lastSlam = false;
+
+    for (let i = 0; i < seg.points.length - 1; i++) {
+      const a = seg.points[i];
+      const b = seg.points[i + 1];
+      const dt = b.time - a.time;
+      const isSlam = dt <= 20 && Math.abs(b.value - a.value) > 0.001;
+
+      if (isSlam) {
+        // Flush accumulated sweep ticks
+        if (combinedDuration > 0) {
+          let sweepTicks = Math.floor(combinedDuration / tickInterval);
+          if (lastSlam && sweepTicks > 0) sweepTicks--; // skip first tick after slam
+          numTicks += Math.max(0, sweepTicks);
+          combinedDuration = 0;
+        }
+        numTicks += 1; // slam = 1 tick
+        lastSlam = true;
+      } else {
+        combinedDuration += dt;
+        if (i === 0) lastSlam = false; // root
+      }
     }
+    // Flush remaining sweep ticks
+    if (combinedDuration > 0) {
+      let sweepTicks = Math.floor(combinedDuration / tickInterval);
+      if (lastSlam && sweepTicks > 0) sweepTicks--;
+      numTicks += Math.max(0, sweepTicks);
+    }
+    // Ensure at least 1 tick per laser chain
+    // (USC always has at least the slam or sweep ticks)
   }
 
   return { numSingles, numTicks };
