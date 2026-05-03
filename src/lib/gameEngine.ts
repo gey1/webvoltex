@@ -541,7 +541,7 @@ export function processMisses(state: GameState, chart: Chart, currentTime: numbe
 }
 
 /**
- * Apply a laser (TSUMAMI) tick judgment to the game state.
+ * Apply a single laser (TSUMAMI) tick judgment to the game state.
  * Uses pre-computed gauge params for proper scaling.
  */
 export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 1/60): GameState {
@@ -561,20 +561,17 @@ export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 
     newState.combo = 0;
   }
 
-  // Use pre-computed gauge params, treating laser ticks like hold ticks
   const p = newState.gaugeParams;
   let gauge = newState.gauge / 100;
 
   if (judgment === 'ERROR') {
     let loss = p.longMissDrain;
-    // USC hard drain multiplier
     if (newState.gaugeType === 'EXCESSIVE' || newState.gaugeType === 'EXCESSIVE+ARS') {
       const dm = Math.min(1.0, Math.max(0.5, 1.0 - (0.3 - gauge) * 2));
       loss *= dm;
     }
     gauge = Math.max(0, gauge - loss);
 
-    // ARS fallback
     if (gauge <= 0 && (newState.gaugeType === 'EXCESSIVE+ARS' || newState.gaugeType === 'MAXXIVE+ARS')) {
       if (newState.gaugeType === 'MAXXIVE+ARS') {
         newState.gaugeType = 'EXCESSIVE+ARS';
@@ -588,13 +585,68 @@ export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 
       }
     }
   } else {
-    // Tick gain (only effective gauge gains)
     gauge = Math.min(1.0, gauge + p.tickGaugeGain);
   }
 
   newState.gauge = gauge * 100;
   newState.exScore = calculateExScore(newState);
   newState.score = calculateScore(newState, getTotalObjects(newState));
+
+  return newState;
+}
+
+/**
+ * USC-style laser tick scoring — fires judgments at BPM-based tick intervals,
+ * NOT every frame. This is the key fix for gauge rising too fast.
+ * 
+ * laserHit[side] comes from laserEngine's processLaserTick (cursor vs target check).
+ * We accumulate time and only fire a judgment when enough time has passed for a tick.
+ */
+export function processLaserScoringTicks(
+  state: GameState,
+  chart: Chart,
+  currentTime: number,
+  dt: number, // seconds
+  laserActive: [boolean, boolean],
+  laserHit: [boolean, boolean],
+): GameState {
+  let newState = state;
+  let dirty = false;
+  const dtMs = dt * 1000;
+  const bpm = getBpmAtTime(chart, currentTime);
+  const tickInterval = calculateTickIntervalMs(bpm);
+
+  for (let side = 0; side < 2; side++) {
+    if (!laserActive[side]) {
+      // Reset accumulator when laser is inactive
+      if (state.laserTickAccum[side] !== 0) {
+        if (!dirty) {
+          newState = { ...state, laserTickAccum: [...state.laserTickAccum] as [number, number] };
+          dirty = true;
+        }
+        newState.laserTickAccum[side] = 0;
+      }
+      continue;
+    }
+
+    if (!dirty) {
+      newState = {
+        ...state,
+        laserTickAccum: [...state.laserTickAccum] as [number, number],
+        judgments: { ...state.judgments },
+        tsumamiJudgments: { ...state.tsumamiJudgments },
+      };
+      dirty = true;
+    }
+
+    let acc = newState.laserTickAccum[side] + dtMs;
+    while (acc >= tickInterval) {
+      acc -= tickInterval;
+      // Fire one laser tick judgment
+      newState = applyLaserJudgment(newState, laserHit[side], dt);
+    }
+    newState.laserTickAccum[side] = acc;
+  }
 
   return newState;
 }
