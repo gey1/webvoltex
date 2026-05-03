@@ -3,7 +3,7 @@ import { Chart, Note, LaserSegment } from '@/lib/kshParser';
 import {
   GameState, createInitialState, processInput, processMisses,
   calculateScore, calculateExScore, getGrade, getTotalObjects, TIMING_WINDOWS,
-  applyLaserJudgment, processHoldTicks
+  applyLaserJudgment, processHoldTicks, processLaserScoringTicks
 } from '@/lib/gameEngine';
 import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform, LaserRollState, createLaserRollState, updateLaserRoll, groupEventsByType, EventsByType } from '@/lib/cameraController';
 import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime, isSlamSegment } from '@/lib/laserEngine';
