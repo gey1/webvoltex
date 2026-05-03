@@ -3,22 +3,19 @@
 //
 // Key USC behaviors:
 // 1. Direction-aware clamping: input in the correct direction is clamped
-//    so the cursor can never overshoot the target position. This makes
-//    sensitivity irrelevant for tracking — any speed works for slow sweeps,
-//    and fast sweeps only need correct direction.
+//    so the cursor can never overshoot the target position.
 // 2. Assist timer: when > 0, cursor auto-snaps to target. Recharged when
 //    input direction matches and cursor is within leniency. Drained when
 //    turning the wrong direction.
 // 3. Straight sections auto-lock the cursor to target.
 // 4. Hit = |cursor - target| < laserDistanceLeniency (≈0.286).
+// 5. Slams require directional input within a hit window — NOT auto-tracked.
 
 import { LaserSegment, LaserPoint } from './kshParser';
 
 /**
  * Shared slam classifier — single source of truth for renderer, scoring, camera.
  * USC treats a segment as a slam when its duration is ≤ ~1/32 beat AND value changes.
- * Threshold scales with BPM so dense charts stay smooth and slow charts still
- * register wide-spaced slams. Pass bpm (defaults to 120 ⇒ ~62.5ms window).
  */
 export function isSlamSegment(a: LaserPoint, b: LaserPoint, bpm: number = 120): boolean {
   if (Math.abs(b.value - a.value) < 0.001) return false;
@@ -26,27 +23,52 @@ export function isSlamSegment(a: LaserPoint, b: LaserPoint, bpm: number = 120): 
   return (b.time - a.time) <= slamMs + 0.5;
 }
 
+/** Check if time falls within a slam sub-segment for the given side. */
+function isInSlam(lasers: LaserSegment[], side: number, time: number): { inSlam: boolean; dir: number; endValue: number } {
+  for (const laser of lasers) {
+    if (laser.side !== side) continue;
+    if (laser.points.length < 2) continue;
+    const first = laser.points[0];
+    const last = laser.points[laser.points.length - 1];
+    if (time < first.time || time > last.time) continue;
+
+    for (let i = 0; i < laser.points.length - 1; i++) {
+      const a = laser.points[i];
+      const b = laser.points[i + 1];
+      if (time >= a.time && time <= b.time) {
+        const dt = b.time - a.time;
+        if (dt <= 20 && Math.abs(b.value - a.value) > 0.001) {
+          return { inSlam: true, dir: Math.sign(b.value - a.value), endValue: b.value };
+        }
+        return { inSlam: false, dir: 0, endValue: 0 };
+      }
+    }
+  }
+  return { inSlam: false, dir: 0, endValue: 0 };
+}
+
 export interface LaserState {
-  // Player cursor positions (0-1), driven by input + assist
   cursorPositions: [number, number];
   knobDeltas: [number, number];
-  // Chart target positions (null = no laser active)
   targetPositions: [number | null, number | null];
-  // Whether a laser segment is active for each side
   laserActive: [boolean, boolean];
-  // Whether cursor is within hit window of target
   laserHit: [boolean, boolean];
-  // Assist timer per side (seconds) — when > 0, cursor auto-tracks
   autoLaserTime: [number, number];
   laserScores: [number, number];
   ticksHit: number;
   ticksTotal: number;
-  // Last non-zero input direction per side and how long ago (seconds).
-  // Used as a grace window so slow sweeps with input gaps still recharge assist.
   lastInputDir: [number, number];
   lastInputAge: [number, number];
-  // Last laser direction per side, used to detect direction change.
   lastLaserDir: [number, number];
+  /** Track slam state per side: pending slam that needs directional input. */
+  slamState: [SlamState | null, SlamState | null];
+}
+
+interface SlamState {
+  dir: number;       // +1 or -1
+  startTime: number; // when the slam started
+  endValue: number;  // target value after slam
+  hit: boolean;      // whether player has provided correct input
 }
 
 export function createLaserState(): LaserState {
@@ -63,6 +85,7 @@ export function createLaserState(): LaserState {
     lastInputDir: [0, 0],
     lastInputAge: [Infinity, Infinity],
     lastLaserDir: [0, 0],
+    slamState: [null, null],
   };
 }
 
@@ -85,7 +108,6 @@ export function getLaserValueAtTime(
       const b = laser.points[i + 1];
       if (time >= a.time && time <= b.time) {
         const dt = b.time - a.time;
-        // Tick-collapsed / sub-frame slams snap target instantly.
         if (dt <= 16) return b.value;
         const t = (time - a.time) / dt;
         return a.value + (b.value - a.value) * t;
@@ -95,7 +117,7 @@ export function getLaserValueAtTime(
   return null;
 }
 
-// Get laser direction at a given time: -1 (moving left), 0 (straight), +1 (moving right)
+// Get laser direction at a given time
 function getLaserDirectionAtTime(
   lasers: LaserSegment[],
   side: number,
@@ -120,7 +142,7 @@ function getLaserDirectionAtTime(
   return 0;
 }
 
-// Check if this is the root (first segment) of a laser chain for the given side
+// Check if this is the root (first segment) of a laser chain
 function isLaserRoot(
   lasers: LaserSegment[],
   side: number,
@@ -132,8 +154,7 @@ function isLaserRoot(
     const first = laser.points[0];
     const last = laser.points[laser.points.length - 1];
     if (time >= first.time && time <= last.time) {
-      // Within a threshold of the first point = root
-      return Math.abs(time - first.time) < 10; // 10ms tolerance
+      return Math.abs(time - first.time) < 10;
     }
   }
   return false;
@@ -141,12 +162,14 @@ function isLaserRoot(
 
 // ── USC-matching constants ──
 const LASER_DISTANCE_LENIENCY = 1.0 / 3.5; // ≈ 0.286
-// Assist constants (from USC Scoring.cpp Reset)
-const ASSIST_LEVEL = 1.05;    // assistLevel
+const ASSIST_LEVEL = 1.05;
 const ASSIST_TIME = ASSIST_LEVEL * 0.1; // ≈ 0.105 seconds
 const ASSIST_PUNISH = 1.7;
 const ASSIST_CHANGE_EXPONENT = 1.5;
 const ASSIST_CHANGE_PERIOD = 100; // ms
+
+// USC slam hit window: ±67ms (half of good hit window)
+const SLAM_HIT_WINDOW = 67; // ms
 
 // Get time until next direction change (for punish multiplier)
 function getTimeToDirectionChange(
@@ -162,13 +185,11 @@ function getTimeToDirectionChange(
     const last = laser.points[laser.points.length - 1];
     if (time < first.time || time > last.time) continue;
 
-    // Find current segment
     for (let i = 0; i < laser.points.length - 1; i++) {
       const a = laser.points[i];
       const b = laser.points[i + 1];
       if (time >= a.time && time <= b.time) {
         const currentDir = Math.sign(b.value - a.value);
-        // Look ahead for direction change within period
         for (let j = i + 1; j < laser.points.length - 1; j++) {
           const c = laser.points[j];
           const d = laser.points[j + 1];
@@ -207,28 +228,92 @@ export function processLaserTick(
     lastInputDir: [...(state.lastInputDir ?? [0, 0])] as [number, number],
     lastInputAge: [...(state.lastInputAge ?? [Infinity, Infinity])] as [number, number],
     lastLaserDir: [...(state.lastLaserDir ?? [0, 0])] as [number, number],
+    slamState: [...(state.slamState ?? [null, null])] as [SlamState | null, SlamState | null],
   };
-
-  // Grace window for treating recent correct input as still active (slow sweeps).
-  // Does NOT move the cursor — only used to recharge assist so combo doesn't drop
-  // during input gaps. Doing nothing still drains assist normally.
-  const INPUT_GRACE_S = 0.08; // 80ms
 
   for (let side = 0; side < 2; side++) {
     const target = getLaserValueAtTime(lasers, side, time);
     newState.targetPositions[side] = target;
 
     if (target === null) {
-      // No laser active — don't update cursor, keep assist timer decaying
       newState.laserActive[side] = false;
+      // Clear any pending slam when laser ends
+      newState.slamState[side] = null;
       continue;
     }
 
     newState.laserActive[side] = true;
     newState.ticksTotal++;
 
-    // On first entry of a new laser segment, snap cursor to start position
-    if (!state.laserActive[side]) {
+    const input = knobDeltas[side];
+    const inputDir = Math.sign(input);
+
+    // Track input direction
+    if (inputDir !== 0) {
+      newState.lastInputDir[side] = inputDir;
+      newState.lastInputAge[side] = 0;
+    } else {
+      newState.lastInputAge[side] = (state.lastInputAge?.[side] ?? Infinity) + dt;
+    }
+
+    // ── Slam detection and handling ──
+    const slamInfo = isInSlam(lasers, side, time);
+    const prevSlam = state.slamState?.[side] ?? null;
+
+    if (slamInfo.inSlam) {
+      // We're currently inside a slam segment
+      if (!prevSlam || prevSlam.startTime !== time) {
+        // New slam detected — check if player already has input buffered
+        const alreadyHit = inputDir === slamInfo.dir;
+        newState.slamState[side] = {
+          dir: slamInfo.dir,
+          startTime: time,
+          endValue: slamInfo.endValue,
+          hit: alreadyHit,
+        };
+        if (alreadyHit) {
+          // Slam hit — snap cursor to end, grant assist
+          newState.cursorPositions[side] = slamInfo.endValue;
+          newState.autoLaserTime[side] = ASSIST_TIME;
+        }
+      } else if (prevSlam && !prevSlam.hit) {
+        // Check if player has provided correct input during slam window
+        if (inputDir === prevSlam.dir) {
+          newState.slamState[side] = { ...prevSlam, hit: true };
+          newState.cursorPositions[side] = prevSlam.endValue;
+          newState.autoLaserTime[side] = ASSIST_TIME;
+        }
+      }
+      // During a slam, the hit state depends on whether the slam was hit
+      const currentSlamState = newState.slamState[side];
+      if (currentSlamState?.hit) {
+        newState.laserHit[side] = true;
+        newState.ticksHit++;
+        newState.laserScores[side] += 1;
+      }
+      continue; // Skip normal movement during slam
+    }
+
+    // Check if we just exited a slam — handle the transition
+    if (prevSlam) {
+      if (prevSlam.hit) {
+        // Slam was hit — cursor is at end position, assist is charged
+        newState.cursorPositions[side] = target;
+        newState.autoLaserTime[side] = ASSIST_TIME;
+      } else {
+        // Check if slam can still be hit (within window after slam)
+        // USC checks for early slam input within slam hit window
+        if (inputDir === prevSlam.dir && (time - prevSlam.startTime) <= SLAM_HIT_WINDOW) {
+          newState.cursorPositions[side] = target;
+          newState.autoLaserTime[side] = ASSIST_TIME;
+        }
+        // else: slam missed, cursor stays where it was
+      }
+      newState.slamState[side] = null;
+    }
+
+    // On first entry of a new laser chain, snap cursor to start position
+    if (!state.laserActive[side] && !prevSlam) {
       newState.cursorPositions[side] = target;
       newState.autoLaserTime[side] = ASSIST_TIME;
     }
@@ -236,28 +321,7 @@ export function processLaserTick(
     const positionDelta = target - newState.cursorPositions[side];
     const moveDir = Math.sign(positionDelta);
     const laserDir = getLaserDirectionAtTime(lasers, side, time);
-    const input = knobDeltas[side];
-    const inputDir = Math.sign(input);
 
-    // Track recent input direction for slow-sweep grace.
-    if (inputDir !== 0) {
-      newState.lastInputDir[side] = inputDir;
-      newState.lastInputAge[side] = 0;
-    } else {
-      newState.lastInputAge[side] = (state.lastInputAge?.[side] ?? Infinity) + dt;
-    }
-    const recentInputDir =
-      newState.lastInputAge[side] <= INPUT_GRACE_S ? newState.lastInputDir[side] : 0;
-
-    // Detect laser direction reversal: grant a fresh assist window if the player
-    // is already pushing in the new direction (or has done so in the last 80ms).
-    // Doesn't trivialize zigzags — wrong/no input still drains assist as usual.
-    const prevLaserDir = state.lastLaserDir?.[side] ?? 0;
-    if (laserDir !== 0 && prevLaserDir !== 0 && laserDir !== prevLaserDir) {
-      if (recentInputDir === laserDir) {
-        newState.autoLaserTime[side] = ASSIST_TIME;
-      }
-    }
     if (laserDir !== 0) newState.lastLaserDir[side] = laserDir;
 
     // ── USC laser movement logic (Scoring.cpp lines 1601-1662) ──
@@ -275,15 +339,11 @@ export function processLaserTick(
     // Direction-aware input clamping (the key USC behavior)
     else if (inputDir !== 0) {
       if (laserDir < 0 && positionDelta < 0) {
-        // Laser moving left, cursor behind (needs to go left)
-        // Clamp: can't go past target
         newState.cursorPositions[side] = Math.max(
           newState.cursorPositions[side] + input,
           target
         );
       } else if (laserDir > 0 && positionDelta > 0) {
-        // Laser moving right, cursor behind (needs to go right)
-        // Clamp: can't go past target
         newState.cursorPositions[side] = Math.min(
           newState.cursorPositions[side] + input,
           target
@@ -292,10 +352,8 @@ export function processLaserTick(
         (laserDir < 0 && positionDelta > 0) ||
         (laserDir > 0 && positionDelta < 0)
       ) {
-        // Cursor is ahead of target (wrong side) — free movement
         newState.cursorPositions[side] = newState.cursorPositions[side] + input;
       } else if (laserDir === 0) {
-        // Straight section but outside leniency
         if (positionDelta > 0) {
           newState.cursorPositions[side] = Math.min(
             newState.cursorPositions[side] + input,
@@ -310,7 +368,7 @@ export function processLaserTick(
         }
       }
 
-      // ── Assist timer management ──
+      // ── Assist timer management (matches USC exactly) ──
       let punishMult = 1.0;
       const dirChangeTime = getTimeToDirectionChange(lasers, side, time, ASSIST_CHANGE_PERIOD);
       if (dirChangeTime > -1) {
@@ -327,17 +385,8 @@ export function processLaserTick(
         newState.autoLaserTime[side] -= dt * ASSIST_PUNISH * punishMult;
       }
     }
-    // ── Slow-sweep grace: no input THIS frame, but recent input was correct
-    // direction AND cursor is within leniency → keep assist topped up so combo
-    // doesn't break during input gaps. Cursor is NOT moved by this — if the
-    // player truly does nothing, assist still decays once recent input expires.
-    else if (
-      recentInputDir !== 0 &&
-      recentInputDir === moveDir &&
-      Math.abs(positionDelta) < LASER_DISTANCE_LENIENCY
-    ) {
-      newState.autoLaserTime[side] = ASSIST_TIME;
-    }
+    // USC: no else clause for "no input" — assist just decays naturally via the
+    // -= dt at the bottom. No grace window. This matches USC exactly.
 
     // ── Auto-tracking: when assist timer > 0, snap to target ──
     if (newState.autoLaserTime[side] > 0) {
