@@ -643,20 +643,22 @@ function bucketByMode<G extends AnyGroup>(
 ): { label: string; items: G[] }[] {
   if (mode === 'none') return [{ label: '', items: groups }];
   const map = new Map<string, G[]>();
-  const labelFor = (g: G): string => {
-    if (mode === 'artist') return g.artist || 'Unknown';
+  const labelsFor = (g: G): string[] => {
+    if (mode === 'artist') return [g.artist || 'Unknown'];
     if (mode === 'level') {
-      const top = Math.max(...g.difficulties.map(d => d.level || 0), 0);
-      return `Level ${top}`;
+      // Return ALL unique difficulty levels so a song appears in every level bucket it has
+      const levels = new Set(g.difficulties.map(d => d.level || 0));
+      return Array.from(levels).map(lv => `Level ${lv}`);
     }
-    if (mode === 'grade') return gradeFor?.(g) || 'No Grade';
-    if (mode === 'radar') return radarLabelFor?.(g) || 'Unknown';
-    return '';
+    if (mode === 'grade') return [gradeFor?.(g) || 'No Grade'];
+    if (mode === 'radar') return [radarLabelFor?.(g) || 'Unknown'];
+    return [''];
   };
   for (const g of groups) {
-    const k = labelFor(g);
-    if (!map.has(k)) map.set(k, []);
-    map.get(k)!.push(g);
+    for (const k of labelsFor(g)) {
+      if (!map.has(k)) map.set(k, []);
+      map.get(k)!.push(g);
+    }
   }
   const buckets = Array.from(map.entries()).map(([label, items]) => ({ label, items }));
   if (mode === 'level') buckets.sort((a, b) => parseInt(b.label.replace(/\D/g, '') || '0') - parseInt(a.label.replace(/\D/g, '') || '0'));

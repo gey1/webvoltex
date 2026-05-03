@@ -64,6 +64,8 @@ export interface GameState {
   timingDeviations: number[]; // all timing deviations in ms for mean calculation
   // USC-style hold tick accumulators per note index (ms accumulated since last tick)
   holdTickAccum: Map<number, number>;
+  // USC-style laser tick accumulators per side (ms accumulated since last scoring tick)
+  laserTickAccum: [number, number];
 }
 
 // SDVX timing windows (ms)
@@ -90,11 +92,33 @@ const EX_WEIGHTS: Record<Judgment, number> = {
   'ERROR': 0,
 };
 
-const HOLD_TICK_MS = 50; // ~20 ticks/sec
+/**
+ * USC BPM-based tick interval (Scoring.cpp m_CalculateTicks).
+ * tickNoteValue = (16 / pow(2, max(floor(log2(bpm)) - 7, 0)))
+ * tickInterval = wholeNoteLength / tickNoteValue
+ * wholeNoteLength = 4 * (60000 / bpm)
+ */
+export function calculateTickIntervalMs(bpm: number): number {
+  const effectiveBpm = Math.max(1, bpm);
+  const offset = Math.pow(2, Math.max(Math.floor(Math.log2(effectiveBpm)) - 7, 0));
+  const tickNoteValue = 16 / offset;
+  const wholeNoteLength = 4 * (60000 / effectiveBpm);
+  return wholeNoteLength / tickNoteValue;
+}
+
+/** Get the BPM at a given time from chart's bpmChanges. */
+function getBpmAtTime(chart: Chart, time: number): number {
+  let bpm = 120;
+  for (const bc of chart.bpmChanges) {
+    if (bc.time <= time) bpm = bc.bpm;
+    else break;
+  }
+  return bpm;
+}
 
 /**
  * Count singles (chips) and ticks (hold ticks + laser ticks) from chart,
- * matching USC's MapTotals calculation.
+ * matching USC's MapTotals calculation with BPM-based tick intervals.
  */
 export function countMapTotals(chart: Chart): { numSingles: number; numTicks: number } {
   let numSingles = 0;
@@ -104,27 +128,60 @@ export function countMapTotals(chart: Chart): { numSingles: number; numTicks: nu
     if (note.duration <= 0) {
       numSingles++;
     } else {
-      // Hold ticks: one tick per HOLD_TICK_MS within the hold body
-      const tickStart = note.time + 20;
-      const tickEnd = note.time + note.duration - 20;
-      if (tickEnd > tickStart) {
-        numTicks += Math.max(1, Math.floor((tickEnd - tickStart) / HOLD_TICK_MS));
+      // Hold ticks using USC's m_CalculateHoldTicks logic
+      const bpm = getBpmAtTime(chart, note.time);
+      const tickInterval = calculateTickIntervalMs(bpm);
+      let tickpos = note.time + tickInterval; // no tick at very start
+      let holdTicks = 0;
+      while (tickpos < note.time + note.duration - tickInterval) {
+        holdTicks++;
+        tickpos += tickInterval;
       }
+      numTicks += Math.max(1, holdTicks); // at least 1 tick per hold
     }
   }
 
-  // Laser ticks: estimate based on active laser duration
-  // USC fires one tick per frame (~16.67ms at 60fps) per active laser side.
-  // We estimate using the same HOLD_TICK_MS cadence for consistency.
+  // Laser ticks using USC's m_CalculateLaserTicks logic
+  // Each laser chain generates ticks at BPM-based intervals, with slams
+  // getting exactly 1 tick each.
   for (const seg of chart.lasers) {
     if (seg.points.length < 2) continue;
-    const segStart = seg.points[0].time;
-    const segEnd = seg.points[seg.points.length - 1].time;
-    const duration = segEnd - segStart;
-    if (duration > 0) {
-      // Laser ticks fire every frame; approximate at same density as hold ticks
-      numTicks += Math.max(1, Math.floor(duration / HOLD_TICK_MS));
+    const bpm = getBpmAtTime(chart, seg.points[0].time);
+    const tickInterval = calculateTickIntervalMs(bpm);
+
+    // Walk through points, accumulating non-slam duration and adding slam ticks
+    let combinedDuration = 0;
+    let lastSlam = false;
+
+    for (let i = 0; i < seg.points.length - 1; i++) {
+      const a = seg.points[i];
+      const b = seg.points[i + 1];
+      const dt = b.time - a.time;
+      const isSlam = dt <= 20 && Math.abs(b.value - a.value) > 0.001;
+
+      if (isSlam) {
+        // Flush accumulated sweep ticks
+        if (combinedDuration > 0) {
+          let sweepTicks = Math.floor(combinedDuration / tickInterval);
+          if (lastSlam && sweepTicks > 0) sweepTicks--; // skip first tick after slam
+          numTicks += Math.max(0, sweepTicks);
+          combinedDuration = 0;
+        }
+        numTicks += 1; // slam = 1 tick
+        lastSlam = true;
+      } else {
+        combinedDuration += dt;
+        if (i === 0) lastSlam = false; // root
+      }
     }
+    // Flush remaining sweep ticks
+    if (combinedDuration > 0) {
+      let sweepTicks = Math.floor(combinedDuration / tickInterval);
+      if (lastSlam && sweepTicks > 0) sweepTicks--;
+      numTicks += Math.max(0, sweepTicks);
+    }
+    // Ensure at least 1 tick per laser chain
+    // (USC always has at least the slam or sweep ticks)
   }
 
   return { numSingles, numTicks };
@@ -251,6 +308,7 @@ export function createInitialState(gaugeType: GaugeType = 'EFFECTIVE', chart?: C
     lateCount: 0,
     timingDeviations: [],
     holdTickAccum: new Map(),
+    laserTickAccum: [0, 0],
   };
 }
 
@@ -483,7 +541,7 @@ export function processMisses(state: GameState, chart: Chart, currentTime: numbe
 }
 
 /**
- * Apply a laser (TSUMAMI) tick judgment to the game state.
+ * Apply a single laser (TSUMAMI) tick judgment to the game state.
  * Uses pre-computed gauge params for proper scaling.
  */
 export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 1/60): GameState {
@@ -503,20 +561,17 @@ export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 
     newState.combo = 0;
   }
 
-  // Use pre-computed gauge params, treating laser ticks like hold ticks
   const p = newState.gaugeParams;
   let gauge = newState.gauge / 100;
 
   if (judgment === 'ERROR') {
     let loss = p.longMissDrain;
-    // USC hard drain multiplier
     if (newState.gaugeType === 'EXCESSIVE' || newState.gaugeType === 'EXCESSIVE+ARS') {
       const dm = Math.min(1.0, Math.max(0.5, 1.0 - (0.3 - gauge) * 2));
       loss *= dm;
     }
     gauge = Math.max(0, gauge - loss);
 
-    // ARS fallback
     if (gauge <= 0 && (newState.gaugeType === 'EXCESSIVE+ARS' || newState.gaugeType === 'MAXXIVE+ARS')) {
       if (newState.gaugeType === 'MAXXIVE+ARS') {
         newState.gaugeType = 'EXCESSIVE+ARS';
@@ -530,13 +585,68 @@ export function applyLaserJudgment(state: GameState, hit: boolean, dt: number = 
       }
     }
   } else {
-    // Tick gain (only effective gauge gains)
     gauge = Math.min(1.0, gauge + p.tickGaugeGain);
   }
 
   newState.gauge = gauge * 100;
   newState.exScore = calculateExScore(newState);
   newState.score = calculateScore(newState, getTotalObjects(newState));
+
+  return newState;
+}
+
+/**
+ * USC-style laser tick scoring — fires judgments at BPM-based tick intervals,
+ * NOT every frame. This is the key fix for gauge rising too fast.
+ * 
+ * laserHit[side] comes from laserEngine's processLaserTick (cursor vs target check).
+ * We accumulate time and only fire a judgment when enough time has passed for a tick.
+ */
+export function processLaserScoringTicks(
+  state: GameState,
+  chart: Chart,
+  currentTime: number,
+  dt: number, // seconds
+  laserActive: [boolean, boolean],
+  laserHit: [boolean, boolean],
+): GameState {
+  let newState = state;
+  let dirty = false;
+  const dtMs = dt * 1000;
+  const bpm = getBpmAtTime(chart, currentTime);
+  const tickInterval = calculateTickIntervalMs(bpm);
+
+  for (let side = 0; side < 2; side++) {
+    if (!laserActive[side]) {
+      // Reset accumulator when laser is inactive
+      if (state.laserTickAccum[side] !== 0) {
+        if (!dirty) {
+          newState = { ...state, laserTickAccum: [...state.laserTickAccum] as [number, number] };
+          dirty = true;
+        }
+        newState.laserTickAccum[side] = 0;
+      }
+      continue;
+    }
+
+    if (!dirty) {
+      newState = {
+        ...state,
+        laserTickAccum: [...state.laserTickAccum] as [number, number],
+        judgments: { ...state.judgments },
+        tsumamiJudgments: { ...state.tsumamiJudgments },
+      };
+      dirty = true;
+    }
+
+    let acc = newState.laserTickAccum[side] + dtMs;
+    while (acc >= tickInterval) {
+      acc -= tickInterval;
+      // Fire one laser tick judgment
+      newState = applyLaserJudgment(newState, laserHit[side], dt);
+    }
+    newState.laserTickAccum[side] = acc;
+  }
 
   return newState;
 }
@@ -581,10 +691,12 @@ export function processHoldTicks(
       dirty = true;
     }
 
+    const bpm = getBpmAtTime(chart, currentTime);
+    const holdTickMs = calculateTickIntervalMs(bpm);
     const prev = newState.holdTickAccum.get(i) ?? 0;
     let acc = prev + dtMs;
-    while (acc >= HOLD_TICK_MS) {
-      acc -= HOLD_TICK_MS;
+    while (acc >= holdTickMs) {
+      acc -= holdTickMs;
       const judgment: Judgment = isHeld ? 'CRITICAL' : 'ERROR';
       newState.judgments[judgment]++;
       newState.longJudgments[judgment]++;
