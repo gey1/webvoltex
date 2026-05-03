@@ -636,10 +636,12 @@ export function processHoldTicks(
       dirty = true;
     }
 
+    const bpm = getBpmAtTime(chart, currentTime);
+    const holdTickMs = calculateTickIntervalMs(bpm);
     const prev = newState.holdTickAccum.get(i) ?? 0;
     let acc = prev + dtMs;
-    while (acc >= HOLD_TICK_MS) {
-      acc -= HOLD_TICK_MS;
+    while (acc >= holdTickMs) {
+      acc -= holdTickMs;
       const judgment: Judgment = isHeld ? 'CRITICAL' : 'ERROR';
       newState.judgments[judgment]++;
       newState.longJudgments[judgment]++;
