@@ -422,7 +422,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                     <span className="text-sm" style={{ color: '#AAB' }}>Mouse Sensitivity</span>
                     <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>×{settings.mouseSensitivity.toFixed(1)}</span>
                   </div>
-                  <Slider value={[settings.mouseSensitivity]} min={0.1} max={10.0} step={0.1} onValueChange={([v]) => updateSetting('mouseSensitivity', v)} />
+                  <Slider value={[settings.mouseSensitivity]} min={0.1} max={50.0} step={0.1} onValueChange={([v]) => updateSetting('mouseSensitivity', v)} />
                   {settings.inputMode === 'mouse+keyboard' && (
                     <p className="text-xs mt-2" style={{ color: '#445' }}>
                       Move mouse on left half of screen for left knob, right half for right knob
