@@ -1217,31 +1217,26 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.shadowBlur = 0;
     }
 
-    // Combo / Chain — position controlled by setting
-    if (state.combo > 1) {
-      const pos = settings.chainPosition || 'center';
-      let cx = TRACK_X + TRACK_W / 2;
-      let cy = JUDGE_Y - 45;
-      let labelY = JUDGE_Y - 25;
-      let align: CanvasTextAlign = 'center';
-      if (pos === 'upper') {
-        cy = HW_H * 0.35; labelY = cy + 20;
-      } else if (pos === 'upper+') {
-        cy = HW_H * 0.2; labelY = cy + 20;
-      } else if (pos === 'judge-line') {
-        cy = JUDGE_Y - 15; labelY = JUDGE_Y - 2;
+    // Combo / Chain — moved to HUD (flat overlay) so it doesn't distort with highway perspective
+
+    // ── Hit-effect particles ──
+    const dt = 1 / 60; // approximate; fine for visual-only particles
+    const alive: HitParticle[] = [];
+    for (const p of hitParticlesRef.current) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 300 * dt; // gravity
+      p.life -= dt;
+      if (p.life > 0) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color + `${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+        ctx.fill();
+        alive.push(p);
       }
-      ctx.font = 'bold 44px monospace';
-      ctx.textAlign = align;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = '#FFD700';
-      ctx.shadowBlur = 8;
-      ctx.fillText(`${state.combo}`, cx, cy);
-      ctx.font = 'bold 11px monospace';
-      ctx.fillStyle = '#AABBCC';
-      ctx.fillText('CHAIN', cx, labelY);
-      ctx.shadowBlur = 0;
     }
+    hitParticlesRef.current = alive;
   }, [chart, timeToY, getApproxPxPerMs, getCurrentBPM]);
 
   // ─── HUD RENDERING (flat overlay — SDVX EXCEED GEAR layout) ───
