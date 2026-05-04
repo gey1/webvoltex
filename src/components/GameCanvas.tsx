@@ -1821,8 +1821,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       btHeldRef.current[lane] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
       const ct = getCurrentTime() + settingsRef.current.inputOffset;
+      const prevJ = stateRef.current.lastJudgment;
       stateRef.current = processInput(stateRef.current, chart, ct, lane, true);
       judgmentTimeRef.current = getCurrentTime();
+      const newJ = stateRef.current.lastJudgment;
+      if (newJ && newJ !== prevJ && newJ.judgment !== 'ERROR') {
+        hitParticlesRef.current.push(...spawnHitParticles(lane, newJ.judgment, getLaneX, getLaneW, JUDGE_Y));
+      }
     };
     inputManager.onBTRelease = (lane) => {
       btHeldRef.current[lane] = false;
