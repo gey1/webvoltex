@@ -114,6 +114,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const btHeldRef = useRef<boolean[]>([false, false, false, false]);
   const fxHeldRef = useRef<boolean[]>([false, false]);
   const laserActiveRef = useRef<[boolean, boolean]>([false, false]);
+  const hitParticlesRef = useRef<HitParticle[]>([]);
 
   // Practice mode state
   const [practiceSettings, setPracticeSettings] = useState<PracticeSettings>(() => ({
