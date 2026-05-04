@@ -30,6 +30,40 @@ const GAUGE_COLORS: Record<string, { fill: string; glow: string }> = {
   'MAXXIVE+ARS': { fill: '#AA00FF', glow: '#AA00FF55' },
 };
 
+// ─── Hit-effect particle system ───
+interface HitParticle {
+  x: number; y: number;
+  vx: number; vy: number;
+  life: number; maxLife: number;
+  size: number;
+  color: string;
+}
+
+function spawnHitParticles(lane: number, judgment: string, getLaneX: (l: number) => number, getLaneW: (l: number) => number, judgeY: number): HitParticle[] {
+  if (judgment === 'ERROR') return [];
+  const cx = getLaneX(lane) + getLaneW(lane) / 2;
+  const isBT = lane < 4;
+  const baseColor = isBT ? [200, 220, 255] : [255, 140, 40];
+  const count = judgment === 'S-CRITICAL' ? 18 : judgment === 'CRITICAL' ? 14 : 8;
+  const particles: HitParticle[] = [];
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+    const speed = 80 + Math.random() * 200;
+    const life = 0.25 + Math.random() * 0.25;
+    const brightness = 0.7 + Math.random() * 0.3;
+    particles.push({
+      x: cx + (Math.random() - 0.5) * getLaneW(lane) * 0.6,
+      y: judgeY + (Math.random() - 0.5) * 8,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 120, // bias upward
+      life, maxLife: life,
+      size: 2 + Math.random() * 3,
+      color: `rgba(${Math.round(baseColor[0] * brightness)}, ${Math.round(baseColor[1] * brightness)}, ${Math.round(baseColor[2] * brightness)},`,
+    });
+  }
+  return particles;
+}
+
 interface GameCanvasProps {
   chart: Chart;
   audioFile: File | null;
