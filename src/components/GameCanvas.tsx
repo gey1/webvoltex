@@ -1837,8 +1837,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     inputManager.onFXPress = (lane) => {
       fxHeldRef.current[lane - 4] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
+      const prevJ = stateRef.current.lastJudgment;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, true);
       judgmentTimeRef.current = getCurrentTime();
+      const newJ = stateRef.current.lastJudgment;
+      if (newJ && newJ !== prevJ && newJ.judgment !== 'ERROR') {
+        hitParticlesRef.current.push(...spawnHitParticles(lane, newJ.judgment, getLaneX, getLaneW, JUDGE_Y));
+      }
     };
     inputManager.onFXRelease = (lane) => {
       fxHeldRef.current[lane - 4] = false;
