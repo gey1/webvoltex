@@ -30,6 +30,40 @@ const GAUGE_COLORS: Record<string, { fill: string; glow: string }> = {
   'MAXXIVE+ARS': { fill: '#AA00FF', glow: '#AA00FF55' },
 };
 
+// ─── Hit-effect particle system ───
+interface HitParticle {
+  x: number; y: number;
+  vx: number; vy: number;
+  life: number; maxLife: number;
+  size: number;
+  color: string;
+}
+
+function spawnHitParticles(lane: number, judgment: string, getLaneX: (l: number) => number, getLaneW: (l: number) => number, judgeY: number): HitParticle[] {
+  if (judgment === 'ERROR') return [];
+  const cx = getLaneX(lane) + getLaneW(lane) / 2;
+  const isBT = lane < 4;
+  const baseColor = isBT ? [200, 220, 255] : [255, 140, 40];
+  const count = judgment === 'S-CRITICAL' ? 18 : judgment === 'CRITICAL' ? 14 : 8;
+  const particles: HitParticle[] = [];
+  for (let i = 0; i < count; i++) {
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+    const speed = 80 + Math.random() * 200;
+    const life = 0.25 + Math.random() * 0.25;
+    const brightness = 0.7 + Math.random() * 0.3;
+    particles.push({
+      x: cx + (Math.random() - 0.5) * getLaneW(lane) * 0.6,
+      y: judgeY + (Math.random() - 0.5) * 8,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - 120, // bias upward
+      life, maxLife: life,
+      size: 2 + Math.random() * 3,
+      color: `rgba(${Math.round(baseColor[0] * brightness)}, ${Math.round(baseColor[1] * brightness)}, ${Math.round(baseColor[2] * brightness)},`,
+    });
+  }
+  return particles;
+}
+
 interface GameCanvasProps {
   chart: Chart;
   audioFile: File | null;
@@ -80,6 +114,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const btHeldRef = useRef<boolean[]>([false, false, false, false]);
   const fxHeldRef = useRef<boolean[]>([false, false]);
   const laserActiveRef = useRef<[boolean, boolean]>([false, false]);
+  const hitParticlesRef = useRef<HitParticle[]>([]);
 
   // Practice mode state
   const [practiceSettings, setPracticeSettings] = useState<PracticeSettings>(() => ({
@@ -1182,31 +1217,26 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.shadowBlur = 0;
     }
 
-    // Combo / Chain — position controlled by setting
-    if (state.combo > 1) {
-      const pos = settings.chainPosition || 'center';
-      let cx = TRACK_X + TRACK_W / 2;
-      let cy = JUDGE_Y - 45;
-      let labelY = JUDGE_Y - 25;
-      let align: CanvasTextAlign = 'center';
-      if (pos === 'upper') {
-        cy = HW_H * 0.35; labelY = cy + 20;
-      } else if (pos === 'upper+') {
-        cy = HW_H * 0.2; labelY = cy + 20;
-      } else if (pos === 'judge-line') {
-        cy = JUDGE_Y - 15; labelY = JUDGE_Y - 2;
+    // Combo / Chain — moved to HUD (flat overlay) so it doesn't distort with highway perspective
+
+    // ── Hit-effect particles ──
+    const dt = 1 / 60; // approximate; fine for visual-only particles
+    const alive: HitParticle[] = [];
+    for (const p of hitParticlesRef.current) {
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 300 * dt; // gravity
+      p.life -= dt;
+      if (p.life > 0) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.fillStyle = p.color + `${alpha.toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+        ctx.fill();
+        alive.push(p);
       }
-      ctx.font = 'bold 44px monospace';
-      ctx.textAlign = align;
-      ctx.fillStyle = '#FFFFFF';
-      ctx.shadowColor = '#FFD700';
-      ctx.shadowBlur = 8;
-      ctx.fillText(`${state.combo}`, cx, cy);
-      ctx.font = 'bold 11px monospace';
-      ctx.fillStyle = '#AABBCC';
-      ctx.fillText('CHAIN', cx, labelY);
-      ctx.shadowBlur = 0;
     }
+    hitParticlesRef.current = alive;
   }, [chart, timeToY, getApproxPxPerMs, getCurrentBPM]);
 
   // ─── HUD RENDERING (flat overlay — SDVX EXCEED GEAR layout) ───
@@ -1443,6 +1473,36 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         ctx.textAlign = 'right';
         ctx.fillText('R', ex - 10, cy + 8);
       }
+      ctx.restore();
+    }
+
+    // ─── CHAIN / COMBO DISPLAY (flat, not perspective-transformed) ───
+    if (state.combo > 1) {
+      const pos = settings.chainPosition || 'center';
+      const cx = HUD_W / 2;
+      // Map chain positions to HUD-space Y coords (bottom-anchored highway fills ~60% of HUD_H)
+      let cy: number, labelY: number;
+      if (pos === 'upper') {
+        cy = HUD_H * 0.38; labelY = cy + 22;
+      } else if (pos === 'upper+') {
+        cy = HUD_H * 0.24; labelY = cy + 22;
+      } else if (pos === 'judge-line') {
+        cy = HUD_H * 0.82; labelY = cy + 14;
+      } else {
+        // center — default, roughly middle of visible highway
+        cy = HUD_H * 0.58; labelY = cy + 22;
+      }
+      ctx.save();
+      ctx.font = 'bold 44px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.shadowColor = '#FFD700';
+      ctx.shadowBlur = 8;
+      ctx.fillText(`${state.combo}`, cx, cy);
+      ctx.font = 'bold 11px monospace';
+      ctx.fillStyle = '#AABBCC';
+      ctx.fillText('CHAIN', cx, labelY);
+      ctx.shadowBlur = 0;
       ctx.restore();
     }
 
@@ -1761,8 +1821,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       btHeldRef.current[lane] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
       const ct = getCurrentTime() + settingsRef.current.inputOffset;
+      const prevJ = stateRef.current.lastJudgment;
       stateRef.current = processInput(stateRef.current, chart, ct, lane, true);
       judgmentTimeRef.current = getCurrentTime();
+      const newJ = stateRef.current.lastJudgment;
+      if (newJ && newJ !== prevJ && newJ.judgment !== 'ERROR') {
+        hitParticlesRef.current.push(...spawnHitParticles(lane, newJ.judgment, getLaneX, getLaneW, JUDGE_Y));
+      }
     };
     inputManager.onBTRelease = (lane) => {
       btHeldRef.current[lane] = false;
@@ -1772,8 +1837,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     inputManager.onFXPress = (lane) => {
       fxHeldRef.current[lane - 4] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
+      const prevJ = stateRef.current.lastJudgment;
       stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, true);
       judgmentTimeRef.current = getCurrentTime();
+      const newJ = stateRef.current.lastJudgment;
+      if (newJ && newJ !== prevJ && newJ.judgment !== 'ERROR') {
+        hitParticlesRef.current.push(...spawnHitParticles(lane, newJ.judgment, getLaneX, getLaneW, JUDGE_Y));
+      }
     };
     inputManager.onFXRelease = (lane) => {
       fxHeldRef.current[lane - 4] = false;
