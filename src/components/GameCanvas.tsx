@@ -1476,6 +1476,36 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       ctx.restore();
     }
 
+    // ─── CHAIN / COMBO DISPLAY (flat, not perspective-transformed) ───
+    if (state.combo > 1) {
+      const pos = settings.chainPosition || 'center';
+      const cx = HUD_W / 2;
+      // Map chain positions to HUD-space Y coords (bottom-anchored highway fills ~60% of HUD_H)
+      let cy: number, labelY: number;
+      if (pos === 'upper') {
+        cy = HUD_H * 0.38; labelY = cy + 22;
+      } else if (pos === 'upper+') {
+        cy = HUD_H * 0.24; labelY = cy + 22;
+      } else if (pos === 'judge-line') {
+        cy = HUD_H * 0.82; labelY = cy + 14;
+      } else {
+        // center — default, roughly middle of visible highway
+        cy = HUD_H * 0.58; labelY = cy + 22;
+      }
+      ctx.save();
+      ctx.font = 'bold 44px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.shadowColor = '#FFD700';
+      ctx.shadowBlur = 8;
+      ctx.fillText(`${state.combo}`, cx, cy);
+      ctx.font = 'bold 11px monospace';
+      ctx.fillStyle = '#AABBCC';
+      ctx.fillText('CHAIN', cx, labelY);
+      ctx.shadowBlur = 0;
+      ctx.restore();
+    }
+
     ctx.restore();
   }, [chart, getCurrentBPM, HUD_W]);
 
