@@ -980,14 +980,17 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         if (cBot <= cTop) continue;
 
         const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
+        // Inset BT longs so underlying FX longs are visible
+        const inset = w * 0.15;
+        const bx = x + inset, bw = w - inset * 2;
         ctx.fillStyle = isHeld ? 'rgba(210, 228, 255, 1)' : 'rgba(190, 204, 228, 0.98)';
-        ctx.fillRect(x, cTop, w, cBot - cTop);
+        ctx.fillRect(bx, cTop, bw, cBot - cTop);
         ctx.strokeStyle = isHeld ? 'rgba(170, 215, 255, 0.95)' : 'rgba(200, 220, 245, 0.8)';
         ctx.lineWidth = 2;
-        ctx.strokeRect(x, cTop, w, cBot - cTop);
-        if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = 'rgba(232, 244, 255, 1)'; ctx.fillRect(x, yTop, w, 5); }
+        ctx.strokeRect(bx, cTop, bw, cBot - cTop);
+        if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = 'rgba(232, 244, 255, 1)'; ctx.fillRect(bx, yTop, bw, 5); }
         ctx.fillStyle = isHeld ? 'rgba(210, 235, 255, 0.35)' : 'rgba(210, 228, 245, 0.22)';
-        ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
+        ctx.fillRect(bx + bw / 4, cTop, bw / 2, cBot - cTop);
       } else {
         const y = yFor(note.time);
         if (y < -20 || y > JUDGE_Y) continue;
