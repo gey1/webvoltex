@@ -44,12 +44,12 @@ function spawnHitParticles(lane: number, judgment: string, getLaneX: (l: number)
   const cx = getLaneX(lane) + getLaneW(lane) / 2;
   const isBT = lane < 4;
   const baseColor = isBT ? [200, 220, 255] : [255, 140, 40];
-  const count = judgment === 'S-CRITICAL' ? 18 : judgment === 'CRITICAL' ? 14 : 8;
+  const count = judgment === 'S-CRITICAL' ? 22 : judgment === 'CRITICAL' ? 16 : 10;
   const particles: HitParticle[] = [];
   for (let i = 0; i < count; i++) {
     const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
-    const speed = 80 + Math.random() * 200;
-    const life = 0.25 + Math.random() * 0.25;
+    const speed = 120 + Math.random() * 280;
+    const life = 0.4 + Math.random() * 0.35;
     const brightness = 0.7 + Math.random() * 0.3;
     particles.push({
       x: cx + (Math.random() - 0.5) * getLaneW(lane) * 0.6,
