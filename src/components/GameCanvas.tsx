@@ -1221,6 +1221,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     // ── Hit-effect particles ──
     const dt = 1 / 60; // approximate; fine for visual-only particles
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     const alive: HitParticle[] = [];
     for (const p of hitParticlesRef.current) {
       p.x += p.vx * dt;
@@ -1229,14 +1231,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       p.life -= dt;
       if (p.life > 0) {
         const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = p.color + '1)';
+        ctx.shadowBlur = 12;
         ctx.fillStyle = p.color + `${alpha.toFixed(2)})`;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (0.5 + 0.5 * alpha), 0, Math.PI * 2);
         ctx.fill();
         alive.push(p);
       }
     }
     hitParticlesRef.current = alive;
+    ctx.restore();
   }, [chart, timeToY, getApproxPxPerMs, getCurrentBPM]);
 
   // ─── HUD RENDERING (flat overlay — SDVX EXCEED GEAR layout) ───
