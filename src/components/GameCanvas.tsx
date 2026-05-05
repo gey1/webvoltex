@@ -44,12 +44,12 @@ function spawnHitParticles(lane: number, judgment: string, getLaneX: (l: number)
   const cx = getLaneX(lane) + getLaneW(lane) / 2;
   const isBT = lane < 4;
   const baseColor = isBT ? [200, 220, 255] : [255, 140, 40];
-  const count = judgment === 'S-CRITICAL' ? 18 : judgment === 'CRITICAL' ? 14 : 8;
+  const count = judgment === 'S-CRITICAL' ? 22 : judgment === 'CRITICAL' ? 16 : 10;
   const particles: HitParticle[] = [];
   for (let i = 0; i < count; i++) {
     const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
-    const speed = 80 + Math.random() * 200;
-    const life = 0.25 + Math.random() * 0.25;
+    const speed = 120 + Math.random() * 280;
+    const life = 0.4 + Math.random() * 0.35;
     const brightness = 0.7 + Math.random() * 0.3;
     particles.push({
       x: cx + (Math.random() - 0.5) * getLaneW(lane) * 0.6,
@@ -57,7 +57,7 @@ function spawnHitParticles(lane: number, judgment: string, getLaneX: (l: number)
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed - 120, // bias upward
       life, maxLife: life,
-      size: 2 + Math.random() * 3,
+      size: 3.5 + Math.random() * 4,
       color: `rgba(${Math.round(baseColor[0] * brightness)}, ${Math.round(baseColor[1] * brightness)}, ${Math.round(baseColor[2] * brightness)},`,
     });
   }
@@ -980,14 +980,17 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         if (cBot <= cTop) continue;
 
         const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
+        // Inset BT longs so underlying FX longs are visible
+        const inset = w * 0.15;
+        const bx = x + inset, bw = w - inset * 2;
         ctx.fillStyle = isHeld ? 'rgba(210, 228, 255, 1)' : 'rgba(190, 204, 228, 0.98)';
-        ctx.fillRect(x, cTop, w, cBot - cTop);
+        ctx.fillRect(bx, cTop, bw, cBot - cTop);
         ctx.strokeStyle = isHeld ? 'rgba(170, 215, 255, 0.95)' : 'rgba(200, 220, 245, 0.8)';
         ctx.lineWidth = 2;
-        ctx.strokeRect(x, cTop, w, cBot - cTop);
-        if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = 'rgba(232, 244, 255, 1)'; ctx.fillRect(x, yTop, w, 5); }
+        ctx.strokeRect(bx, cTop, bw, cBot - cTop);
+        if (yTop > 0 && yTop < JUDGE_Y) { ctx.fillStyle = 'rgba(232, 244, 255, 1)'; ctx.fillRect(bx, yTop, bw, 5); }
         ctx.fillStyle = isHeld ? 'rgba(210, 235, 255, 0.35)' : 'rgba(210, 228, 245, 0.22)';
-        ctx.fillRect(x + w / 4, cTop, w / 2, cBot - cTop);
+        ctx.fillRect(bx + bw / 4, cTop, bw / 2, cBot - cTop);
       } else {
         const y = yFor(note.time);
         if (y < -20 || y > JUDGE_Y) continue;
@@ -1221,6 +1224,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
     // ── Hit-effect particles ──
     const dt = 1 / 60; // approximate; fine for visual-only particles
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     const alive: HitParticle[] = [];
     for (const p of hitParticlesRef.current) {
       p.x += p.vx * dt;
@@ -1229,14 +1234,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       p.life -= dt;
       if (p.life > 0) {
         const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.globalAlpha = alpha;
+        ctx.shadowColor = p.color + '1)';
+        ctx.shadowBlur = 12;
         ctx.fillStyle = p.color + `${alpha.toFixed(2)})`;
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.size * (0.5 + 0.5 * alpha), 0, Math.PI * 2);
         ctx.fill();
         alive.push(p);
       }
     }
     hitParticlesRef.current = alive;
+    ctx.restore();
   }, [chart, timeToY, getApproxPxPerMs, getCurrentBPM]);
 
   // ─── HUD RENDERING (flat overlay — SDVX EXCEED GEAR layout) ───
