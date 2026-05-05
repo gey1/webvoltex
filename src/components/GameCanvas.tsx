@@ -57,7 +57,7 @@ function spawnHitParticles(lane: number, judgment: string, getLaneX: (l: number)
       vx: Math.cos(angle) * speed,
       vy: Math.sin(angle) * speed - 120, // bias upward
       life, maxLife: life,
-      size: 2 + Math.random() * 3,
+      size: 3.5 + Math.random() * 4,
       color: `rgba(${Math.round(baseColor[0] * brightness)}, ${Math.round(baseColor[1] * brightness)}, ${Math.round(baseColor[2] * brightness)},`,
     });
   }
