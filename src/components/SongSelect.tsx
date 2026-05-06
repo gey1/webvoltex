@@ -1073,19 +1073,40 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
            }
          }
          if (kshEntries.length === 0) return null;
-         let audioBlob: Blob | undefined;
-         let jacketBlob: Blob | undefined;
-         let jacketName: string | undefined;
-         for (const [path, entry] of Object.entries(zip.files)) {
-           if (entry.dir) continue;
-           const lower = path.toLowerCase();
-           if (!audioBlob && /\.(ogg|mp3|wav|m4a|flac)$/.test(lower)) {
-             audioBlob = await entry.async('blob');
-           } else if (!jacketBlob && /\.(png|jpg|jpeg|webp|bmp|gif)$/.test(lower)) {
-             jacketBlob = await entry.async('blob');
-             jacketName = path.split('/').pop();
-           }
-         }
+          let audioBlob: Blob | undefined;
+          let audioPath: string | undefined;
+          let jacketBlob: Blob | undefined;
+          let jacketName: string | undefined;
+          // Collect all audio candidates, then pick the best one.
+          // Nautica zips often contain a short preview.wav alongside the
+          // full song audio (.ogg/.mp3). We must skip preview files and
+          // prefer OGG/MP3 over WAV.
+          const audioCandidates: { path: string; entry: JSZip.JSZipObject; priority: number }[] = [];
+          for (const [path, entry] of Object.entries(zip.files)) {
+            if (entry.dir) continue;
+            const lower = path.toLowerCase();
+            const fname = lower.split('/').pop() || '';
+            if (/\.(ogg|mp3|wav|m4a|flac)$/.test(lower)) {
+              // Skip preview files (common in Nautica zips)
+              const isPreview = /preview/i.test(fname);
+              // Priority: ogg/mp3 non-preview > m4a/flac non-preview > any preview > wav
+              let priority = 0;
+              if (/\.(ogg|mp3)$/.test(lower) && !isPreview) priority = 4;
+              else if (/\.(m4a|flac)$/.test(lower) && !isPreview) priority = 3;
+              else if (/\.(ogg|mp3)$/.test(lower)) priority = 2;
+              else if (!isPreview) priority = 1;
+              // preview wav gets priority 0
+              audioCandidates.push({ path, entry, priority });
+            } else if (!jacketBlob && /\.(png|jpg|jpeg|webp|bmp|gif)$/.test(lower)) {
+              jacketBlob = await entry.async('blob');
+              jacketName = path.split('/').pop();
+            }
+          }
+          if (audioCandidates.length > 0) {
+            audioCandidates.sort((a, b) => b.priority - a.priority);
+            audioBlob = await audioCandidates[0].entry.async('blob');
+            audioPath = audioCandidates[0].path;
+          }
          return { kshEntries, audioBlob, jacketBlob, jacketName };
        } catch (err) {
          console.error('Failed to parse Nautica zip:', err);
