@@ -1179,9 +1179,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
        }
 
        // Build shared audio File
-       const audioFile = payload.audioBlob
-         ? new File([payload.audioBlob], 'audio.ogg', { type: payload.audioBlob.type || 'audio/ogg' })
-         : null;
+        const audioExt = (payload.audioName?.split('.').pop() || 'ogg').toLowerCase();
+        const mimeMap: Record<string, string> = { ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', flac: 'audio/flac' };
+        const audioFile = payload.audioBlob
+          ? new File([payload.audioBlob], payload.audioName || 'audio.ogg', { type: mimeMap[audioExt] || 'audio/ogg' })
+          : null;
        if (!audioFile) console.warn(`Nautica chart "${ksmChart.title}": no audio found in download`);
 
        // Build shared jacket data URL
