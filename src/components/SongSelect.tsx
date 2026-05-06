@@ -1054,12 +1054,13 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
    * Nautica returns either raw ksh text OR a base64 zip bundle. The zip can
    * contain multiple .ksh files (one per difficulty).
    */
-   const extractNauticaPayload = async (data: any): Promise<{
-     kshEntries: { path: string; kshContent: string }[];
-     audioBlob?: Blob;
-     jacketBlob?: Blob;
-     jacketName?: string;
-   } | null> => {
+    const extractNauticaPayload = async (data: any): Promise<{
+      kshEntries: { path: string; kshContent: string }[];
+      audioBlob?: Blob;
+      audioName?: string;
+      jacketBlob?: Blob;
+      jacketName?: string;
+    } | null> => {
      if (data?.kshContent) return { kshEntries: [{ path: 'chart.ksh', kshContent: data.kshContent }] };
      if (data?.format === 'zip' && data?.data) {
        try {
