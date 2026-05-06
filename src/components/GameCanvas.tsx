@@ -981,7 +981,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
 
         const isHeld = currentTime >= note.time && currentTime <= noteEndTime && state.activeHolds.has(note.lane);
         // Inset BT longs so underlying FX longs are visible
-        const inset = w * 0.15;
+        const inset = w * 0.12;
         const bx = x + inset, bw = w - inset * 2;
         ctx.fillStyle = isHeld ? 'rgba(210, 228, 255, 1)' : 'rgba(190, 204, 228, 0.98)';
         ctx.fillRect(bx, cTop, bw, cBot - cTop);
