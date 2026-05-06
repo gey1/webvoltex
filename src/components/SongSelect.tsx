@@ -1108,7 +1108,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
             audioBlob = await audioCandidates[0].entry.async('blob');
             audioPath = audioCandidates[0].path;
           }
-         return { kshEntries, audioBlob, jacketBlob, jacketName };
+         return { kshEntries, audioBlob, audioName: audioPath?.split('/').pop(), jacketBlob, jacketName };
        } catch (err) {
          console.error('Failed to parse Nautica zip:', err);
          return null;
