@@ -114,16 +114,15 @@ export class HitEffects {
   }
 
   update(dt: number): void {
-    const GRAVITY = 380;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
       if (p.life <= 0) { this.particles.splice(i, 1); continue; }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += GRAVITY * dt;
-      // air drag
-      p.vx *= Math.pow(0.55, dt);
+      // slow outward drift
+      p.vx *= Math.pow(0.92, dt);
+      p.vy *= Math.pow(0.92, dt);
     }
     for (let i = this.texts.length - 1; i >= 0; i--) {
       const t = this.texts[i];
