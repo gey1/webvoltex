@@ -49,63 +49,63 @@ export class HitEffects {
     if (judgment === 'ERROR') return;
 
     if (judgment === 'S-CRITICAL') {
-      // White core burst (8 fast central sparks)
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * TWO_PI + Math.random() * 0.3;
-        const speed = 220 + Math.random() * 140;
+      // Inner white ring
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * TWO_PI + Math.random() * 0.25;
+        const speed = 140 + Math.random() * 100;
         this.particles.push({
           x, y,
           vx: Math.cos(a) * speed,
-          vy: Math.sin(a) * speed - 60,
-          life: 0.55, maxLife: 0.55,
-          size: 3 + Math.random() * 2,
+          vy: Math.sin(a) * speed,
+          life: 0.5, maxLife: 0.5,
+          size: 3 + Math.random() * 2.5,
           color: '#FFFFFF',
           glow: '#FFFFFF',
         });
       }
-      // Rainbow sparks fanning out (16, thinner, faster)
-      for (let i = 0; i < 18; i++) {
-        const a = (i / 18) * TWO_PI;
-        const speed = 320 + Math.random() * 200;
+      // Outer rainbow ring
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * TWO_PI + Math.random() * 0.2;
+        const speed = 260 + Math.random() * 180;
         const hue = RAINBOW_HUES[i % RAINBOW_HUES.length];
         const color = `hsl(${hue}, 100%, 60%)`;
         this.particles.push({
           x, y,
           vx: Math.cos(a) * speed,
-          vy: Math.sin(a) * speed - 40,
-          life: 0.7, maxLife: 0.7,
-          size: 2 + Math.random() * 1.5,
+          vy: Math.sin(a) * speed,
+          life: 0.65, maxLife: 0.65,
+          size: 2 + Math.random() * 2,
           color,
           glow: color,
         });
       }
     } else if (judgment === 'CRITICAL') {
-      // Gold burst
-      for (let i = 0; i < 14; i++) {
-        const a = (i / 14) * TWO_PI + Math.random() * 0.4;
-        const speed = 180 + Math.random() * 140;
+      // Gold circular splash
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * TWO_PI + Math.random() * 0.3;
+        const speed = 160 + Math.random() * 120;
         this.particles.push({
           x, y,
           vx: Math.cos(a) * speed,
-          vy: Math.sin(a) * speed - 50,
-          life: 0.5, maxLife: 0.5,
-          size: 2.5 + Math.random() * 2,
+          vy: Math.sin(a) * speed,
+          life: 0.45, maxLife: 0.45,
+          size: 2.5 + Math.random() * 2.5,
           color: '#FFD700',
           glow: '#FFAA00',
         });
       }
     } else if (judgment === 'NEAR') {
-      // Small colored burst — blue for early, pink/red for late
+      // Small colored circular splash
       const color = timeDiff < 0 ? '#66CCFF' : '#FF6688';
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * TWO_PI + Math.random() * 0.5;
-        const speed = 130 + Math.random() * 100;
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * TWO_PI + Math.random() * 0.4;
+        const speed = 110 + Math.random() * 90;
         this.particles.push({
           x, y,
           vx: Math.cos(a) * speed,
-          vy: Math.sin(a) * speed - 30,
-          life: 0.4, maxLife: 0.4,
-          size: 2 + Math.random() * 1.5,
+          vy: Math.sin(a) * speed,
+          life: 0.35, maxLife: 0.35,
+          size: 2 + Math.random() * 2,
           color,
           glow: color,
         });
@@ -114,16 +114,15 @@ export class HitEffects {
   }
 
   update(dt: number): void {
-    const GRAVITY = 380;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
       if (p.life <= 0) { this.particles.splice(i, 1); continue; }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.vy += GRAVITY * dt;
-      // air drag
-      p.vx *= Math.pow(0.55, dt);
+      // slow outward drift
+      p.vx *= Math.pow(0.92, dt);
+      p.vy *= Math.pow(0.92, dt);
     }
     for (let i = this.texts.length - 1; i >= 0; i--) {
       const t = this.texts[i];
