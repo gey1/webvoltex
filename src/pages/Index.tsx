@@ -5,12 +5,24 @@ import GameCanvas from '@/components/GameCanvas';
 import ResultScreen from '@/components/ResultScreen';
 import { Chart } from '@/lib/kshParser';
 import { GameState } from '@/lib/gameEngine';
+import { buildCameraPreviewChart } from '@/lib/previewChart';
+import type { GameplaySkinId } from '@/lib/settings';
 
 type Screen = 'start' | 'select' | 'game' | 'result';
 
+/** Local harness: /?preview=camera or /?preview=classic. Not linked from the menus. */
+function readPreview(): 'camera' | 'classic' | 'miss' | 'error' | null {
+  if (typeof window === 'undefined') return null;
+  const value = new URLSearchParams(window.location.search).get('preview');
+  if (value === 'camera' || value === 'classic' || value === 'miss' || value === 'error') return value;
+  return null;
+}
+
+const PREVIEW = readPreview();
+
 const Index: React.FC = () => {
-  const [screen, setScreen] = useState<Screen>('start');
-  const [currentChart, setCurrentChart] = useState<Chart | null>(null);
+  const [screen, setScreen] = useState<Screen>(PREVIEW ? 'game' : 'start');
+  const [currentChart, setCurrentChart] = useState<Chart | null>(PREVIEW ? buildCameraPreviewChart() : null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [gameResult, setGameResult] = useState<GameState | null>(null);
   const [cloudChartId, setCloudChartId] = useState<string | null>(null);
@@ -67,6 +79,35 @@ const Index: React.FC = () => {
     setPractice(false);
     setPracticeLaunchDefault(false);
   }, []);
+
+  if (PREVIEW && currentChart && (screen === 'game' || screen === 'result')) {
+    const skinOverride: GameplaySkinId = PREVIEW === 'classic' ? 'classic' : 'exceed-gear';
+    const autoplayOverride = PREVIEW === 'miss' ? 'button' : PREVIEW === 'error' ? 'off' : 'all';
+    return (
+      <>
+        {screen === 'game' && (
+          <GameCanvas
+            chart={currentChart}
+            audioFile={null}
+            skinOverride={skinOverride}
+            autoplayOverride={autoplayOverride}
+            previewApi
+            onGameEnd={handleGameEnd}
+            onBack={handleBackToStart}
+          />
+        )}
+        {screen === 'result' && gameResult && (
+          <ResultScreen
+            state={gameResult}
+            chart={currentChart}
+            cloudChartId={null}
+            onReplay={handleReplay}
+            onBack={handleBackToStart}
+          />
+        )}
+      </>
+    );
+  }
 
   if (screen === 'start') {
     return <StartMenu onChoose={handleStartChoice} />;

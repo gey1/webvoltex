@@ -6,6 +6,9 @@ export type AutoPlayMode = 'off' | 'laser' | 'button' | 'all';
 
 export type LaneSpeedType = 'HI-SPEED' | 'CONSTANT' | 'MMOD';
 
+/** classic = the previous hard-coded look. exceed-gear = the procedural EG-style skin. */
+export type GameplaySkinId = 'classic' | 'exceed-gear';
+
 export type InputMode = 'keyboard' | 'mouse+keyboard' | 'mouse+keyboard-poll' | 'gamepad';
 
 export interface KeyBindings {
@@ -84,6 +87,8 @@ export interface GameSettings {
   laserColors: { left: string; right: string };
   /** Chain (combo) display position during play. */
   chainPosition: 'center' | 'upper' | 'upper+' | 'judge-line';
+  /** Gameplay art. Saved values other than the two ids fall back to exceed-gear. */
+  gameplaySkin: GameplaySkinId;
 }
 
 // USC-style defaults for each input mode. Switching mode restores its layout.
@@ -171,6 +176,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   menuBindings: DEFAULT_MENU_BINDINGS,
   laserColors: { ...DEFAULT_LASER_COLORS },
   chainPosition: 'center',
+  gameplaySkin: 'exceed-gear',
 };
 
 const STORAGE_KEY = 'sdvx-web-settings';
@@ -191,6 +197,9 @@ function mergeWithDefaults(saved: any): GameSettings {
   }
   merged.menuBindings = { ...DEFAULT_MENU_BINDINGS, ...(saved?.menuBindings || {}) };
   merged.laserColors = { ...DEFAULT_SETTINGS.laserColors, ...(saved?.laserColors || {}) };
+  if (merged.gameplaySkin !== 'classic' && merged.gameplaySkin !== 'exceed-gear') {
+    merged.gameplaySkin = 'exceed-gear';
+  }
   merged.gamepadBindings = { ...DEFAULT_SETTINGS.gamepadBindings, ...(saved?.gamepadBindings || {}) };
   // Ensure keyBindings reflects current inputMode's per-mode binds (back-compat)
   merged.keyBindings = {
