@@ -17,6 +17,37 @@ function normalizeBase(raw: string | undefined): string {
   return withLeading.endsWith("/") ? withLeading : `${withLeading}/`;
 }
 
+/**
+ * Dev-only. Serves `.local-charts/` at `/local-charts/` so /camera-lab can
+ * draw stills from a local chart dump. That directory is gitignored: the
+ * charts are copyrighted and must not be bundled or committed.
+ */
+function localChartsDevServer(): Plugin {
+  const root = path.resolve(__dirname, ".local-charts");
+  return {
+    name: "local-charts-dev",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use("/local-charts", (req, res, next) => {
+        const url = decodeURIComponent((req.url || "/").split("?")[0]);
+        const rel = url.replace(/^\/+/, "");
+        const file = path.resolve(root, rel);
+        if (!file.startsWith(root + path.sep) && file !== root) {
+          res.statusCode = 403;
+          res.end("forbidden");
+          return;
+        }
+        if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+          next();
+          return;
+        }
+        res.setHeader("Content-Type", "text/plain; charset=utf-8");
+        fs.createReadStream(file).pipe(res);
+      });
+    },
+  };
+}
+
 /** GitHub Pages has no SPA rewrite. A copy of index.html at 404.html serves deep links. */
 function githubPagesSpaFallback(): Plugin {
   let outDir = "";
@@ -49,7 +80,12 @@ export default defineConfig(({ mode }) => {
       },
     },
     // lovable-tagger is a dev-only editor plugin. Production builds (Pages and Lovable) skip it.
-    plugins: [react(), mode === "development" && componentTagger(), githubPagesSpaFallback()].filter(Boolean),
+    plugins: [
+      react(),
+      mode === "development" && componentTagger(),
+      mode === "development" && localChartsDevServer(),
+      githubPagesSpaFallback(),
+    ].filter(Boolean),
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

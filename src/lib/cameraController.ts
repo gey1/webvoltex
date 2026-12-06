@@ -95,6 +95,8 @@ export interface CameraChart {
   manualTilt: GraphPoint[];
   tilts: TiltEvent[];
   spins: SpinEvent[];
+  /** KSH `lane_toggle`. Each event flips the highway surface, fading over `durationMs`. */
+  laneToggles: { time: number; durationMs: number }[];
   seenManual: boolean;
 }
 
@@ -174,6 +176,7 @@ export function emptyCameraChart(): CameraChart {
     manualTilt: [],
     tilts: [],
     spins: [],
+    laneToggles: [],
     seenManual: false,
   };
 }
@@ -393,7 +396,7 @@ export function spinLengthToMs(length192: number, bpm: number): number {
 }
 
 export function pushSpin(chart: CameraChart, spin: ParsedLaneSpin, time: number, bpm: number): void {
-  chart.spins.push({
+  const event: SpinEvent = {
     time,
     kind: spin.kind,
     direction: spin.direction,
@@ -403,7 +406,47 @@ export function pushSpin(chart: CameraChart, spin: ParsedLaneSpin, time: number,
     amplitude: spin.amplitude,
     frequency: spin.frequency,
     decay: spin.decay,
-  });
+  };
+  // One suffix can sit on a tick where both lasers start a slam. USC calls
+  // SetSpin twice with the same arguments; one event is the same camera.
+  const prev = chart.spins[chart.spins.length - 1];
+  if (
+    prev &&
+    prev.time === event.time &&
+    prev.kind === event.kind &&
+    prev.direction === event.direction &&
+    prev.durationMs === event.durationMs
+  ) {
+    return;
+  }
+  chart.spins.push(event);
+}
+
+/** `lane_toggle=<192nds>`. Duration matches Camera::SetSpin's measure conversion. */
+export function pushLaneToggle(chart: CameraChart, raw: string, time: number, bpm: number): void {
+  const length192 = parseInt((raw || '').trim(), 10);
+  if (!Number.isFinite(length192) || length192 <= 0) return;
+  chart.laneToggles.push({ time, durationMs: Math.max(1, spinLengthToMs(length192, bpm)) });
+}
+
+/**
+ * Highway-surface hide amount, 0 visible .. 1 hidden.
+ * USC `Track::SetLaneHide`: each event reverses the fade. Speed is ±1/duration,
+ * and a new event reverses from wherever the fade currently is.
+ */
+export function laneHideAt(events: { time: number; durationMs: number }[], time: number): number {
+  let value = 0;
+  let speedPerMs = 0;
+  let cursor = 0;
+  let hideNext = true;
+  for (const ev of events) {
+    if (ev.time > time) break;
+    value = Math.max(0, Math.min(1, value + speedPerMs * (ev.time - cursor)));
+    cursor = ev.time;
+    speedPerMs = (hideNext ? 1 : -1) / Math.max(1, ev.durationMs);
+    hideNext = !hideNext;
+  }
+  return Math.max(0, Math.min(1, value + speedPerMs * (time - cursor)));
 }
 
 /** USC Scoring::GetLaserPosition. Left contributes -pos, right contributes 1-pos. */
@@ -767,8 +810,10 @@ export function stepCamera(rt: CameraRuntime, chart: CameraChart, input: CameraS
 
   const pitchDeg = pitchScale(zoomTop) * PITCH_UNIT;
   let translateZ = zoomBottomTranslateZ(zoomBottom, perspective);
-  const zLimit = perspective * 0.82;
-  translateZ = clamp(translateZ, -perspective * 1.25, zLimit);
+  // Near clamp keeps zoom_bottom from pushing the highway through the camera.
+  // The far clamp stays past zoom_bottom=-300 (about -2.8× perspective) so
+  // chart values of -200, which are common, keep the USC dolly distance.
+  translateZ = clamp(translateZ, -perspective * 3.2, perspective * 0.82);
 
   rt.lastTime = time;
 

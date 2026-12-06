@@ -5,7 +5,7 @@ import {
   calculateScore, calculateExScore, getGrade, getTotalObjects, TIMING_WINDOWS,
   applyLaserJudgment, processHoldTicks, processLaserScoringTicks
 } from '@/lib/gameEngine';
-import { CameraRuntime, createCameraRuntime, emptyCameraChart, highwayTransformCss, nemsysTransformCss, spinTransformCss, stepCamera } from '@/lib/cameraController';
+import { CameraRuntime, createCameraRuntime, emptyCameraChart, highwayTransformCss, laneHideAt, nemsysTransformCss, spinTransformCss, stepCamera } from '@/lib/cameraController';
 import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime, isSlamSegment } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
@@ -97,6 +97,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, sa
   const cameraRtRef = useRef<CameraRuntime>(createCameraRuntime());
   /** center_split in lane widths. Read while drawing the highway. */
   const centerSplitRef = useRef(0);
+  /** 0 visible .. 1 hidden. KSH lane_toggle fade of the track surface. */
+  const laneHideRef = useRef(0);
   const [countdown, setCountdown] = useState<number | null>(null);
   // Audio preload progress 0-1 (or null when no audio / already started).
   const [preloadProgress, setPreloadProgress] = useState<number | null>(0);
@@ -457,6 +459,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, sa
     // so the SongBackground shows through behind the highway.
     ctx.clearRect(0, 0, HW_W, HW_H);
 
+    // Lane surface fades with KSH lane_toggle. Notes, lasers and the judge line stay.
+    const trackAlpha = 1 - laneHideRef.current;
+    ctx.save();
+    ctx.globalAlpha = trackAlpha;
     // Full track background (including laser lanes)
     const trackGrad = ctx.createLinearGradient(TRACK_X, 0, TRACK_X, HW_H);
     trackGrad.addColorStop(0, 'rgba(8, 8, 20, 0.82)');
@@ -480,7 +486,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, sa
     ctx.fillRect(TRACK_X - split / 2, 0, LANE_W, HW_H);
     ctx.fillStyle = laserColR;
     ctx.fillRect(TRACK_X + TRACK_W - LANE_W + split / 2, 0, LANE_W, HW_H);
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = trackAlpha;
 
     // ─── Barlines (measure lines + beat sublines) ───
     // Drive from chart.bars (authoritative measure starts) so BPM changes and
@@ -575,6 +581,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, sa
       ctx.beginPath();
       ctx.moveTo(side, 0); ctx.lineTo(side, HW_H); ctx.stroke();
     }
+    ctx.restore();
 
     // Slam classification — uses shared helper with BPM-scaled threshold so
     // dense curves stay smooth and slow charts still register wide-spaced slams.
@@ -1638,6 +1645,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, sa
       basePitchDeg: 56,
     });
     centerSplitRef.current = pose.centerSplit;
+    laneHideRef.current = laneHideAt(chart.camera?.laneToggles ?? [], visualTime);
     const perspectiveStyle = `${pose.perspective}px`;
     if (containerRef.current) {
       containerRef.current.style.perspective = perspectiveStyle;

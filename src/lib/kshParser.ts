@@ -5,6 +5,7 @@ import {
   parseKshVer,
   pushCenterSplit,
   pushSpin,
+  pushLaneToggle,
   pushTilt,
   pushZoom,
   parseLaneSpin,
@@ -117,6 +118,10 @@ export function parseKSH(content: string): Chart {
   // segment that ends at the next laser position. Held until that position arrives.
   const pendingSpin: (ReturnType<typeof parseLaneSpin>)[] = [null, null];
   const pendingSpinBpm: [number, number] = [120, 120];
+  // Chart time of the tick the suffix was written on. Laser points can be
+  // stored earlier when an adjacent slam collapses timestamps; the spin still
+  // starts on the suffix tick (USC attaches it to the new segment).
+  const pendingSpinTime: [number, number] = [0, 0];
   let inHeader = true;
   let currentBPM = 120;
   let currentTime = 0; // ms
@@ -221,6 +226,8 @@ export function parseKSH(content: string): Chart {
           const volPct = volRaw.trim() === '' ? 100 : parseInt(volRaw, 10);
           fxSampleName[side] = filename || null;
           fxSampleVolume[side] = Number.isFinite(volPct) ? volPct / 100 : 1;
+        } else if (key === 'lane_toggle') {
+          pushLaneToggle(camera, value, cmdTime, currentBPM);
         } else if (key === 'laserrange_l' || key === 'laserrange_r') {
           // KSH wide laser: `laserrange_l=2x` (default 1x). Doubles range to [-0.5, 1.5].
           const side = key === 'laserrange_l' ? 0 : 1;
@@ -301,6 +308,9 @@ export function parseKSH(content: string): Chart {
       for (let side = 0; side < 2 && side < laserPart.length; side++) {
         const c = laserPart[side];
         if (c === '-') {
+          // The suffix belonged to the segment that just ended. Do not let it
+          // ride onto the next laser.
+          pendingSpin[side] = null;
           if (activeLasers[side]) {
             lasers.push(activeLasers[side]!);
             activeLasers[side] = null;
@@ -330,7 +340,7 @@ export function parseKSH(content: string): Chart {
               const next = { time: pointTime, value: val };
               // Spins only ride on slam segments (USC copies spin onto flag_Instant).
               if (isSlamSegment(prev, next, pendingSpinBpm[side])) {
-                pushSpin(camera, pendingSpin[side]!, prev.time, pendingSpinBpm[side]);
+                pushSpin(camera, pendingSpin[side]!, pendingSpinTime[side], pendingSpinBpm[side]);
               }
               pendingSpin[side] = null;
             }
@@ -342,6 +352,7 @@ export function parseKSH(content: string): Chart {
               const parsed = parseLaneSpin(spinSuffix);
               if (parsed) {
                 pendingSpin[side] = parsed;
+                pendingSpinTime[side] = tickTime;
                 pendingSpinBpm[side] = currentBPM;
               }
             }

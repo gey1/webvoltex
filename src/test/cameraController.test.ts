@@ -10,6 +10,7 @@ import {
   graphValueAt,
   highwayTransformCss,
   insertGraph,
+  laneHideAt,
   laserRollContribution,
   pitchScale,
   projectHighwayPoint,
@@ -403,6 +404,54 @@ describe('lane spin and swing', () => {
     expect(Math.abs(farLegacy.x)).toBeGreaterThan(2000);
     const css = highwayTransformCss(pose);
     expect(css.indexOf('rotateX')).toBeGreaterThan(css.indexOf('rotateZ'));
+  });
+});
+
+function slamMeasure(lines: string[]): string {
+  const body = [...lines];
+  while (body.length < 32) body.push('0000|00|--');
+  return body.join('\n') + '\n--\n';
+}
+
+describe('spins stay on the slam they were written on', () => {
+  it('does not leak a spin onto a later slam after the laser ends', () => {
+    const kshText = [
+      'title=spin-leak',
+      't=120',
+      'ver=171',
+      '--',
+      slamMeasure(['0000|00|0-@(192', '0000|00|--']),
+      slamMeasure(['0000|00|0-', '0000|00|o-']),
+    ].join('\n');
+    expect(parseKSH(kshText).camera.spins).toHaveLength(0);
+  });
+
+  it('keeps one spin when both lasers slam on the suffix tick', () => {
+    const kshText = ['title=both', 't=120', 'ver=171', '--', slamMeasure(['0000|00|0o@(192', '0000|00|o0'])].join('\n');
+    const spins = parseKSH(kshText).camera.spins;
+    expect(spins).toHaveLength(1);
+    expect(spins[0]).toMatchObject({ kind: 'full', direction: -1 });
+  });
+});
+
+describe('zoom dolly and lane toggle', () => {
+  it('does not clamp zoom_bottom=-200', () => {
+    const chart = parseKSH('title=z\nt=120\nver=171\n--\nzoom_bottom=-200\n0000|00|--\n').camera;
+    const pose = poseAt(chart, 0);
+    expect(pose.translateZ).toBeCloseTo(zoomBottomTranslateZ(-2, 620), 1);
+    expect(pose.translateZ).toBeLessThan(-840);
+  });
+
+  it('fades the highway out and back on lane_toggle', () => {
+    const chart = parseKSH(
+      'title=lane\nt=120\nver=171\n--\nlane_toggle=192\n0000|00|--\n0000|00|--\n0000|00|--\n0000|00|--\n--\nlane_toggle=192\n0000|00|--\n',
+    ).camera;
+    expect(chart.laneToggles).toHaveLength(2);
+    expect(chart.laneToggles[0].durationMs).toBeCloseTo(2000, 0);
+    expect(laneHideAt(chart.laneToggles, 0)).toBeCloseTo(0, 2);
+    expect(laneHideAt(chart.laneToggles, 1000)).toBeCloseTo(0.5, 2);
+    expect(laneHideAt(chart.laneToggles, 2000)).toBeCloseTo(1, 2);
+    expect(laneHideAt(chart.laneToggles, 3000)).toBeCloseTo(0.5, 2);
   });
 });
 
