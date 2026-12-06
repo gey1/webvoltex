@@ -20,6 +20,13 @@ export interface Note {
   time: number; // in milliseconds
   lane: number; // 0-3 for BT (A,B,C,D), 4-5 for FX (L,R)
   duration: number; // 0 for chip, >0 for hold (ms)
+  /**
+   * FX chip sample from `fx-l_se` / `fx-r_se` (USC ButtonObjectState::hasSample).
+   * Set only on FX chips (`2`), not on holds. Sticky per side until the next command.
+   */
+  sample?: string;
+  /** Per-chip gain, 1 = 100%. From `fx-l_se=name;vol`. */
+  sampleVolume?: number;
 }
 
 export interface LaserPoint {
@@ -108,6 +115,9 @@ export function parseKSH(content: string): Chart {
   const hadContinuationSinceLastValue: boolean[] = [false, false];
   // Current laser width per side (1=normal, 2=wide). Inline `laserrange_l/r=2x`.
   const laserRange: [number, number] = [1, 1];
+  // FX chip samples (USC BeatmapFromKSH.cpp `fx-l_se` / `fx-r_se`). Sticky per side.
+  const fxSampleName: [string | null, string | null] = [null, null];
+  const fxSampleVolume: [number, number] = [1, 1];
 
   function processMeasure(allLines: string[]) {
     bars.push(currentTime);
@@ -199,6 +209,15 @@ export function parseKSH(content: string): Chart {
             time: cmdTime, type: 'rotation_speed',
             value: parseFloat(value) || 0, duration: 0,
           });
+        } else if (key === 'fx-l_se' || key === 'fx-r_se') {
+          // USC: `name` or `name;volume` where volume is a percent (50 → 0.5).
+          const side = key === 'fx-l_se' ? 0 : 1;
+          const semi = value.indexOf(';');
+          const filename = (semi === -1 ? value : value.slice(0, semi)).trim();
+          const volRaw = semi === -1 ? '' : value.slice(semi + 1).split(';')[0];
+          const volPct = volRaw.trim() === '' ? 100 : parseInt(volRaw, 10);
+          fxSampleName[side] = filename || null;
+          fxSampleVolume[side] = Number.isFinite(volPct) ? volPct / 100 : 1;
         } else if (key === 'laserrange_l' || key === 'laserrange_r') {
           // KSH wide laser: `laserrange_l=2x` (default 1x). Doubles range to [-0.5, 1.5].
           const side = key === 'laserrange_l' ? 0 : 1;
@@ -248,7 +267,13 @@ export function parseKSH(content: string): Chart {
         const lane = 4 + fx;
         if (c === '2') {
           if (!activeHolds.has(lane)) {
-            notes.push({ time: tickTime, lane, duration: 0 });
+            const note: Note = { time: tickTime, lane, duration: 0 };
+            const sampleName = fxSampleName[fx];
+            if (sampleName) {
+              note.sample = sampleName;
+              note.sampleVolume = fxSampleVolume[fx];
+            }
+            notes.push(note);
           }
         } else if (c === '0') {
           if (activeHolds.has(lane)) {

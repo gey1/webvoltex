@@ -1,5 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback, useMemo } from 'react';
 import { parseKSH, Chart } from '@/lib/kshParser';
+import { splitSongAndSamples } from '@/lib/effectAudio';
 import JSZip from 'jszip';
 import { Button } from '@/components/ui/button';
 import { getAllCachedCharts, cacheChart, deleteCachedChart, CachedChart } from '@/lib/chartCache';
@@ -25,7 +26,7 @@ import LazyJacket from './LazyJacket';
 import PagerBar from './PagerBar';
 
 interface SongSelectProps {
-  onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean) => void;
+  onStartGame: (chart: Chart, audioFile: File | null, chartId?: string, jacketUrl?: string, practice?: boolean, sampleFiles?: File[]) => void;
   onBack?: () => void;
 }
 
@@ -38,6 +39,8 @@ interface LoadedChart {
   id?: string;
   kshContent?: string;
   jacketUrl?: string;
+  /** Non-song audio from the chart folder. Not uploaded to the cloud. */
+  sampleFiles?: File[];
 }
 
 // Grouped by song (title+artist)
@@ -826,7 +829,7 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
 
   // ─── Shared file processing (used by both input[file] and drag-drop) ───
   const processFileList = async (files: File[]) => {
-    const dirMap = new Map<string, { kshFiles: File[]; audioFile: File | null; jacketFiles: File[] }>();
+    const dirMap = new Map<string, { kshFiles: File[]; audioFiles: File[]; jacketFiles: File[] }>();
     const zipFiles: File[] = [];
 
     for (const f of files) {
@@ -835,12 +838,12 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
       const parts = relPath.split('/');
       const dir = parts.length > 1 ? parts.slice(0, -1).join('/') : '__root__';
 
-      if (!dirMap.has(dir)) dirMap.set(dir, { kshFiles: [], audioFile: null, jacketFiles: [] });
+      if (!dirMap.has(dir)) dirMap.set(dir, { kshFiles: [], audioFiles: [], jacketFiles: [] });
       const bucket = dirMap.get(dir)!;
 
       if (f.name.endsWith('.ksh')) bucket.kshFiles.push(f);
       else if (f.type.startsWith('audio/') || f.name.match(/\.(ogg|mp3|wav|m4a|flac)$/i)) {
-        if (!bucket.audioFile) bucket.audioFile = f;
+        bucket.audioFiles.push(f);
       } else if (f.type.startsWith('image/') || f.name.match(/\.(png|jpg|jpeg|bmp|gif|webp)$/i)) {
         bucket.jacketFiles.push(f);
       }
@@ -859,7 +862,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
           }
           const jacketFile = pickJacketForDifficulty(bucket.jacketFiles, chart.meta.difficulty);
           const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
-          results.push({ chart, audioFile: bucket.audioFile, fileName: kshFile.name, source: 'local', kshContent: content, jacketUrl });
+          const { song, samples } = splitSongAndSamples(bucket.audioFiles, chart.meta.musicFile);
+          results.push({ chart, audioFile: song, fileName: kshFile.name, source: 'local', kshContent: content, jacketUrl, sampleFiles: samples });
         } catch (err) { console.error(`Failed to parse KSH: ${kshFile.name}`, err); }
       }
     }
@@ -867,22 +871,20 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
     for (const zipFile of zipFiles) {
       try {
         const zip = await JSZip.loadAsync(zipFile);
-        const zipDirMap = new Map<string, { kshContents: { name: string; content: string }[]; audio: File | null; jacketImages: File[] }>();
+        const zipDirMap = new Map<string, { kshContents: { name: string; content: string }[]; audioFiles: File[]; jacketImages: File[] }>();
 
         for (const [path, entry] of Object.entries(zip.files)) {
           if (entry.dir) continue;
           const name = path.split('/').pop() || path;
           const dir = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : '__root__';
-          if (!zipDirMap.has(dir)) zipDirMap.set(dir, { kshContents: [], audio: null, jacketImages: [] });
+          if (!zipDirMap.has(dir)) zipDirMap.set(dir, { kshContents: [], audioFiles: [], jacketImages: [] });
           const bucket = zipDirMap.get(dir)!;
 
           if (name.endsWith('.ksh')) {
             bucket.kshContents.push({ name, content: await entry.async('string') });
           } else if (name.match(/\.(ogg|mp3|wav|m4a|flac)$/i)) {
-            if (!bucket.audio) {
-              const blob = await entry.async('blob');
-              bucket.audio = new File([blob], name, { type: `audio/${name.split('.').pop()}` });
-            }
+            const blob = await entry.async('blob');
+            bucket.audioFiles.push(new File([blob], name, { type: `audio/${name.split('.').pop()}` }));
           } else if (name.match(/\.(png|jpg|jpeg|bmp|gif|webp)$/i)) {
             const blob = await entry.async('blob');
             bucket.jacketImages.push(new File([blob], name, { type: `image/${name.split('.').pop()}` }));
@@ -899,7 +901,8 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
               }
               const jacketFile = pickJacketForDifficulty(bucket.jacketImages, chart.meta.difficulty);
               const jacketUrl = jacketFile ? URL.createObjectURL(jacketFile) : undefined;
-              results.push({ chart, audioFile: bucket.audio, fileName: name, source: 'local', kshContent: content, jacketUrl });
+              const { song, samples } = splitSongAndSamples(bucket.audioFiles, chart.meta.musicFile);
+              results.push({ chart, audioFile: song, fileName: name, source: 'local', kshContent: content, jacketUrl, sampleFiles: samples });
             } catch (err) { console.error(`Failed to parse KSH from zip: ${name}`, err); }
           }
         }
@@ -1996,11 +1999,11 @@ const SongSelect: React.FC<SongSelectProps> = ({ onStartGame, onBack }) => {
                         const sel = g.difficulties[dIdx].chart;
                         const actions = (
                           <div className="flex gap-2">
-                            <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl)}
+                            <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, undefined, sel.sampleFiles)}
                               className="flex-1 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #FF00AA, #CC0088)', border: 'none', color: '#FFF' }}>
                               START
                             </Button>
-                            <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true)}
+                            <Button onClick={() => onStartGame(sel.chart, sel.audioFile, undefined, sel.jacketUrl, true, sel.sampleFiles)}
                               className="px-3 py-2 text-sm font-bold tracking-wider" style={{ background: 'linear-gradient(135deg, #00BBFF, #0077AA)', border: 'none', color: '#FFF' }}>
                               PRACTICE
                             </Button>

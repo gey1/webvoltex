@@ -54,8 +54,16 @@ export interface GameSettings {
   gamepadBindings: GamepadBindings;
   gamepadEnabled: boolean;
   gamepadDeadzone: number;
-  /** USC-style controller laser sensitivity multiplier (0.1 - 10.0). 1.0 = raw input. */
+  /**
+   * USC Controller_Sensitivity (Input.cpp). 1 = the previous gamepad knob scale (0.1 per axis step).
+   * Slider range matches USC's 0–20. Separate from keyLaserSensitivity and mouseSensitivity.
+   */
   laserSensitivity: number;
+  /**
+   * USC Key_Sensitivity (Input.cpp). 3 = the previous keyboard knob step (0.05 per key press).
+   * Slider range matches USC's 0–20. Mouse knobs keep using mouseSensitivity.
+   */
+  keyLaserSensitivity: number;
   mouseSensitivity: number;
   mouseKnobMapping: 'split-screen' | 'axis';
   mouseVerticalKnob: 0 | 1;
@@ -146,6 +154,7 @@ const DEFAULT_SETTINGS: GameSettings = {
   gamepadEnabled: false,
   gamepadDeadzone: 0.15,
   laserSensitivity: 1.0,
+  keyLaserSensitivity: 3.0,
   mouseSensitivity: 9.0,
   mouseKnobMapping: 'axis',
   mouseVerticalKnob: 1,
