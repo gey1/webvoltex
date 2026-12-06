@@ -41,14 +41,11 @@ describe('camera preview chart', () => {
     expect(slams[0]).toBeGreaterThanOrEqual(PREVIEW_MARKS.roll);
     expect(slams[0]).toBeLessThanOrEqual(PREVIEW_MARKS.slam);
 
-    const types = new Set(chart.cameraEvents.map((e) => e.type));
-    expect(types.has('tilt')).toBe(true);
-    expect(types.has('zoom_top')).toBe(true);
-    expect(types.has('zoom_bottom')).toBe(true);
-    expect(types.has('rotation_speed')).toBe(true);
-    expect(chart.cameraEvents.some((e) => e.type === 'tilt' && e.value === 3)).toBe(true);
-    const spins = chart.cameraEvents.filter((e) => e.type === 'rotation_speed').map((e) => e.value);
-    expect(spins).toEqual([8, -8]);
+    expect(chart.camera.tilts.some((t) => t.mode === 3)).toBe(true);
+    expect(chart.camera.zoomTop.some((p) => Math.abs(p.end - -0.08) < 1e-9)).toBe(true);
+    expect(chart.camera.zoomBottom.some((p) => Math.abs(p.end - 0.12) < 1e-9)).toBe(true);
+    expect(chart.camera.spins.map((s) => s.kind)).toEqual(['full', 'swing']);
+    expect(chart.camera.spins.map((s) => s.direction)).toEqual([1, -1]);
   });
 });
 

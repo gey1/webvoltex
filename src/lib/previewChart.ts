@@ -70,9 +70,10 @@ export function buildCameraPreviewKsh(): string {
     ],
   );
 
-  // Bar 3 (6000–8000): lasers end. Pitch and zoom ease in over the bar.
+  // Bar 3 (6000–8000): lasers end. Anchor zoom here so the next bar eases
+  // from rest instead of from the start of the chart.
   const tilt = bar(
-    ['tilt=normal', 'zoom_top=-8;2000', 'zoom_bottom=12;2000'],
+    ['tilt=normal', 'zoom_top=0', 'zoom_bottom=0'],
     [
       '0000|00|--',
       '1000|20|--',
@@ -87,26 +88,30 @@ export function buildCameraPreviewKsh(): string {
     ],
   );
 
-  // Bar 4 (8000–10000): zoom returns, rotation_speed adds a spin.
+  // Bar 4 (8000–10000): zoom arrives, then returns. A slam carries a full spin.
   const spin = bar(
-    ['rotation_speed=8', 'zoom_top=0;600', 'zoom_bottom=0;600'],
+    ['zoom_top=-8', 'zoom_bottom=12'],
     [
-      '1000|00|--',
-      '0100|00|--',
+      '1000|00|0-@)192',
+      '0100|00|o-',
       '0010|20|--',
       '0001|02|--',
       '1111|00|--',
+      'zoom_top=0',
+      'zoom_bottom=0',
       ...repeat('0000|00|--', 11),
     ],
   );
 
-  // Bar 5 (10000–12000): spin returns (a swing) and both lasers sit on the right.
+  // Bar 5 (10000–12000): a swing, then both lasers sit on the right.
   const swing = bar(
-    ['rotation_speed=-8', 'tilt=normal'],
+    ['tilt=normal'],
     [
+      '0000|00|0-S<192',
+      '0000|00|o-',
       '0000|00|pp',
-      ...repeat('0010|00|::', 8),
-      ...repeat('0000|00|::', 7),
+      ...repeat('0010|00|::', 7),
+      ...repeat('0000|00|::', 6),
     ],
   );
 

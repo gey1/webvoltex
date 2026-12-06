@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Local chart dumps for camera checks. Copyrighted; never commit.
+.local-charts/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

@@ -9,11 +9,13 @@
 //   zoom, tilt, or spin for the console.
 //
 // In this renderer the track group element is that transform. The highway
-// canvas and the console are both children of it. The console's top edge
-// sits on the critical line in track-local pixels (y = JUDGE_Y, x = track
-// center). One CSS transform moves both, including whatever the camera
-// later writes into this object (swing as translateX, lane-split width as
-// scaleX, spin and laser roll as rotateZ, pitch as rotateX).
+// canvas (judgement bar and its hit effects) and the EXCEED GEAR deck are
+// both children of it, and that group is itself inside the screen-space
+// spin wrapper. The deck's top edge sits on the critical line in
+// track-local pixels (y = JUDGE_Y). Pitch, zoom and laser roll are written
+// onto the track group. The lane spin is the parent wrapper's 2D rotate,
+// around the critical line — not a rotateZ on this group. Putting the full
+// spin into rotateZ turns the 2400px plane edge-on.
 //
 // Do not give the console its own rotateX/rotateZ. A previous Nemsys
 // attempt did that, with a different transform-origin than the highway,
