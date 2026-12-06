@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { GameSettings, GaugeType, LaneSpeedType, InputMode, GamepadBindings, MenuBindings, loadSettings, saveSettings, getDefaultSettings, switchInputMode, DEFAULT_LASER_COLORS } from '@/lib/settings';
+import { GameSettings, GaugeType, GameplaySkinId, LaneSpeedType, InputMode, GamepadBindings, MenuBindings, loadSettings, saveSettings, getDefaultSettings, switchInputMode, DEFAULT_LASER_COLORS } from '@/lib/settings';
 import { pushCloudSettings } from '@/lib/cloudSettings';
 import { Settings, X, RotateCcw, Gamepad2, Keyboard, Music, Volume2, Gauge, Mouse, Navigation } from 'lucide-react';
 
@@ -663,6 +663,29 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
 
           {activeTab === 'gameplay' && (
             <>
+              <div className="p-4 rounded-lg" style={{ background: '#111', border: '1px solid #222' }}>
+                <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>GAMEPLAY SKIN</div>
+                <div className="flex gap-2 flex-wrap">
+                  {([
+                    { value: 'exceed-gear' as GameplaySkinId, label: 'EXCEED GEAR' },
+                    { value: 'classic' as GameplaySkinId, label: 'CLASSIC' },
+                  ]).map(opt => (
+                    <button key={opt.value} onClick={() => updateSetting('gameplaySkin', opt.value)}
+                      className="px-3 py-1.5 rounded text-xs font-bold tracking-wider"
+                      style={{
+                        background: settings.gameplaySkin === opt.value ? '#00BBFF22' : '#0a0a15',
+                        color: settings.gameplaySkin === opt.value ? '#00BBFF' : '#556',
+                        border: `1px solid ${settings.gameplaySkin === opt.value ? '#00BBFF44' : '#222'}`,
+                      }}>
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="text-xs mt-2" style={{ color: '#445' }}>
+                  EXCEED GEAR is drawn in the game (no cabinet art). CLASSIC is the previous look. The console follows the highway either way.
+                </p>
+              </div>
+
               {/* Lane Speed */}
               <div className="p-4 rounded-lg" style={{ background: '#111', border: '1px solid #222' }}>
                 <div className="text-xs font-bold tracking-wider mb-3" style={{ color: '#556' }}>LANE SPEED</div>
