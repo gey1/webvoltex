@@ -24,7 +24,7 @@ export function isSlamSegment(a: LaserPoint, b: LaserPoint, bpm: number = 120): 
 }
 
 /** Check if time falls within a slam sub-segment for the given side. */
-function isInSlam(lasers: LaserSegment[], side: number, time: number): { inSlam: boolean; dir: number; endValue: number } {
+function isInSlam(lasers: LaserSegment[], side: number, time: number): { inSlam: boolean; dir: number; endValue: number; segmentStart: number } {
   for (const laser of lasers) {
     if (laser.side !== side) continue;
     if (laser.points.length < 2) continue;
@@ -38,13 +38,13 @@ function isInSlam(lasers: LaserSegment[], side: number, time: number): { inSlam:
       if (time >= a.time && time <= b.time) {
         const dt = b.time - a.time;
         if (dt <= 20 && Math.abs(b.value - a.value) > 0.001) {
-          return { inSlam: true, dir: Math.sign(b.value - a.value), endValue: b.value };
+          return { inSlam: true, dir: Math.sign(b.value - a.value), endValue: b.value, segmentStart: a.time };
         }
-        return { inSlam: false, dir: 0, endValue: 0 };
+        return { inSlam: false, dir: 0, endValue: 0, segmentStart: -1 };
       }
     }
   }
-  return { inSlam: false, dir: 0, endValue: 0 };
+  return { inSlam: false, dir: 0, endValue: 0, segmentStart: -1 };
 }
 
 export interface LaserState {
@@ -62,13 +62,19 @@ export interface LaserState {
   lastLaserDir: [number, number];
   /** Track slam state per side: pending slam that needs directional input. */
   slamState: [SlamState | null, SlamState | null];
+  /**
+   * Chart time of a slam that counted as hit this frame (USC OnLaserSlamHit), or null.
+   * Stays set for every frame the slam is still a hit so the sample player can dedupe.
+   */
+  slamHitSegment: [number | null, number | null];
 }
 
 interface SlamState {
   dir: number;       // +1 or -1
-  startTime: number; // when the slam started
+  startTime: number; // sample time when this slam state was opened
   endValue: number;  // target value after slam
   hit: boolean;      // whether player has provided correct input
+  segmentStart: number; // chart time of the slam's first point
 }
 
 export function createLaserState(): LaserState {
@@ -86,6 +92,7 @@ export function createLaserState(): LaserState {
     lastInputAge: [Infinity, Infinity],
     lastLaserDir: [0, 0],
     slamState: [null, null],
+    slamHitSegment: [null, null],
   };
 }
 
@@ -229,6 +236,7 @@ export function processLaserTick(
     lastInputAge: [...(state.lastInputAge ?? [Infinity, Infinity])] as [number, number],
     lastLaserDir: [...(state.lastLaserDir ?? [0, 0])] as [number, number],
     slamState: [...(state.slamState ?? [null, null])] as [SlamState | null, SlamState | null],
+    slamHitSegment: [null, null],
   };
 
   for (let side = 0; side < 2; side++) {
@@ -270,6 +278,7 @@ export function processLaserTick(
           startTime: time,
           endValue: slamInfo.endValue,
           hit: alreadyHit,
+          segmentStart: slamInfo.segmentStart,
         };
         if (alreadyHit) {
           // Slam hit — snap cursor to end, grant assist
@@ -290,6 +299,7 @@ export function processLaserTick(
         newState.laserHit[side] = true;
         newState.ticksHit++;
         newState.laserScores[side] += 1;
+        newState.slamHitSegment[side] = currentSlamState.segmentStart;
       }
       continue; // Skip normal movement during slam
     }
@@ -306,6 +316,7 @@ export function processLaserTick(
         if (inputDir === prevSlam.dir && (time - prevSlam.startTime) <= SLAM_HIT_WINDOW) {
           newState.cursorPositions[side] = target;
           newState.autoLaserTime[side] = ASSIST_TIME;
+          newState.slamHitSegment[side] = prevSlam.segmentStart;
         }
         // else: slam missed, cursor stays where it was
       }

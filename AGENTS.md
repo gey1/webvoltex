@@ -127,7 +127,10 @@ src/
     chartCache.ts            IndexedDB (`sdvx-web-charts`) cache of imported/Nautica charts
     cloudCharts.ts           Supabase charts/scores access, audio LRU cache, thumbs, index, upload/dedupe, sort
     cloudSettings.ts         pull/push `user_settings` (debounced 800 ms)
-    imageCompress.ts         WebP ~96px thumbnail generator;   hitEffects.ts  (UNUSED, see §7)
+    imageCompress.ts         WebP ~96px thumbnail generator
+    laserInput.ts            button vs laser clocks, key/controller knob scale (USC Input.cpp / Scoring.cpp)
+    effectAudio.ts           master × effectVolume gain; fx-l_se sample names; song vs sample split
+    effectPlayer.ts          slam / clap / FX-chip playback (USC Game.cpp InitSFX). Skin wavs in src/assets/sfx/
     publicBase.ts            Vite BASE_URL -> React Router basename + Supabase email redirect URL
   integrations/supabase/     client.ts, types.ts (GENERATED - don't hand-edit), previewAuthStorage.ts (Lovable preview shim)
 supabase/
@@ -142,7 +145,7 @@ vite.config.ts               base from VITE_BASE (default `/`). Production build
 ### Game loop & timing
 - Chart time is audio-driven: while an `<audio>` element exists, time = `audio.currentTime` (+ offsets). A past bug used `performance.now` once audio paused/ended and froze the last bars; `audioEndedRef` now lets time advance after `ended` so the chart can finish and go to results.
 - Logic runs every frame; **rendering can be throttled** by `framerateCap` (0 = uncapped; 60/120/144/240). Input/scoring must stay frame-accurate regardless.
-- Offsets (`settings.ts`): `audioOffset`, `inputOffset`, `laserOffset` (see §7; unwired, confirmed), `visualOffset` (default −30 ms; **negative = notes drawn earlier**; this sign was inverted once). KSH `o=` offset: larger `o` makes judgments later → `chartTime = audioTime − o`.
+- Offsets (`settings.ts`): `audioOffset` (inside chart time), `inputOffset` (buttons only), `laserOffset` (laser cursor, slam window and laser ticks only — USC `Scoring.cpp` `m_laserOffset`, same sign as the button offset), `visualOffset` (default −30 ms; **negative = notes drawn earlier**; this sign was inverted once). KSH `o=` offset: larger `o` makes judgments later → `chartTime = audioTime − o`. Visuals do not use `laserOffset`.
 - Lane speed: `HI-SPEED` (default; hi-speed 1.0), `CONSTANT`, `MMOD` (target 4.0, peak-BPM ceiling). Scroll position uses cumulative `beatsAt(t)` so BPM changes don't desync.
 - No countdown: song start waits for audio preload (progress bar, 20 s safety cap). Restart is instant.
 
@@ -162,7 +165,7 @@ vite.config.ts               base from VITE_BASE (default `/`). Production build
 - Constants (USC): `LASER_DISTANCE_LENIENCY = 1/3.5 ≈ 0.286`, `ASSIST_LEVEL 1.05` → `ASSIST_TIME ≈ 0.105 s`, `ASSIST_PUNISH 1.7`, `ASSIST_CHANGE_EXPONENT 1.5`, `ASSIST_CHANGE_PERIOD 100 ms`, `SLAM_HIT_WINDOW ±67 ms`.
 - Behaviour: knob delta moves a cursor (0–1); input in the correct direction is **clamped so the cursor can't overshoot the target**; assist timer recharges only when `inputDir == moveDir` and cursor is within leniency, drains otherwise; straight sections lock to target; hit = `|cursor − target| < leniency`; **slams need the correct direction within the window and are never auto-tracked**.
 - `isSlamSegment(a,b,bpm)` is the single shared slam classifier (≤ `60000/bpm/8` ms and value changes). Renderer, scoring and camera must all use it.
-- Sensitivity: `mouseSensitivity` default ×9 (slider to ×50), `laserSensitivity` (0.1–10, "USC controller multiplier") exists in settings (see §7).
+- Sensitivity: `mouseSensitivity` default ×9 (slider to ×50) for mouse knobs only. `keyLaserSensitivity` default 3 (USC `Key_Sensitivity`, slider 0–20) scales the keyboard step; 3 keeps the old 0.05 per key press (one step, not hold-to-spin). `laserSensitivity` default 1 (USC `Controller_Sensitivity`, slider 0–20) scales the gamepad axis delta; 1 keeps the old ×0.1.
 
 ### Camera (`cameraController.ts` + `GameCanvas.tsx`)
 - From USC `Camera.cpp`: `ZOOM_POW 1.65`, `MAX_ROLL_ANGLE 10°`, `PITCH_UNIT 15°`. `cameraToTransform`: base `rotateX 56°`, `perspective 620px`, clamps pitch 35–62°, roll ±20°, perspective 400–1000px (the owner repeatedly lost the highway off-screen; keep the clamps).
@@ -181,7 +184,7 @@ vite.config.ts               base from VITE_BASE (default `/`). Production build
 - **Gotcha:** saved settings in `localStorage['sdvx-web-settings']` override new defaults (merged by `mergeWithDefaults`). When you change a default, tell the user to reset settings or add a migration.
 
 ### Audio
-- HTMLAudioElement streaming of OGG/MP3 with preload progress; `masterVolume` applied to it. Web Audio is used only for the demo metronome click. There is **no hit-sound system** (`effectVolume` is stored and shown in the Audio tab, and nothing reads it — see §7) and **no real-time FX**.
+- HTMLAudioElement streaming of OGG/MP3 with preload progress; `masterVolume` applied to the song only. `effectVolume` (default 80) scales slam, clap and FX-chip samples under master: gain = master × effect × per-chip volume (USC `SetGlobalVolume(Master)` × `FXVolume` × `SlamVolume`; FXVolume has no USC slider and stays 1, so this slider is the slam/clap control). Samples: built-in skin set (`laser_slam`, `clap` / `clap_impact` / `clap_punchy`, `snare`, `snare_lo`) plus other names from local folder/zip files that are not the song. **No real-time FX** (no `fx-l=` DSP). Custom samples are not stored in the cloud. The no-audio metronome click is separate and does not use `effectVolume`.
 
 ### Practice mode (`practiceMode.ts`, `PracticeMenu.tsx`)
 Press **P** in-game (only when launched in practice). Start bar / end bar (0 = to end), ±ms fine offsets, lead-in, playback speed (audio + chart), disable lane-speed changes, loop mode off / section-end / on-failure (lead-in default 4 bars), success metric none/grade/score/errors/nears/miss+good, speed-up after N consecutive successes, fail maintain/decrease.
@@ -232,13 +235,10 @@ Beyond scope, built: practice mode, chart radar, Nautica browser, cloud library,
 
 **Requested in the 04-17/18 menu-overhaul list but never built** (checked against `SongSelect.tsx` on `main`): **favourite songs** (and favourite sort), sort by clear/not-clear and rank (current sorts: date added, title, artist, level, score, grade, last played; asc/desc toggle exists), group by clear (current groups: none, artist, level, grade, radar), the **A–Z / 20–1 side-scrollbar** with click-to-snap letters, radar-attribute grouping is done but "group by highest attribute" UI is only partly verified, split/invisible-lane `.ksh` specials, **Volforce**. Pagination (12/page) exists for ungrouped lists.
 
-Code present but **not effective** (grep of `src/` on this branch, 2026-12-06):
+Code present but **not effective** (grep of `src/` on this branch, 2026-12-06, updated after the settings wiring):
 
-- `lib/hitEffects.ts` — `HitEffects` is never imported. `GameCanvas.tsx` draws hits with its own `spawnHitParticles`. Confirmed unused.
-- `laserOffset` — typed, default `0`, comment says it applies only to laser tick judgement, and the Calibration tab has a slider. Nothing reads the value. Laser ticks call `processLaserTick` / `processLaserScoringTicks` with raw `getCurrentTime()`. Button hits add `inputOffset`. `audioOffset` and `visualOffset` are consumed. Confirmed unwired.
-- `laserSensitivity` — typed and defaulted (`1.0`, comment: USC controller multiplier 0.1–10) in `settings.ts` only. **There is no slider.** The history note that it is shown in the UI is wrong on this tree. `inputManager.ts` scales mouse knobs with `mouseSensitivity` (slider, default ×9, max ×50), gamepad axes with a hard-coded `0.1`, and keyboard knob steps with a hard-coded `0.05`. Confirmed unwired.
-- `effectVolume` — Audio tab slider, default 80, saved with the other settings. `GameCanvas` applies only `masterVolume` to the chart `<audio>` element. No hit-sound player reads `effectVolume`. Confirmed unwired. There is still no hit-sound system.
 - `.ksh` `wide` lasers: the parser stores `laser.wide` from `laserrange_l/r`, and `GameCanvas` `laserToX` stretches the drawing by that multiplier. `laserEngine.ts` never reads `wide`, so assist and hit tests stay on the raw 0–1 sample. Not "wired in the engine". Not play-tested here.
+- Real-time FX (`fx-l=` / `fx-r=` DSP on the song) is still not implemented. `fx-l_se` / `fx-r_se` chip samples are. Chart-header `chokkakuvol` is not applied to the slam sample (USC stores it on the beatmap; the sample path uses the user slam/FX volume).
 
 ## 8. Known open bugs, unresolved requests and user complaints
 1. **Volforce + Firefox lag (last request, 2026-05-11, never done).** Owner wants (a) fix Firefox lag (unknown where: gameplay highway vs song select — Lovable asked, got no answer), (b) a **Volforce** system for *official* SDVX charts, "REFER USC", with the "is this chart official" test undecided (options offered: tag in title/effect, a cloud `official` flag, or all charts). Lovable's formula notes (unverified): VF ≈ level × score-coefficient × clear-coefficient × grade-coefficient; top-50 sum ≈ 23 at max.
@@ -246,7 +246,7 @@ Code present but **not effective** (grep of `src/` on this branch, 2026-12-06):
 3. **Radar values don't match SDVX** (tsumami / tricky / hand-trip / one-hand inflated; reduced 04-20 and 04-21, never confirmed).
 4. **Slam→sweep rendering and same-colour overlap artefacts** were still being reworked on 04-27 (winding-order fix `dd141ec`); no later confirmation. Re-test dense slam charts (e.g. bar 46 of the chart in prompt 170).
 5. **Laser assist feel / gauge speed** — final changes on 05-03 made assist match USC exactly (no grace window, no direction-change bonus) and fixed laser ticks to the BPM cadence; the owner then widened mouse sensitivity (×50) instead of reporting success. Treat as "believed fixed, unconfirmed". Verify gauge against USC for a few charts, and that wiggling the knob behaves like USC.
-6. **`laserOffset`, `laserSensitivity`, `effectVolume`** are unwired (confirmed by grep, see §7). `laserSensitivity` is not even in the settings UI. `wide` lasers are drawn, not scored, with the multiplier.
+6. **`wide` lasers** are drawn, not scored, with the multiplier. `laserOffset`, `keyLaserSensitivity`, `laserSensitivity` and `effectVolume` are wired (see §5). Not play-tested. Keyboard lasers are still one step per key press, not USC's hold-to-spin.
 7. **Camera**: slam-roll "kick" never settled (reverted); KSH camera cue smoothing added but only lightly verified; some charts historically pushed the highway out of view on phones.
 8. **Existing cloud charts saved before 05-06** have wrong audio if the zip contained `preview.wav` first (needs re-download). Legacy `jacket_thumb` rows copied from full-size `jacket_url` (the backfill migration just copied) are huge.
 9. **Cloud integrity**: Nautica→cloud saving only logs a warning when audio/jacket are missing (05-02).
@@ -276,6 +276,6 @@ Code present but **not effective** (grep of `src/` on this branch, 2026-12-06):
 ## 11. Suggested next steps for a Cursor agent
 1. Finish Pages by hand: enable GitHub Actions as the Pages source, satisfy the private-repo plan (Pro, or make the repo public), and add `https://gey1.github.io/webvoltex/**` to the Lovable Cloud auth redirect list. The code for base, basename, `404.html`, and `emailRedirectTo` is already on this branch.
 2. Add vitest coverage for `kshParser` (BPM/time-signature/offset cases), `laserEngine` (assist/slam), `gameEngine` (tick intervals, gauge).
-3. Close §8 items 1, 2, 6 (Volforce + Firefox profiling, cloud list refresh, wire `laserSensitivity`/`laserOffset`/`effectVolume`; `laserSensitivity` needs a control as well as a reader).
+3. Close §8 items 1, 2 and the remaining part of 6 (Volforce + Firefox profiling, cloud list refresh, score `wide` lasers). `laserOffset` / key and controller sensitivity / `effectVolume` are wired.
 4. Split `GameCanvas.tsx` (≈2,100 lines) into render/loop/input modules once tests exist.
 5. Leave the backend on Lovable Cloud. A move to an owner-controlled Supabase project is planned and not decided (§2). Do not start it.

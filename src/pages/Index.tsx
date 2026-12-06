@@ -16,6 +16,7 @@ const Index: React.FC = () => {
   const [cloudChartId, setCloudChartId] = useState<string | null>(null);
   const [jacketUrl, setJacketUrl] = useState<string | null>(null);
   const [practice, setPractice] = useState(false);
+  const [sampleFiles, setSampleFiles] = useState<File[] | undefined>(undefined);
   /** When true, song select defaults the start action to PRACTICE for charts launched without an explicit override. */
   const [practiceLaunchDefault, setPracticeLaunchDefault] = useState(false);
 
@@ -24,11 +25,12 @@ const Index: React.FC = () => {
     setScreen('select');
   }, []);
 
-  const handleStartGame = useCallback((chart: Chart, audio: File | null, chartId?: string, jacket?: string, practiceMode?: boolean) => {
+  const handleStartGame = useCallback((chart: Chart, audio: File | null, chartId?: string, jacket?: string, practiceMode?: boolean, samples?: File[]) => {
     setCurrentChart(chart);
     setAudioFile(audio);
     setCloudChartId(chartId || null);
     setJacketUrl(jacket || null);
+    setSampleFiles(samples);
     // explicit override > start-menu default
     setPractice(practiceMode !== undefined ? !!practiceMode : practiceLaunchDefault);
     setScreen('game');
@@ -50,6 +52,7 @@ const Index: React.FC = () => {
     setGameResult(null);
     setCloudChartId(null);
     setJacketUrl(null);
+    setSampleFiles(undefined);
     setPractice(false);
   }, []);
 
@@ -60,6 +63,7 @@ const Index: React.FC = () => {
     setGameResult(null);
     setCloudChartId(null);
     setJacketUrl(null);
+    setSampleFiles(undefined);
     setPractice(false);
     setPracticeLaunchDefault(false);
   }, []);
@@ -80,6 +84,7 @@ const Index: React.FC = () => {
           chart={currentChart}
           audioFile={audioFile}
           jacketUrl={jacketUrl}
+          sampleFiles={sampleFiles}
           practice={practice}
           onGameEnd={handleGameEnd}
           onBack={handleBackToSelect}
