@@ -382,6 +382,16 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                   <KeyButton bindId="knobLeft-1" currentKey={settings.keyBindings.knobLeft[1]} label="Left Knob →" />
                   <KeyButton bindId="knobRight-0" currentKey={settings.keyBindings.knobRight[0]} label="Right Knob ←" />
                   <KeyButton bindId="knobRight-1" currentKey={settings.keyBindings.knobRight[1]} label="Right Knob →" />
+                  <div className="mt-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-sm" style={{ color: '#AAB' }}>Key Laser Sensitivity</span>
+                      <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{(settings.keyLaserSensitivity ?? 3).toFixed(2)}</span>
+                    </div>
+                    <Slider value={[settings.keyLaserSensitivity ?? 3]} min={0} max={20} step={0.05} onValueChange={([v]) => updateSetting('keyLaserSensitivity', v)} />
+                    <p className="text-xs mt-2" style={{ color: '#445' }}>
+                      USC key laser sensitivity. 3.00 keeps the previous one-step knob speed. Mouse knobs use Mouse Sensitivity.
+                    </p>
+                  </div>
                 </>
               )}
 
@@ -846,6 +856,9 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{settings.effectVolume}%</span>
               </div>
               <Slider value={[settings.effectVolume]} min={0} max={100} step={1} onValueChange={([v]) => updateSetting('effectVolume', v)} />
+              <p className="text-xs mt-2" style={{ color: '#445' }}>
+                Scales slam, clap and FX-chip samples under master volume. The song uses master only.
+              </p>
             </>
           )}
 
@@ -960,6 +973,15 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                   </div>
                   <Slider value={[settings.gamepadDeadzone]} min={0.05} max={0.5} step={0.05} onValueChange={([v]) => updateSetting('gamepadDeadzone', v)} />
 
+                  <div className="flex items-center justify-between mb-2 mt-4">
+                    <span className="text-sm" style={{ color: '#AAB' }}>Controller Laser Sensitivity</span>
+                    <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{(settings.laserSensitivity ?? 1).toFixed(2)}</span>
+                  </div>
+                  <Slider value={[settings.laserSensitivity ?? 1]} min={0} max={20} step={0.05} onValueChange={([v]) => updateSetting('laserSensitivity', v)} />
+                  <p className="text-xs mt-2" style={{ color: '#445' }}>
+                    USC controller sensitivity. 1.00 keeps the previous knob speed.
+                  </p>
+
                   {/* Raw Input Visualizer */}
                   <div className="mt-6">
                     <button
@@ -1064,7 +1086,7 @@ const SettingsMenu: React.FC<SettingsMenuProps> = ({ isOpen, onClose, onSettings
                 <span className="text-sm font-mono" style={{ color: '#FF00AA' }}>{settings.laserOffset}ms</span>
               </div>
               <Slider value={[settings.laserOffset]} min={-200} max={200} step={1} onValueChange={([v]) => updateSetting('laserOffset', v)} />
-              <p className="text-[10px] mt-1" style={{ color: '#445' }}>Independent timing offset applied only to lasers</p>
+              <p className="text-[10px] mt-1" style={{ color: '#445' }}>Laser judgement only, same sign as button input offset. Buttons keep using Input Offset. Visuals are unchanged.</p>
               <div className="flex items-center justify-between mb-2 mt-6">
                 <span className="text-sm" style={{ color: '#AAB' }}>Visual Offset</span>
                 <span className="text-sm font-mono" style={{ color: '#00BBFF' }}>{settings.visualOffset}ms</span>

@@ -9,6 +9,9 @@ import { CameraRuntime, createCameraRuntime, emptyCameraChart, highwayTransformC
 import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime, isSlamSegment } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
+import { buttonInputTime, laserInputTime, nextSlamSoundMarks } from '@/lib/laserInput';
+import { effectSampleGain, SLAM_SAMPLE_KEY } from '@/lib/effectAudio';
+import { EffectPlayer } from '@/lib/effectPlayer';
 import SongBackground, { pickTheme } from './SongBackground';
 import NemsysHud from './NemsysHud';
 import PracticeMenu from './PracticeMenu';
@@ -68,12 +71,14 @@ interface GameCanvasProps {
   chart: Chart;
   audioFile: File | null;
   jacketUrl?: string | null;
+  /** Chart-folder audio that is not the song. Custom `fx-*_se` names load from here. */
+  sampleFiles?: File[];
   practice?: boolean;
   onGameEnd: (state: GameState) => void;
   onBack: () => void;
 }
 
-const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, practice = false, onGameEnd, onBack }) => {
+const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, sampleFiles, practice = false, onGameEnd, onBack }) => {
   const highwayCanvasRef = useRef<HTMLCanvasElement>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -114,6 +119,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const fxHeldRef = useRef<boolean[]>([false, false]);
   const laserActiveRef = useRef<[boolean, boolean]>([false, false]);
   const hitParticlesRef = useRef<HitParticle[]>([]);
+  const effectPlayerRef = useRef<EffectPlayer | null>(null);
+  const slamSoundMarksRef = useRef<[number | null, number | null]>([null, null]);
 
   // Practice mode state
   const [practiceSettings, setPracticeSettings] = useState<PracticeSettings>(() => ({
@@ -145,6 +152,35 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       jacketImgRef.current = null;
     }
   }, [jacketUrl]);
+
+  // Slam / clap / FX-chip samples. Gain is master × effect (USC master × slam/FX volume).
+  useEffect(() => {
+    const player = new EffectPlayer(sampleFiles ?? []);
+    effectPlayerRef.current = player;
+    const names = new Set<string>([SLAM_SAMPLE_KEY]);
+    for (const note of chart.notes) {
+      if (note.sample) names.add(note.sample);
+    }
+    player.preload(names);
+    return () => {
+      player.dispose();
+      if (effectPlayerRef.current === player) effectPlayerRef.current = null;
+    };
+  }, [chart, sampleFiles]);
+
+  const playNoteEffect = useCallback((note: Note | undefined, judgment: string | undefined) => {
+    if (!note?.sample || !judgment || judgment === 'ERROR') return;
+    const s = settingsRef.current;
+    effectPlayerRef.current?.play(
+      note.sample,
+      effectSampleGain(s.masterVolume, s.effectVolume, note.sampleVolume ?? 1),
+    );
+  }, []);
+
+  const playSlamEffect = useCallback(() => {
+    const s = settingsRef.current;
+    effectPlayerRef.current?.play(SLAM_SAMPLE_KEY, effectSampleGain(s.masterVolume, s.effectVolume, 1));
+  }, []);
 
   // Base design dimensions — USC-style 6-column layout
   // Total track = 6 units: [laser lane][4 BT lanes][laser lane]
@@ -216,6 +252,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const onStorage = (e: StorageEvent) => {
       if (e.key === 'sdvx-web-settings' || e.key === null) {
         settingsRef.current = loadSettings();
+        inputManagerRef.current?.updateSettings(settingsRef.current);
         const vw = window.innerWidth, vh = window.innerHeight;
         const availH = vh - 48;
         const landscape = vw > vh;
@@ -1639,6 +1676,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       return;
     }
     const currentTime = getCurrentTime();
+    const laserTime = laserInputTime(currentTime, settingsRef.current.laserOffset);
     const now = performance.now();
     const dt = lastGameLoopTimeRef.current > 0 ? Math.min((now - lastGameLoopTimeRef.current) / 1000, 0.1) : 1/60;
     lastGameLoopTimeRef.current = now;
@@ -1654,7 +1692,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     if (autoLasers) {
       deltas = [0, 0];
       for (let side = 0; side < 2; side++) {
-        const target = getLaserValueAtTime(chart.lasers, side, currentTime);
+        const target = getLaserValueAtTime(chart.lasers, side, laserTime);
         if (target !== null) {
           deltas[side] = target - laserStateRef.current.cursorPositions[side];
         }
@@ -1664,14 +1702,18 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       deltas = [...knobDeltasRef.current];
       knobDeltasRef.current = [0, 0];
     }
-    const prevLaserState = laserStateRef.current;
-    laserStateRef.current = processLaserTick(laserStateRef.current, chart.lasers, currentTime, dt, deltas);
+    laserStateRef.current = processLaserTick(laserStateRef.current, chart.lasers, laserTime, dt, deltas);
     const newLaserState = laserStateRef.current;
+    const slamSounds = nextSlamSoundMarks(newLaserState.slamHitSegment, slamSoundMarksRef.current);
+    slamSoundMarksRef.current = slamSounds.marks;
+    if (slamSounds.play[0]) playSlamEffect();
+    if (slamSounds.play[1]) playSlamEffect();
     // Mirror active state for Nemsys HUD knob glow
     laserActiveRef.current = [newLaserState.laserActive[0], newLaserState.laserActive[1]];
-    // Apply laser tick judgments at BPM-based intervals (not every frame)
+    // Apply laser tick judgments at BPM-based intervals (not every frame).
+    // Same laser time as the cursor (USC Scoring.cpp laser offset), not button inputOffset.
     stateRef.current = processLaserScoringTicks(
-      stateRef.current, chart, currentTime, dt,
+      stateRef.current, chart, laserTime, dt,
       [newLaserState.laserActive[0], newLaserState.laserActive[1]],
       [newLaserState.laserHit[0], newLaserState.laserHit[1]],
     );
@@ -1685,7 +1727,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         if (stateRef.current.noteStates.has(ni)) continue;
         const diff = Math.abs(currentTime - note.time);
         if (diff <= TIMING_WINDOWS.CRITICAL) {
+          const prevJ = stateRef.current.lastJudgment;
           stateRef.current = processInput(stateRef.current, chart, currentTime, note.lane, true);
+          const newJ = stateRef.current.lastJudgment;
+          if (newJ && newJ !== prevJ) playNoteEffect(newJ.note, newJ.judgment);
         }
       }
       // Auto-hold longs: keep all currently-active longs in activeHolds
@@ -1771,7 +1816,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
     }
     animFrameRef.current = requestAnimationFrame(gameLoop);
-  }, [chart, getCurrentTime, render, onGameEnd]);
+  }, [chart, getCurrentTime, render, onGameEnd, playNoteEffect, playSlamEffect]);
 
   /** Reset run state and seek to (startBar - leadIn). When failureLoop=true, use failLeadInBars. */
   const jumpToPracticeStart = useCallback((speedOverride?: number, failureLoop = false) => {
@@ -1786,6 +1831,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     laserStateRef.current = createLaserState();
     cameraRtRef.current = createCameraRuntime();
     knobDeltasRef.current = [0, 0];
+    slamSoundMarksRef.current = [null, null];
     lastGameLoopTimeRef.current = 0;
     lastMetronomeBeatRef.current = -1;
     if (audioRef.current) {
@@ -1835,6 +1881,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     cameraRtRef.current = createCameraRuntime();
     knobPositionsRef.current = [0.5, 0.5];
     knobDeltasRef.current = [0, 0];
+    slamSoundMarksRef.current = [null, null];
     lastGameLoopTimeRef.current = 0;
     lastMetronomeBeatRef.current = -1;
     
@@ -1857,35 +1904,41 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     inputManager.onBTPress = (lane) => {
       btHeldRef.current[lane] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
-      const ct = getCurrentTime() + settingsRef.current.inputOffset;
+      const ct = buttonInputTime(getCurrentTime(), settingsRef.current.inputOffset);
       const prevJ = stateRef.current.lastJudgment;
       stateRef.current = processInput(stateRef.current, chart, ct, lane, true);
       judgmentTimeRef.current = getCurrentTime();
       const newJ = stateRef.current.lastJudgment;
-      if (newJ && newJ !== prevJ && newJ.judgment !== 'ERROR') {
-        hitParticlesRef.current.push(...spawnHitParticles(lane, newJ.judgment, getLaneX, getLaneW, JUDGE_Y));
+      if (newJ && newJ !== prevJ) {
+        playNoteEffect(newJ.note, newJ.judgment);
+        if (newJ.judgment !== 'ERROR') {
+          hitParticlesRef.current.push(...spawnHitParticles(lane, newJ.judgment, getLaneX, getLaneW, JUDGE_Y));
+        }
       }
     };
     inputManager.onBTRelease = (lane) => {
       btHeldRef.current[lane] = false;
       if (!gameActiveRef.current || pausedRef.current) return;
-      stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
+      stateRef.current = processInput(stateRef.current, chart, buttonInputTime(getCurrentTime(), settingsRef.current.inputOffset), lane, false);
     };
     inputManager.onFXPress = (lane) => {
       fxHeldRef.current[lane - 4] = true;
       if (!gameActiveRef.current || pausedRef.current) return;
       const prevJ = stateRef.current.lastJudgment;
-      stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, true);
+      stateRef.current = processInput(stateRef.current, chart, buttonInputTime(getCurrentTime(), settingsRef.current.inputOffset), lane, true);
       judgmentTimeRef.current = getCurrentTime();
       const newJ = stateRef.current.lastJudgment;
-      if (newJ && newJ !== prevJ && newJ.judgment !== 'ERROR') {
-        hitParticlesRef.current.push(...spawnHitParticles(lane, newJ.judgment, getLaneX, getLaneW, JUDGE_Y));
+      if (newJ && newJ !== prevJ) {
+        playNoteEffect(newJ.note, newJ.judgment);
+        if (newJ.judgment !== 'ERROR') {
+          hitParticlesRef.current.push(...spawnHitParticles(lane, newJ.judgment, getLaneX, getLaneW, JUDGE_Y));
+        }
       }
     };
     inputManager.onFXRelease = (lane) => {
       fxHeldRef.current[lane - 4] = false;
       if (!gameActiveRef.current || pausedRef.current) return;
-      stateRef.current = processInput(stateRef.current, chart, getCurrentTime() + settingsRef.current.inputOffset, lane, false);
+      stateRef.current = processInput(stateRef.current, chart, buttonInputTime(getCurrentTime(), settingsRef.current.inputOffset), lane, false);
     };
     inputManager.onKnobTurn = (side, delta) => {
       if (pausedRef.current) return;
@@ -1900,7 +1953,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     inputManager.attach();
     inputManagerRef.current = inputManager;
     return () => inputManager.detach();
-  }, [chart, getCurrentTime]);
+  }, [chart, getCurrentTime, playNoteEffect]);
 
   // Pause / Practice menu key listener
   useEffect(() => {
@@ -2012,6 +2065,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       cameraRtRef.current = createCameraRuntime();
       knobPositionsRef.current = [0.5, 0.5];
       knobDeltasRef.current = [0, 0];
+      slamSoundMarksRef.current = [null, null];
       lastGameLoopTimeRef.current = 0;
       if (ps.enabled && audioRef.current) {
         const startT = getStartTime(chart, ps);

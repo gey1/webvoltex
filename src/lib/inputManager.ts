@@ -1,6 +1,7 @@
 // Input manager for keyboard, mouse+keyboard, and gamepad support
 
 import { GameSettings, InputMode, buildKeyMap, buildKnobKeyMap } from './settings';
+import { gamepadKnobDelta, keyboardKnobStep } from './laserInput';
 
 export type MousePollMode = 'off' | 'active';
 
@@ -204,7 +205,7 @@ export class InputManager {
       if (knob) {
         e.preventDefault();
         this.keysDown.add(key);
-        const delta = knob.direction * 0.05;
+        const delta = keyboardKnobStep(knob.direction, this.settings.keyLaserSensitivity);
         this.knobPositions[knob.side] = Math.max(0, Math.min(1, this.knobPositions[knob.side] + delta));
         this.knobDeltas[knob.side] += delta;
         this.onKnobTurn?.(knob.side, delta);
@@ -280,7 +281,7 @@ export class InputManager {
         const prevAxis = this.prevGamepadAxes[axisIdx] || 0;
         
         if (Math.abs(axisValue) > deadzone) {
-          const delta = (axisValue - prevAxis) * 0.1;
+          const delta = gamepadKnobDelta(axisValue - prevAxis, this.settings.laserSensitivity);
           if (Math.abs(delta) > 0.001) {
             this.knobPositions[side] = Math.max(0, Math.min(1, this.knobPositions[side] + delta));
             this.knobDeltas[side] += delta;
