@@ -1,5 +1,15 @@
 // KSH Chart File Parser for SDVX-style charts
-import { CameraEvent } from './cameraController';
+import {
+  CameraChart,
+  emptyCameraChart,
+  parseKshVer,
+  pushCenterSplit,
+  pushSpin,
+  pushTilt,
+  pushZoom,
+  parseLaneSpin,
+} from './cameraController';
+import { isSlamSegment } from './laserEngine';
 
 export interface ChartMeta {
   title: string;
@@ -40,12 +50,16 @@ export interface Chart {
   notes: Note[];
   lasers: LaserSegment[];
   bpmChanges: { time: number; bpm: number }[];
-  cameraEvents: CameraEvent[];
+  /** Zoom, tilt, center-split and lane-spin. See cameraController.ts. */
+  camera: CameraChart;
   /** Start time (ms) of each measure/bar, in order. bars[0] = 0. */
   bars: number[];
 }
 
-const LASER_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop';
+// 51 positions, matching USC KShootMap ('0'-'9', 'A'-'Z', 'a'-'o'). An extra
+// trailing 'p' made 'o' land at 50/51 instead of the right edge, so a
+// full-right laser never produced a full 10° roll.
+const LASER_CHARS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmno';
 
 /** Normalize KSH `difficulty` field. KSH spec stores either a numeric index (0-3)
  *  or a name (light/challenge/extended/infinite, or already NOV/ADV/EXH/MXM, etc.). */
@@ -90,8 +104,12 @@ export function parseKSH(content: string): Chart {
   const notes: Note[] = [];
   const bpmChanges: { time: number; bpm: number }[] = [];
   const lasers: LaserSegment[] = [];
-  const cameraEvents: CameraEvent[] = [];
+  const camera: CameraChart = emptyCameraChart();
   const bars: number[] = [];
+  // Lane-spin suffix is written on the slam's start tick and belongs to the
+  // segment that ends at the next laser position. Held until that position arrives.
+  const pendingSpin: (ReturnType<typeof parseLaneSpin>)[] = [null, null];
+  const pendingSpinBpm: [number, number] = [120, 120];
   let inHeader = true;
   let currentBPM = 120;
   let currentTime = 0; // ms
@@ -175,30 +193,15 @@ export function parseKSH(content: string): Chart {
             timeSignatureN = parseInt(beatParts[0]) || 4;
             timeSignatureD = parseInt(beatParts[1]) || 4;
           }
-        } else if (key === 'zoom_top' || key === 'zoom_bottom') {
-          const parts = value.split(';');
-          cameraEvents.push({
-            time: cmdTime, type: key as any,
-            value: parseFloat(parts[0]) || 0,
-            duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
-          });
+        } else if (key === 'zoom_top' || key === 'zoom_bottom' || key === 'zoom_side') {
+          // Values are a linear graph between commands (KSH / USC LineGraph),
+          // not a step plus an optional ";duration". Two commands at the same
+          // tick are a slam (instant jump).
+          pushZoom(camera, key, value, cmdTime);
+        } else if (key === 'center_split') {
+          pushCenterSplit(camera, value, cmdTime);
         } else if (key === 'tilt') {
-          const tiltModes: Record<string, number> = {
-            'zero': 0, 'normal': 1, 'bigger': 2, 'biggest': 3,
-            'keep_normal': 1, 'keep_bigger': 2, 'keep_biggest': 3,
-          };
-          const parts = value.split(';');
-          const modeVal = tiltModes[parts[0]];
-          cameraEvents.push({
-            time: cmdTime, type: 'tilt',
-            value: modeVal !== undefined ? modeVal : (parseFloat(parts[0]) || 0),
-            duration: parts.length > 1 ? parseFloat(parts[1]) || 0 : 0,
-          });
-        } else if (key === 'spin_type' || key === 'rotation_speed') {
-          cameraEvents.push({
-            time: cmdTime, type: 'rotation_speed',
-            value: parseFloat(value) || 0, duration: 0,
-          });
+          pushTilt(camera, value, cmdTime);
         } else if (key === 'laserrange_l' || key === 'laserrange_r') {
           // KSH wide laser: `laserrange_l=2x` (default 1x). Doubles range to [-0.5, 1.5].
           const side = key === 'laserrange_l' ? 0 : 1;
@@ -222,7 +225,13 @@ export function parseKSH(content: string): Chart {
 
       const btPart = parts[0];
       const fxPart = parts[1];
-      const laserPart = parts[2];
+      // Lane spin is appended to the two laser characters: `0-@(192`, `o-@<96;90`, `1-S<192`.
+      let laserPart = parts[2];
+      let spinSuffix = '';
+      if (laserPart.length > 2) {
+        spinSuffix = laserPart.slice(2);
+        laserPart = laserPart.slice(0, 2);
+      }
 
       // BT notes (lanes 0-3)
       for (let lane = 0; lane < 4 && lane < btPart.length; lane++) {
@@ -290,10 +299,27 @@ export function parseKSH(content: string): Chart {
               && activeLaserValues[side] !== null
               && val !== activeLaserValues[side];
             const pointTime = isAdjacentTickSlam ? prevTime : tickTime;
-            activeLasers[side]!.points.push({ time: pointTime, value: val, continuedBefore });
+            const points = activeLasers[side]!.points;
+            if (pendingSpin[side] && points.length > 0) {
+              const prev = points[points.length - 1];
+              const next = { time: pointTime, value: val };
+              // Spins only ride on slam segments (USC copies spin onto flag_Instant).
+              if (isSlamSegment(prev, next, pendingSpinBpm[side])) {
+                pushSpin(camera, pendingSpin[side]!, prev.time, pendingSpinBpm[side]);
+              }
+              pendingSpin[side] = null;
+            }
+            points.push({ time: pointTime, value: val, continuedBefore });
             activeLaserValues[side] = val;
             lastValueTickTime[side] = tickTime;
             hadContinuationSinceLastValue[side] = false;
+            if (spinSuffix) {
+              const parsed = parseLaneSpin(spinSuffix);
+              if (parsed) {
+                pendingSpin[side] = parsed;
+                pendingSpinBpm[side] = currentBPM;
+              }
+            }
           }
         }
       }
@@ -349,6 +375,12 @@ export function parseKSH(content: string): Chart {
               timeSignatureD = parseInt(beatParts[1]) || 4;
             }
             break;
+          case 'ver': {
+            const ver = parseKshVer(value);
+            camera.ver = ver;
+            camera.legacyZoomClamp = ver == null || ver < 167;
+            break;
+          }
         }
       }
     } else {
@@ -384,7 +416,7 @@ export function parseKSH(content: string): Chart {
 
   // Sort notes by time
   notes.sort((a, b) => a.time - b.time);
-  cameraEvents.sort((a, b) => a.time - b.time);
+  camera.spins.sort((a, b) => a.time - b.time);
 
-  return { meta, notes, lasers, bpmChanges, cameraEvents, bars };
+  return { meta, notes, lasers, bpmChanges, camera, bars };
 }

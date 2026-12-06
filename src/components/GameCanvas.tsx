@@ -5,7 +5,7 @@ import {
   calculateScore, calculateExScore, getGrade, getTotalObjects, TIMING_WINDOWS,
   applyLaserJudgment, processHoldTicks, processLaserScoringTicks
 } from '@/lib/gameEngine';
-import { CameraEvent, parseCameraEvents, getCameraState, cameraToTransform, LaserRollState, createLaserRollState, updateLaserRoll, groupEventsByType, EventsByType } from '@/lib/cameraController';
+import { CameraRuntime, createCameraRuntime, emptyCameraChart, highwayTransformCss, nemsysTransformCss, spinTransformCss, stepCamera } from '@/lib/cameraController';
 import { LaserState, createLaserState, processLaserTick, getLaserValueAtTime, isSlamSegment } from '@/lib/laserEngine';
 import { InputManager } from '@/lib/inputManager';
 import { GameSettings, loadSettings, buildKeyMap, buildKnobKeyMap } from '@/lib/settings';
@@ -77,6 +77,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const highwayCanvasRef = useRef<HTMLCanvasElement>(null);
   const hudCanvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const spinLayerRef = useRef<HTMLDivElement>(null);
+  const nemsysPerspectiveRef = useRef<HTMLDivElement>(null);
   const nemsysContainerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef<GameState>(createInitialState('EFFECTIVE', chart));
   const laserStateRef = useRef<LaserState>(createLaserState());
@@ -87,12 +89,9 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   const animFrameRef = useRef<number>(0);
   const inputManagerRef = useRef<InputManager | null>(null);
   const settingsRef = useRef<GameSettings>(loadSettings());
-  const cameraEventsRef = useRef<CameraEvent[]>([]);
-  const cameraGroupedRef = useRef<EventsByType | null>(null);
-  const laserRollRef = useRef<LaserRollState>(createLaserRollState());
-  // Smoothed camera state — eases toward the chart's raw target each frame so
-  // instant ksh camera cues (zoom_top / zoom_bottom snaps) animate in like USC.
-  const smoothedCamRef = useRef<{ zoomTop: number; zoomBottom: number } | null>(null);
+  const cameraRtRef = useRef<CameraRuntime>(createCameraRuntime());
+  /** center_split in lane widths. Read while drawing the highway. */
+  const centerSplitRef = useRef(0);
   const [countdown, setCountdown] = useState<number | null>(null);
   // Audio preload progress 0-1 (or null when no audio / already started).
   const [preloadProgress, setPreloadProgress] = useState<number | null>(0);
@@ -335,10 +334,17 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     return (getPxPerBeat() * bpm) / 60000;
   }, [getCurrentBPM, getPxPerBeat]);
 
-  // BT lanes (0-3) sit within HIGHWAY area; FX lanes (4-5) span 2 BT lanes each
+  // BT lanes (0-3) sit within HIGHWAY area; FX lanes (4-5) span 2 BT lanes each.
+  // center_split opens a gap of one lane per 100 at the middle of the highway
+  // (USC Track::buttonWidth * centerSplit). Left half (BT 0-1, FX-L) shifts
+  // left; right half shifts right.
+  const splitGap = (): number => centerSplitRef.current * LANE_W;
   const getLaneX = (lane: number): number => {
-    if (lane < 4) return HIGHWAY_X + lane * (HIGHWAY_W / 4) + 2;
-    return HIGHWAY_X + (lane - 4) * (HIGHWAY_W / 2) + 2;
+    const base = lane < 4 ? HIGHWAY_X + lane * (HIGHWAY_W / 4) + 2 : HIGHWAY_X + (lane - 4) * (HIGHWAY_W / 2) + 2;
+    const gap = splitGap();
+    if (gap === 0) return base;
+    const left = lane < 2 || lane === 4;
+    return base + (left ? -gap / 2 : gap / 2);
   };
 
   const getLaneW = (lane: number): number => {
@@ -351,7 +357,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   // legally fall outside [0,1] when rendered.
   const laserToX = (value: number, wide: number = 1): number => {
     const centered = (value - 0.5) * wide + 0.5;
-    return LASER_EFFECTIVE_X + centered * LASER_EFFECTIVE_W;
+    const x = LASER_EFFECTIVE_X + centered * LASER_EFFECTIVE_W;
+    const gap = splitGap();
+    if (gap === 0) return x;
+    const mid = TRACK_X + TRACK_W / 2;
+    if (x < mid) return x - gap / 2;
+    if (x > mid) return x + gap / 2;
+    return x;
   };
 
   /** Find wide multiplier of the laser segment active for `side` at `time`. */
@@ -390,8 +402,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
   }, [chart.meta.offset]);
 
   useEffect(() => {
-    cameraEventsRef.current = chart.cameraEvents || [];
-    cameraGroupedRef.current = groupEventsByType(cameraEventsRef.current);
+    cameraRtRef.current = createCameraRuntime();
+    centerSplitRef.current = 0;
   }, [chart]);
 
   // ─── HIGHWAY RENDERING (3D transformed) ───
@@ -414,16 +426,23 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     trackGrad.addColorStop(0.5, 'rgba(12, 12, 28, 0.94)');
     trackGrad.addColorStop(1, 'rgba(6, 6, 18, 0.98)');
     ctx.fillStyle = trackGrad;
-    ctx.fillRect(TRACK_X, 0, TRACK_W, HW_H);
+    const split = splitGap();
+    const trackMid = TRACK_X + TRACK_W / 2;
+    if (split === 0) {
+      ctx.fillRect(TRACK_X, 0, TRACK_W, HW_H);
+    } else {
+      ctx.fillRect(TRACK_X - split / 2, 0, TRACK_W / 2, HW_H);
+      ctx.fillRect(trackMid + split / 2, 0, TRACK_W / 2, HW_H);
+    }
 
     // Laser lane tint (subtle colored gutters)
     const laserColL = settings.laserColors?.left || '#00BBFF';
     const laserColR = settings.laserColors?.right || '#FF00AA';
     ctx.globalAlpha = 0.08;
     ctx.fillStyle = laserColL;
-    ctx.fillRect(TRACK_X, 0, LANE_W, HW_H);
+    ctx.fillRect(TRACK_X - split / 2, 0, LANE_W, HW_H);
     ctx.fillStyle = laserColR;
-    ctx.fillRect(TRACK_X + TRACK_W - LANE_W, 0, LANE_W, HW_H);
+    ctx.fillRect(TRACK_X + TRACK_W - LANE_W + split / 2, 0, LANE_W, HW_H);
     ctx.globalAlpha = 1;
 
     // ─── Barlines (measure lines + beat sublines) ───
@@ -452,8 +471,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           ctx.strokeStyle = 'rgba(200, 200, 255, 0.55)';
           ctx.lineWidth = 3;
           ctx.beginPath();
-          ctx.moveTo(TRACK_X, yM);
-          ctx.lineTo(TRACK_X + TRACK_W, yM);
+          if (split === 0) {
+            ctx.moveTo(TRACK_X, yM);
+            ctx.lineTo(TRACK_X + TRACK_W, yM);
+          } else {
+            ctx.moveTo(TRACK_X - split / 2, yM);
+            ctx.lineTo(trackMid - split / 2, yM);
+            ctx.moveTo(trackMid + split / 2, yM);
+            ctx.lineTo(TRACK_X + TRACK_W + split / 2, yM);
+          }
           ctx.stroke();
         }
 
@@ -468,8 +494,15 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
           const y = yFor(t);
           if (y < -2 || y > HW_H) continue;
           ctx.beginPath();
-          ctx.moveTo(TRACK_X, y);
-          ctx.lineTo(TRACK_X + TRACK_W, y);
+          if (split === 0) {
+            ctx.moveTo(TRACK_X, y);
+            ctx.lineTo(TRACK_X + TRACK_W, y);
+          } else {
+            ctx.moveTo(TRACK_X - split / 2, y);
+            ctx.lineTo(trackMid - split / 2, y);
+            ctx.moveTo(trackMid + split / 2, y);
+            ctx.lineTo(TRACK_X + TRACK_W + split / 2, y);
+          }
           ctx.stroke();
         }
       }
@@ -478,20 +511,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     // Lane dividers — BT lane separators
     ctx.lineWidth = 1;
     for (let i = 0; i <= 4; i++) {
-      const x = HIGHWAY_X + i * (HIGHWAY_W / 4);
+      let x = HIGHWAY_X + i * (HIGHWAY_W / 4);
+      if (split !== 0) x += i < 2 ? -split / 2 : i > 2 ? split / 2 : 0;
+      if (split !== 0 && i === 2) continue;
       ctx.strokeStyle = i === 0 || i === 4 ? 'rgba(0, 187, 255, 0.35)' : 'rgba(40, 40, 70, 0.5)';
       ctx.beginPath();
       ctx.moveTo(x, 0); ctx.lineTo(x, HW_H); ctx.stroke();
     }
-    // Center divider
-    ctx.strokeStyle = 'rgba(255, 102, 0, 0.15)';
-    ctx.beginPath();
-    ctx.moveTo(HIGHWAY_X + HIGHWAY_W / 2, 0);
-    ctx.lineTo(HIGHWAY_X + HIGHWAY_W / 2, HW_H);
-    ctx.stroke();
+    // Center divider. A center_split gap replaces it.
+    if (split === 0) {
+      ctx.strokeStyle = 'rgba(255, 102, 0, 0.15)';
+      ctx.beginPath();
+      ctx.moveTo(HIGHWAY_X + HIGHWAY_W / 2, 0);
+      ctx.lineTo(HIGHWAY_X + HIGHWAY_W / 2, HW_H);
+      ctx.stroke();
+    }
 
     // Track outer border glow
-    for (const side of [TRACK_X, TRACK_X + TRACK_W]) {
+    for (const side of [TRACK_X - split / 2, TRACK_X + TRACK_W + split / 2]) {
       const borderGrad = ctx.createLinearGradient(0, 0, 0, HW_H);
       borderGrad.addColorStop(0, 'rgba(0, 187, 255, 0.05)');
       borderGrad.addColorStop(0.8, 'rgba(0, 187, 255, 0.3)');
@@ -1145,7 +1182,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     ctx.fillStyle = jLineGrad;
     ctx.shadowColor = '#FF1155';
     ctx.shadowBlur = 12;
-    ctx.fillRect(TRACK_X - 3, JUDGE_Y - 2, TRACK_W + 6, 4);
+    if (split === 0) {
+      ctx.fillRect(TRACK_X - 3, JUDGE_Y - 2, TRACK_W + 6, 4);
+    } else {
+      ctx.fillRect(TRACK_X - split / 2 - 3, JUDGE_Y - 2, TRACK_W / 2 + 3, 4);
+      ctx.fillRect(trackMid + split / 2, JUDGE_Y - 2, TRACK_W / 2 + 3, 4);
+    }
     ctx.shadowBlur = 0;
 
     // Knob cursors — use laser coordinate mapping
@@ -1539,61 +1581,47 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       }
     }
 
-    // Camera transform
-    const rawCamState = getCameraState(cameraEventsRef.current, visualTime, cameraGroupedRef.current || undefined);
-
-    // Update laser-induced roll using target positions (USC style)
-    const laserState = laserStateRef.current;
+    // Camera. Roll eases in real time (USC LerpTo). Zoom / manual tilt are the
+    // chart's linear graph sampled at visualTime. Lane spin uses chart time.
     const renderNow = performance.now();
     const renderDt = lastRenderTimeRef.current > 0
       ? Math.min((renderNow - lastRenderTimeRef.current) / 1000, 0.1)
       : 1 / 60;
     lastRenderTimeRef.current = renderNow;
-    laserRollRef.current = updateLaserRoll(
-      laserRollRef.current,
-      laserState.laserActive,
-      laserState.targetPositions,
-      renderDt
-    );
-
-    // Smooth instant ksh camera cues (zoom_top / zoom_bottom snaps) so the
-    // perspective transitions like USC instead of jumping in one frame.
-    // Events that already specify an explicit duration in the chart are
-    // interpolated upstream, so this layer only adds easing on top.
-    // Lower = more visibly smoothed transitions on instant ksh cues.
-    // ~5 gives a ~200ms ease that mirrors USC's perspective shift feel.
-    const CAM_FOLLOW_RATE = 5;
-    if (smoothedCamRef.current === null) {
-      smoothedCamRef.current = { zoomTop: rawCamState.zoomTop, zoomBottom: rawCamState.zoomBottom };
-    } else {
-      const a = 1 - Math.exp(-CAM_FOLLOW_RATE * renderDt);
-      smoothedCamRef.current.zoomTop += (rawCamState.zoomTop - smoothedCamRef.current.zoomTop) * a;
-      smoothedCamRef.current.zoomBottom += (rawCamState.zoomBottom - smoothedCamRef.current.zoomBottom) * a;
-    }
-    const camState = {
-      ...rawCamState,
-      zoomTop: smoothedCamRef.current.zoomTop,
-      zoomBottom: smoothedCamRef.current.zoomBottom,
-    };
-
-    const slamSum = laserRollRef.current.slamRoll[0] + laserRollRef.current.slamRoll[1];
-    const camTransform = cameraToTransform(camState, Math.max(-1, Math.min(1, laserRollRef.current.currentRoll + slamSum)));
+    const camBpm = getCurrentBPM(visualTime);
+    const scaledPerspective = 620 / Math.max(scale, 0.5);
+    const pose = stepCamera(cameraRtRef.current, chart.camera ?? emptyCameraChart(), {
+      timeMs: visualTime,
+      dtSec: renderDt,
+      beatMs: 60000 / Math.max(1, camBpm),
+      lasers: chart.lasers,
+      bpmAt: getCurrentBPM,
+      trackWidthPx: TRACK_W,
+      perspectivePx: scaledPerspective,
+      basePitchDeg: 56,
+    });
+    centerSplitRef.current = pose.centerSplit;
+    const perspectiveStyle = `${pose.perspective}px`;
     if (containerRef.current) {
-      // Scale perspective with viewport scale to maintain consistent 3D appearance
-      const scaledPerspective = camTransform.perspective / Math.max(scale, 0.5);
-      containerRef.current.style.perspective = `${scaledPerspective}px`;
+      containerRef.current.style.perspective = perspectiveStyle;
       containerRef.current.style.perspectiveOrigin = '50% 85%';
     }
+    if (nemsysPerspectiveRef.current) {
+      nemsysPerspectiveRef.current.style.perspective = perspectiveStyle;
+      nemsysPerspectiveRef.current.style.perspectiveOrigin = '50% 85%';
+    }
+    if (spinLayerRef.current) {
+      // Screen-space spin of the projected lane, around the judgement line.
+      // A 3D roll past ~40° turns the plane edge-on and out of frame.
+      spinLayerRef.current.style.transform = spinTransformCss(pose);
+    }
     if (highwayCanvasRef.current) {
-      highwayCanvasRef.current.style.transform =
-        `rotateX(${camTransform.rotateX}deg) rotateZ(${camTransform.rotateZ}deg)`;
+      highwayCanvasRef.current.style.transform = highwayTransformCss(pose);
       highwayCanvasRef.current.style.transformOrigin = '50% 100%';
     }
-    // Nemsys booth follows the same camera transform so it stays glued to the
-    // base of the highway as the camera rolls/tilts.
+    // Nemsys stays on the judgement line: same pitch and laser roll, no lane spin.
     if (nemsysContainerRef.current) {
-      nemsysContainerRef.current.style.transform =
-        `translateX(-50%) rotateX(${camTransform.rotateX}deg) rotateZ(${camTransform.rotateZ}deg)`;
+      nemsysContainerRef.current.style.transform = nemsysTransformCss(pose);
       nemsysContainerRef.current.style.transformOrigin = '50% 0%';
     }
 
@@ -1756,7 +1784,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     const seekMs = Math.max(0, startT - leadIn);
     stateRef.current = createInitialState(settingsRef.current.gaugeType, chart);
     laserStateRef.current = createLaserState();
-    laserRollRef.current = createLaserRollState();
+    cameraRtRef.current = createCameraRuntime();
     knobDeltasRef.current = [0, 0];
     lastGameLoopTimeRef.current = 0;
     lastMetronomeBeatRef.current = -1;
@@ -1804,7 +1832,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
     // Instant restart — skip countdown
     stateRef.current = createInitialState(settingsRef.current.gaugeType, chart);
     laserStateRef.current = createLaserState();
-    laserRollRef.current = createLaserRollState();
+    cameraRtRef.current = createCameraRuntime();
     knobPositionsRef.current = [0.5, 0.5];
     knobDeltasRef.current = [0, 0];
     lastGameLoopTimeRef.current = 0;
@@ -1981,7 +2009,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
       startTimeRef.current = performance.now();
       stateRef.current = createInitialState(settings.gaugeType, chart);
       laserStateRef.current = createLaserState();
-      laserRollRef.current = createLaserRollState();
+      cameraRtRef.current = createCameraRuntime();
       knobPositionsRef.current = [0.5, 0.5];
       knobDeltasRef.current = [0, 0];
       lastGameLoopTimeRef.current = 0;
@@ -2046,49 +2074,80 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ chart, audioFile, jacketUrl, pr
         }}
       >
         <div
-          ref={containerRef}
           className="absolute"
           style={{
             left: (HUD_W - HW_W) / 2,
             bottom: 0,
             width: HW_W,
             height: HW_H,
-            perspective: '620px',
-            perspectiveOrigin: '50% 85%',
             overflow: 'visible',
           }}
         >
-          <canvas
-            ref={highwayCanvasRef}
-            width={HW_W}
-            height={HW_H}
-            style={{
-              imageRendering: 'crisp-edges',
-              transformOrigin: '50% 100%',
-              transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
-              position: 'relative',
-            }}
-          />
-          {/* Nemsys controller booth — coupled with highway camera. Rendered ON TOP
-              of highway, pushed up behind judgment line so upper ~1/3 is clipped by it. */}
+          {/* Spin is outside the perspective so it turns the projected lane
+              in the screen plane. Pitch stays inside, so the plane is not rolled edge-on. */}
           <div
-            ref={nemsysContainerRef}
+            ref={spinLayerRef}
             style={{
               position: 'absolute',
-              left: '50%',
-              top: '100%', // Top of nemsys aligns with bottom of highway (judge line)
-              transformOrigin: '50% 0%',
-              width: HW_W * 0.55,
+              inset: 0,
+              transformOrigin: '50% 100%',
               pointerEvents: 'none',
-              zIndex: 5,
             }}
           >
-            <NemsysHud
-              btHeldRef={btHeldRef}
-              fxHeldRef={fxHeldRef}
-              laserActiveRef={laserActiveRef}
-              width={HW_W * 0.55}
-            />
+            <div
+              ref={containerRef}
+              style={{
+                width: '100%',
+                height: '100%',
+                perspective: '620px',
+                perspectiveOrigin: '50% 85%',
+              }}
+            >
+              <canvas
+                ref={highwayCanvasRef}
+                width={HW_W}
+                height={HW_H}
+                style={{
+                  imageRendering: 'crisp-edges',
+                  transformOrigin: '50% 100%',
+                  transform: `rotateX(${isLandscape ? 60 : 56}deg)`,
+                  position: 'absolute',
+                  left: 0,
+                  top: 0,
+                }}
+              />
+            </div>
+          </div>
+          {/* Nemsys stays on the judgement line and does not take the lane spin. */}
+          <div
+            ref={nemsysPerspectiveRef}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              perspective: '620px',
+              perspectiveOrigin: '50% 85%',
+              pointerEvents: 'none',
+            }}
+          >
+            <div
+              ref={nemsysContainerRef}
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '100%',
+                transformOrigin: '50% 0%',
+                width: HW_W * 0.55,
+                pointerEvents: 'none',
+                zIndex: 5,
+              }}
+            >
+              <NemsysHud
+                btHeldRef={btHeldRef}
+                fxHeldRef={fxHeldRef}
+                laserActiveRef={laserActiveRef}
+                width={HW_W * 0.55}
+              />
+            </div>
           </div>
         </div>
       </div>
