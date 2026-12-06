@@ -2,7 +2,7 @@
 // Open /camera-lab. Each cell is the real CSS transform on a 2400px highway,
 // scaled into a clipped viewport the way the playfield is.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   createCameraRuntime,
   emptyCameraChart,
@@ -15,9 +15,17 @@ import {
   type LaserView,
 } from '@/lib/cameraController';
 import { parseKSH, type Chart } from '@/lib/kshParser';
+import { drawEgCritLine } from '@/lib/egDraw';
+import EgConsole from '@/components/EgConsole';
+import { loadSettings } from '@/lib/settings';
+import { createInitialState } from '@/lib/gameEngine';
+import { createLaserState } from '@/lib/laserEngine';
 
 const HW_W = 740;
 const HW_H = 2400;
+const TRACK_X = 190;
+const TRACK_W = 360;
+const JUDGE_Y = HW_H - 60;
 
 function runPose(chart: CameraChart, time: number, lasers: LaserView[], frameMs = 1000 / 60): HighwayPose {
   const rt = createCameraRuntime();
@@ -32,6 +40,66 @@ function runPose(chart: CameraChart, time: number, lasers: LaserView[], frameMs 
     });
   }
   return pose;
+}
+
+function MetalBar() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const dpr = 2;
+    const w = TRACK_W + 48;
+    const h = 48;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    ctx.scale(dpr, dpr);
+    drawEgCritLine(ctx, 24, TRACK_W, 24, 0);
+  }, []);
+  return (
+    <canvas
+      ref={ref}
+      style={{
+        position: 'absolute',
+        left: TRACK_X - 24,
+        top: JUDGE_Y - 24,
+        width: TRACK_W + 48,
+        height: 48,
+        pointerEvents: 'none',
+      }}
+    />
+  );
+}
+
+function Deck() {
+  const settingsRef = useRef(loadSettings());
+  const stateRef = useRef(createInitialState());
+  const laserStateRef = useRef(createLaserState());
+  const btHeldRef = useRef([false, false, false, false]);
+  const fxHeldRef = useRef([false, false]);
+  return (
+    <div
+      data-console-anchor="crit-line"
+      style={{
+        position: 'absolute',
+        left: TRACK_X,
+        top: JUDGE_Y,
+        width: TRACK_W,
+        zIndex: 6,
+        pointerEvents: 'none',
+      }}
+    >
+      <EgConsole
+        width={TRACK_W}
+        settingsRef={settingsRef}
+        stateRef={stateRef}
+        laserStateRef={laserStateRef}
+        btHeldRef={btHeldRef}
+        fxHeldRef={fxHeldRef}
+      />
+    </div>
+  );
 }
 
 function Frame({
@@ -57,46 +125,70 @@ function Frame({
     : highwayTransformCss({ ...pose, spinRollDeg: 0 });
   const outer = legacy ? 'none' : spinTransformCss(pose);
   const gap = split * 60;
+  const large = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('compare') === '1';
+  const fit = large ? 0.32 : 0.155;
+  const cellW = large ? 380 : 240;
+  const cellH = large ? 480 : 340;
   return (
-    <figure data-testid="camera-frame" data-still={stillId} style={{ margin: 0, width: 220 }}>
+    <figure data-testid="camera-frame" data-still={stillId} style={{ margin: 0, width: cellW }}>
       <div style={{
-        width: 220, height: 300, overflow: 'hidden', position: 'relative',
+        width: cellW, height: cellH, overflow: 'hidden', position: 'relative',
         background: '#07070f', border: '1px solid #2a3550',
       }}>
         <div style={{
-          position: 'absolute', left: '50%', bottom: 28,
+          position: 'absolute', left: '50%', bottom: large ? 96 : 56,
           width: HW_W, height: HW_H,
-          transform: `translateX(-50%) scale(0.155) ${outer === 'none' ? '' : outer}`,
+          transform: `translateX(-50%) scale(${fit})`,
           transformOrigin: 'bottom center',
         }}>
-          <div style={{ width: '100%', height: '100%', perspective: `${pose.perspective}px`, perspectiveOrigin: '50% 85%' }}>
-            <div style={{
-              width: '100%', height: '100%',
-              transform: inner,
-              transformOrigin: '50% 100%',
-              background: gap === 0
-                ? 'linear-gradient(#12182c, #1c2744 40%, #24345c)'
-                : `linear-gradient(#12182c, #1c2744), linear-gradient(#12182c, #1c2744)`,
-              backgroundRepeat: 'no-repeat',
-              backgroundSize: gap === 0 ? '100% 100%' : `calc(50% - ${gap / 2}px) 100%, calc(50% - ${gap / 2}px) 100%`,
-              backgroundPosition: gap === 0 ? '0 0' : `left top, right top`,
-              boxShadow: 'inset 0 0 0 8px rgba(0,180,255,0.35)',
-              opacity: 1 - laneHide,
-            }}>
-              <div style={{ position: 'absolute', left: '18%', right: '18%', top: 0, bottom: 0, display: 'flex' }}>
-                {[0, 1, 2, 3].map(i => (
-                  <div key={i} style={{ flex: 1, borderLeft: '2px solid rgba(80,110,180,0.45)' }} />
-                ))}
+          <div
+            data-spin-layer
+            style={{
+              position: 'absolute',
+              inset: 0,
+              transform: outer,
+              transformOrigin: `50% ${JUDGE_Y}px`,
+            }}
+          >
+            <div style={{ width: '100%', height: '100%', perspective: `${pose.perspective}px`, perspectiveOrigin: '50% 85%' }}>
+              <div
+                data-track-group
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  position: 'relative',
+                  transform: inner,
+                  transformOrigin: '50% 100%',
+                }}
+              >
+                <div style={{
+                  position: 'absolute',
+                  left: TRACK_X,
+                  top: 0,
+                  width: TRACK_W,
+                  height: JUDGE_Y,
+                  background: gap === 0
+                    ? 'linear-gradient(rgba(6,14,32,0.22), rgba(8,14,32,0.62) 42%, rgba(6,10,24,0.86) 82%, rgba(3,6,16,0.94))'
+                    : 'linear-gradient(rgba(6,14,32,0.7), rgba(3,6,16,0.94)), linear-gradient(rgba(6,14,32,0.7), rgba(3,6,16,0.94))',
+                  backgroundRepeat: 'no-repeat',
+                  backgroundSize: gap === 0 ? '100% 100%' : `calc(50% - ${gap / 2}px) 100%, calc(50% - ${gap / 2}px) 100%`,
+                  backgroundPosition: gap === 0 ? '0 0' : 'left top, right top',
+                  boxShadow: 'inset 0 0 0 2px rgba(230,244,255,0.45)',
+                  opacity: 1 - laneHide,
+                }}>
+                  <div style={{ position: 'absolute', left: '16.7%', right: '16.7%', top: 0, bottom: 0, display: 'flex' }}>
+                    {[0, 1, 2, 3].map(i => (
+                      <div key={i} style={{ flex: 1, borderLeft: '1px solid rgba(255,255,255,0.38)' }} />
+                    ))}
+                  </div>
+                  <div style={{
+                    position: 'absolute', left: '18%', right: '18%', top: 36, height: 18,
+                    background: 'linear-gradient(#fff, #7e9bc4)',
+                  }} />
+                </div>
+                <MetalBar />
+                <Deck />
               </div>
-              <div style={{
-                position: 'absolute', left: '8%', right: '8%', top: 36, height: 28,
-                background: '#ffd24a', boxShadow: '0 0 24px #ffd24a',
-              }} />
-              <div style={{
-                position: 'absolute', left: 0, right: 0, bottom: 48, height: 10,
-                background: 'linear-gradient(90deg, #00bbff, #ff1155, #ff00aa)',
-                boxShadow: '0 0 18px #ff1155',
-              }} />
             </div>
           </div>
         </div>
@@ -223,6 +315,8 @@ function stillsAt(chart: Chart, seconds: number[]): { label: string; pose: Highw
 function LocalChartStills() {
   const [groups, setGroups] = useState<{ title: string; cells: { label: string; pose: HighwayPose; laneHide: number; stillId: string }[] }[]>([]);
   const [note, setNote] = useState('Looking for a local chart dump…');
+  const only = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('still') : null;
+  const wanted = only ? new Set(only.split(',').map((s) => s.trim()).filter(Boolean)) : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -235,7 +329,8 @@ function LocalChartStills() {
           return;
         }
         const chart = parseKSH(await res.text());
-        loaded.push({ title: chart.meta.title || spec.file, cells: stillsAt(chart, spec.seconds) });
+        const cells = stillsAt(chart, spec.seconds).filter((cell) => !wanted || wanted.has(cell.stillId));
+        if (cells.length) loaded.push({ title: chart.meta.title || spec.file, cells });
       }
       if (!cancelled) {
         setGroups(loaded);
