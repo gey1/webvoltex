@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
+import { authRedirectUrl } from '@/lib/publicBase';
 import { useNavigate } from 'react-router-dom';
 
 const Auth: React.FC = () => {
@@ -26,7 +27,7 @@ const Auth: React.FC = () => {
       const { error } = await supabase.auth.signUp({
         email,
         password,
-        options: { emailRedirectTo: window.location.origin },
+        options: { emailRedirectTo: authRedirectUrl() },
       });
       if (error) setError(error.message);
       else setMessage('Check your email to confirm your account.');
